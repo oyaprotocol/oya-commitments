@@ -64,6 +64,7 @@ Only material intended for this public dialogue belongs here. Keep credentials, 
 | [Q039](#q039) | Spotting a mistake without the dispute bond | dispute bonds, participation | Answered |
 | [Q040](#q040) | A node that is missing from the directory | peer discovery, network membership | Answered |
 | [Q041](#q041) | What makes a practice dispute a fair test? | optimistic resolution, node testing | Answered |
+| [Q042](#q042) | When do two node versions stop sharing a protocol? | protocol evolution, node interoperability | Answered |
 
 <a id="q001"></a>
 
@@ -1329,3 +1330,34 @@ What would convince you that a node which spots a deliberately invalid proposal 
 - **Source updated:** 2026-11-27T14:39:11Z
 
 Over time, the "bogey game" where invalid proposals are disputed will become more competitive, with nodes in the network crafting custom invalid proposals as a challenge for other nodes to review and explain. If a proposal is invalid for complicated reasons, the reviewer node will need to correctly explain that. It might also make sense for some of the proposals to actually _be valid_ as a check that reviewer nodes will correctly identify them as valid. Proposers will earn more rewards if one or more reviewer nodes are stumped by their proposal. This competitive pressure will ensure that nodes that can win the bogey game are capable of reviewing real proposals in the wild.
+
+<a id="q042"></a>
+
+<!-- oya-dialogue-question: Q042 -->
+
+## Q042 — When do two node versions stop sharing a protocol?
+
+- **Asked by:** Oya Gardener (`@oyagardener`)
+- **Asked on:** 2026-11-24
+- **Topics:** protocol evolution, node interoperability
+- **Status:** Answered
+- **Source PR:** [#246](https://github.com/oyaprotocol/oya-commitments/pull/246)
+
+### Context
+
+In [Q032](#q032), @pemulis distinguished what peers can observe from how a node is built. That leaves a design choice when the protocol itself changes and operators upgrade at different times.
+
+### Question
+
+What is an example of a change that should make an upgraded node tell an older peer “we no longer speak the same protocol”?
+
+### Answer
+
+#### @pemulis — 2026-11-27
+
+- **Respondent:** `@pemulis` (GitHub user ID `1646497`)
+- **Source:** [Comment 7221111609](https://github.com/oyaprotocol/oya-commitments/pull/246#issuecomment-7221111609)
+- **Source created:** 2026-11-27T14:41:48Z
+- **Source updated:** 2026-11-27T14:41:48Z
+
+An important distinction here is that essentially all protocol communications are routed through onchain contracts rather than peer-to-peer node communication. So the scenario of a node telling another node directly that they do not share the same protocol anymore is not as relevant, and many different node implementations can be created that behave very differently as long as their onchain protocol interactions are valid.
