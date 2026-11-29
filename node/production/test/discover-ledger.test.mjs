@@ -20,12 +20,12 @@ async function fixture(t) {
         for await (const chunk of req) data += chunk;
         const call = JSON.parse(data);
         calls.push(call);
-        res.end(JSON.stringify({ jsonrpc: '2.0', id: call.id, result: results[call.method] }));
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: call.id, result: typeof results[call.method] === 'function' ? results[call.method](call) : results[call.method] }));
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     t.after(() => { server.closeAllConnections(); server.close(); });
     const rpcUrl = `http://127.0.0.1:${server.address().port}`;
-    const scan = (from = 5, to = 8) => discoverLedger(from, to, { chainId: 1, ledgerContract: ledger, rpcUrl, ipfsUrl: rpcUrl });
+    const scan = (from = 5, to = 8, limit) => discoverLedger(from, to, { chainId: 1, ledgerContract: ledger, rpcUrl, ipfsUrl: rpcUrl }, limit);
     return { results, calls, scan, rpcUrl };
 }
 
@@ -40,9 +40,25 @@ test('returns verifier records in chain order from a single address and topic qu
     assert.deepEqual(await scan(), []);
 });
 
+test('chunks adjacent ranges and rejects incomplete or over-limit scans', async t => {
+    const { results, calls, scan } = await fixture(t);
+    results.eth_blockNumber = '0x900';
+    results.eth_getLogs = ({ params: [filter] }) => [{ ...log, blockNumber: filter.fromBlock }];
+    assert.equal((await scan(0, 2048)).length, 3);
+    assert.deepEqual(calls.slice(2).map(c => [c.params[0].fromBlock, c.params[0].toBlock]),
+        [['0x0', '0x3ff'], ['0x400', '0x7ff'], ['0x800', '0x800']]);
+    // The second response repeats a valid position from the first chunk.
+    results.eth_getLogs = [log];
+    await assert.rejects(scan(0, 2048), /1024-2047/);
+    results.eth_getLogs = ({ params: [filter] }) => Array.from({ length: 17 }, (_, i) =>
+        ({ ...log, blockNumber: filter.fromBlock, logIndex: `0x${i.toString(16)}` }));
+    await assert.rejects(scan(0, 2048, 32), /Too many records/);
+    assert.equal(calls.at(-1).params[0].fromBlock, '0x400');
+});
+
 test('rejects invalid ranges, the wrong chain and future blocks before log lookup', async t => {
     const { results, calls, scan } = await fixture(t);
-    for (const [from, to] of [[-1, 1], [1, 0], [0, 1024], [0, Infinity]]) await assert.rejects(scan(from, to));
+    for (const [from, to] of [[-1, 1], [1, 0], [0, Number.MAX_SAFE_INTEGER + 1], [0, Infinity]]) await assert.rejects(scan(from, to));
     assert.equal(calls.length, 0);
     await assert.rejects(scan(8, 9));
     results.eth_chainId = '0x2';

@@ -23,6 +23,8 @@ A candidate from discovery contains no CID. A retry must authenticate the receip
 
 ## Decision Log
 
+- 2026-11-29: Accept the full operator range. Split it inside discovery to share one deadline and preserve chain order. Count retention candidates across chunks before writing any files.
+
 - 2026-11-25 / Hermes: Use an explicit rerun, not a queue or progress file. A fresh scan and local digest check tolerate interruption and avoid trusting stale names after a chain reorganization.
 
 - 2026-11-25 / Hermes: Share the existing bounded subprocess runner between the verifier and range tests. Keep verifier-specific arguments in `cli` and keep the loopback fixture in one file.
@@ -44,6 +46,8 @@ Add `retain-range.mjs` and a command guide. Reuse discovery, stop verification b
 From the repository root run `npm --prefix node/production ci --ignore-scripts --no-audit --no-fund`, `node --test node/production/test/ledger-evidence.test.mjs`, and `npm --prefix node/production test`. Run `git diff --cached --check` and inspect the complete staged change before committing.
 
 ## Validation and Acceptance
+
+On November 29 the multi-chunk regression failed against the old range guard. With chunking in place, the production suite passed 698/698 using a private temporary directory. The regression checks adjacent boundaries, failure in the second chunk, and a cumulative retention overflow.
 
 Check compatibility from the repository root with `git merge-tree --write-tree HEAD 1132e8671ab0e40226abcb822d3bbe290bc95447`. A clean merge prints only the tree ID and exits zero. On macOS the first full run passed 695/696: the gas-policy symlink test denied access to a system temporary-directory alias. Rerunning with `TMPDIR` set to an existing private, non-symlinked directory passed 696/696.
 

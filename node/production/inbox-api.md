@@ -52,7 +52,7 @@ For repeated discovery, set `OYA_LEDGER_EVIDENCE_SETTINGS` to the absolute path 
 
 The command prints a JSON array in block and log order. Save one object from the array as `log.json` and run `node node/production/src/verify-ledger.mjs log.json evidence.json` to check its receipt and retrieve its content. Discovery reports candidate locations from your configured RPC. It does not contact IPFS. A matching log may contain unsupported content, and a chain reorganization may invalidate a candidate. An empty array means the RPC returned no matching logs for this query, not proof that history is complete.
 
-Use at most 1,024 mined blocks per query. If the provider refuses a range or the response exceeds the verifier’s 128 KiB limit, divide the range and retry. A failed query exits nonzero without printing partial results. If even a single block exceeds the limit this command cannot enumerate that block. Keep verifier settings private.
+Pass the full mined range. Discovery queries up to 1,024 blocks at a time under one scan deadline and prints results only after all queries succeed. If the provider refuses a range or the response exceeds the verifier’s 128 KiB limit, divide the range and retry. A failed query exits nonzero without printing partial results. If even a single block exceeds the limit this command cannot enumerate that block. Keep verifier settings private.
 
 ## Verify Ledger evidence
 

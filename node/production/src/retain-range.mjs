@@ -1,7 +1,7 @@
 import { lstat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { discoverLedger } from './discover-ledger.mjs';
+import { ChunkError, discoverLedger } from './discover-ledger.mjs';
 import { checkSavedContent, readEvidenceJson, verifyLedgerSnapshot } from './ledger-evidence.mjs';
 import { saveContent } from './verify-ledger.mjs';
 
@@ -33,8 +33,7 @@ export async function retainRange(from, to, settings, directory) {
     if (!entry.isDirectory() || entry.uid !== process.getuid() || (entry.mode & 0o077)) {
         throw new Error('Choose an existing private directory');
     }
-    const records = await discoverLedger(from, to, settings);
-    if (records.length > 32) throw new Error('Too many records');
+    const records = await discoverLedger(from, to, settings, 32);
     const results = [];
     for (const record of records) {
         results.push({ ...record, outcome: await retain(record, settings, path, from, to) });
@@ -49,8 +48,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         const report = await retainRange(Number(from), Number(to), await readEvidenceJson(settings), directory);
         console.log(JSON.stringify(report, null, 2));
         if (!report.complete) process.exitCode = 2;
-    } catch {
-        console.error('Retention failed. Pass FROM TO SETTINGS DIRECTORY. Check the private directory, settings and RPC, or narrow the range (1024 blocks, 32 records maximum).');
+    } catch (error) {
+        if (error instanceof ChunkError) console.error(error.message);
+        console.error('Retention failed. Pass FROM TO SETTINGS DIRECTORY. Check the private directory, settings and RPC, or narrow the range (32 records maximum).');
         process.exitCode = 1;
     }
 }
