@@ -12,9 +12,9 @@ function quantity(value) {
     return n;
 }
 
-export async function discoverLedger(from, to, input) {
-    if (![from, to].every(n => Number.isSafeInteger(n) && n >= 0) || to < from || to - from >= 1024) {
-        throw new Error('Choose an inclusive range of 1 to 1024 blocks');
+export async function discoverLedger(from, to, input, maxRecords = Infinity) {
+    if (![from, to].every(n => Number.isSafeInteger(n) && n >= 0) || to < from) {
+        throw new Error('Choose an inclusive range of mined blocks');
     }
     const config = ledgerEvidenceSettings(input);
     const signal = AbortSignal.timeout(config.timeoutMs);
@@ -27,7 +27,26 @@ export async function discoverLedger(from, to, input) {
     }
     if (quantity(await rpc('eth_chainId', [])) !== config.chainId) throw new Error('Wrong chain');
     if (quantity(await rpc('eth_blockNumber', [])) < to) throw new Error('Range beyond head');
-    const logs = await rpc('eth_getLogs', [{ fromBlock: hex(from), toBlock: hex(to), address: config.ledgerContract, topics: [topic] }]);
+    const records = [];
+    for (let start = from; start <= to; start += 1024) {
+        const end = Math.min(to, start + 1023);
+        let batch;
+        try {
+            const logs = await rpc('eth_getLogs', [{ fromBlock: hex(start), toBlock: hex(end), address: config.ledgerContract, topics: [topic] }]);
+            batch = recordsFromChunk(logs, start, end, config);
+            signal.throwIfAborted();
+        } catch {
+            throw new ChunkError(`Discovery failed for blocks ${start}-${end}`);
+        }
+        if (records.length + batch.length > maxRecords) throw new Error('Too many records');
+        records.push(...batch);
+    }
+    return records;
+}
+
+export class ChunkError extends Error {}
+
+function recordsFromChunk(logs, from, to, config) {
     if (!Array.isArray(logs)) throw new Error('Expected logs');
     const positions = new Set();
     return logs.map(log => {
@@ -49,7 +68,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         if (override === undefined && !isAbsolute(settings ?? '')) throw new Error();
         if (extra.length || !settings || ![from, to].every(v => /^(0|[1-9][0-9]*)$/.test(v))) throw new Error();
         console.log(JSON.stringify(await discoverLedger(Number(from), Number(to), await readEvidenceJson(settings)), null, 2));
-    } catch {
+    } catch (error) {
+        if (error instanceof ChunkError) console.error(error.message);
         console.error('Discovery failed. Pass FROM TO SETTINGS or set OYA_LEDGER_EVIDENCE_SETTINGS to an absolute settings path. Check the range and RPC availability. Retry a smaller range if needed.');
         process.exitCode = 1;
     }
