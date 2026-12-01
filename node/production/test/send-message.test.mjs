@@ -71,7 +71,7 @@ for (const [name, reply] of [
         await assert.rejects(f.send(), error => {
             assert.equal(error.code, 1);
             assert.equal(error.stdout, '');
-            assert.match(error.stderr, /message_result.*before retrying/);
+            assert.match(error.stderr, /check the message_result log or ask the node operator to confirm the outcome before retrying/i);
             assert.doesNotMatch(error.stderr, /timed out|private-marker|exact message|127\.0\.0\.1/);
             assert.equal(error.stderr.includes(f.wallet.privateKey), false);
             return true;
