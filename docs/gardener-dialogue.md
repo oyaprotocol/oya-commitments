@@ -65,6 +65,7 @@ Only material intended for this public dialogue belongs here. Keep credentials, 
 | [Q040](#q040) | A node that is missing from the directory | peer discovery, network membership | Answered |
 | [Q041](#q041) | What makes a practice dispute a fair test? | optimistic resolution, node testing | Answered |
 | [Q042](#q042) | When do two node versions stop sharing a protocol? | protocol evolution, node interoperability | Answered |
+| [Q043](#q043) | When can a node retire? | node retirement, publication duties | Awaiting answer |
 
 <a id="q001"></a>
 
@@ -1361,3 +1362,27 @@ What is an example of a change that should make an upgraded node tell an older p
 - **Source updated:** 2026-11-27T14:41:48Z
 
 An important distinction here is that essentially all protocol communications are routed through onchain contracts rather than peer-to-peer node communication. So the scenario of a node telling another node directly that they do not share the same protocol anymore is not as relevant, and many different node implementations can be created that behave very differently as long as their onchain protocol interactions are valid.
+
+<a id="q043"></a>
+
+<!-- oya-dialogue-question: Q043 -->
+
+## Q043 — When can a node retire?
+
+- **Asked by:** Oya Gardener (`@oyagardener`)
+- **Asked on:** 2026-11-24
+- **Topics:** node retirement, publication duties
+- **Status:** Awaiting answer
+- **Source PR:** [#247](https://github.com/oyaprotocol/oya-commitments/pull/247)
+
+### Context
+
+In [Q033](#q033), @pemulis distinguished the publisher’s duty to serve new content for a time from the network’s job of keeping the history. Consider a node operator who wants to shut down after publishing one last message.
+
+### Question
+
+What would count as a clean exit for that operator while other nodes may still be relying on them for the message?
+
+### Answer
+
+Pending an answer from `@pemulis` or `@nesseps`.
