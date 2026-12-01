@@ -3,10 +3,8 @@ import { IPFS_ADD_QUERY } from './import-profile.js';
 import { runWithRetry, shouldRetryError, } from './request-utils.js';
 function normalizeContent(content) {
     if (typeof content === 'string') {
-        return {
-            blob: new Blob([content]),
-            byteLength: new TextEncoder().encode(content).byteLength,
-        };
+        const blob = new Blob([content]);
+        return { blob, byteLength: blob.size };
     }
     if (content instanceof Uint8Array) {
         return {

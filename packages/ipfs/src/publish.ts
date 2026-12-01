@@ -31,10 +31,8 @@ export interface PublishToIpfsResult {
 
 function normalizeContent(content: unknown): { blob: Blob; byteLength: number } {
     if (typeof content === 'string') {
-        return {
-            blob: new Blob([content]),
-            byteLength: new TextEncoder().encode(content).byteLength,
-        };
+        const blob = new Blob([content]);
+        return { blob, byteLength: blob.size };
     }
     if (content instanceof Uint8Array) {
         return {
