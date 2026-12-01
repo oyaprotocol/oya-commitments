@@ -9,7 +9,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '../..');
 
-async function makeFixture(rootDir, fixtureName, { commitmentType, includeAgentJson = true } = {}) {
+const registrationType = 'https://eips.ethereum.org/EIPS/eip-8004#registration-v1';
+
+async function makeFixture(rootDir, fixtureName, metadata) {
     const agentDir = path.join(rootDir, fixtureName);
     await mkdir(agentDir, { recursive: true });
     await writeFile(
@@ -23,20 +25,9 @@ async function makeFixture(rootDir, fixtureName, { commitmentType, includeAgentJ
         'utf8'
     );
     await writeFile(path.join(agentDir, 'commitment.txt'), 'Fixture commitment.\n', 'utf8');
-    if (includeAgentJson) {
-        await writeFile(
-            path.join(agentDir, 'agent.json'),
-            `${JSON.stringify(
-                {
-                    type: 'https://eips.ethereum.org/EIPS/eip-8004#registration-v1',
-                    commitmentType,
-                    name: 'Fixture Agent',
-                },
-                null,
-                2
-            )}\n`,
-            'utf8'
-        );
+    if (metadata) {
+        const agentJson = { name: 'Fixture Agent', ...metadata };
+        await writeFile(path.join(agentDir, 'agent.json'), JSON.stringify(agentJson));
     }
     return path.join(agentDir, 'agent.js');
 }
@@ -57,14 +48,23 @@ async function run() {
     const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'validate-agent-'));
 
     try {
-        const validModulePath = await makeFixture(tempRoot, 'valid-agent', {
-            commitmentType: 'standard',
-        });
-        const validResult = runValidate(validModulePath);
-        assert.equal(validResult.status, 0, validResult.stderr);
-        assert.match(validResult.stdout, /commitmentType: standard/);
+        for (const commitmentType of ['standard', 'freeform']) {
+            const valid = await makeFixture(tempRoot, commitmentType, { type: registrationType, commitmentType });
+            const result = runValidate(valid);
+            assert.equal(result.status, 0, result.stderr);
+            assert.ok(result.stdout.includes(`commitmentType: ${commitmentType}`));
+        }
+
+        for (const type of [undefined, 'standard']) {
+            const invalid = await makeFixture(tempRoot, `type-${type}`, { type, commitmentType: 'standard' });
+            const result = runValidate(invalid);
+            assert.equal(result.status, 1, `Expected type ${type} to fail`);
+            assert.match(result.stderr, /agent\.json type/);
+            assert.ok(result.stderr.includes(registrationType));
+        }
 
         const invalidModulePath = await makeFixture(tempRoot, 'invalid-agent', {
+            type: registrationType,
             commitmentType: 'legacy',
         });
         const invalidResult = runValidate(invalidModulePath);
@@ -74,9 +74,7 @@ async function run() {
             /agent\.json commitmentType must be "standard" or "freeform"/
         );
 
-        const noMetadataModulePath = await makeFixture(tempRoot, 'no-metadata-agent', {
-            includeAgentJson: false,
-        });
+        const noMetadataModulePath = await makeFixture(tempRoot, 'no-metadata-agent');
         const noMetadataResult = runValidate(noMetadataModulePath);
         assert.notEqual(noMetadataResult.status, 0);
         assert.match(noMetadataResult.stderr, /agent\.json is missing/);
