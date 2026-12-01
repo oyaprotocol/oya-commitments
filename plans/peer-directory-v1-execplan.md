@@ -20,6 +20,11 @@ Keep the repository's trusted public node addresses and receive endpoints in a s
 - [x] 2026-11-14: Candidate revision v2 incorporates pemulis comments 4571803463, 4571811963 and 4571834696: receiver-local policy may queue publication; optional batching is preferred next, with periodic peer test messages as an alternative. Supersedes the prior message-only isolation candidate; documentation only.
 - [ ] Human review and merge; release and deployment remain separate operations.
 
+- [x] 2026-12-01 19:37Z: For the browser milestone, traced the operator request in #236 to the reviewed testnet address book in #161 and its existing host CLI. Local inbox authorization files do not define this list.
+- [x] 2026-12-01 19:42Z: Added a local `/peers` page. The focused viewer and CLI tests pass with populated, empty and unavailable registry responses.
+
+- [x] 2026-12-01 19:44Z: Node 24.22.3 passed all 702 production tests and all 707 tests in a trial merge with #259. The extracted viewer fetched the official empty list without installed packages. Captured the populated page with two example entries.
+
 ## Surprises & Discoveries
 
 The initial milestone made review of a trusted temporary address book harder than editing the list. Revision fixtures also depended on the mutable official roster. Separate schema-only and base-aware CI paths could disagree, while existing release CI reuse accepted a successful run for the same commit. Removing the introduced domain/revision policy removes both defects without changing preexisting release gates.
@@ -41,6 +46,8 @@ The requested `url` records failed both local loading and mocked upstream fetchi
 - 2026-11-14 / Oya Gardener, following pemulis (user ID 1646497) in PR #161 thread 4570981899: [4571803463](https://github.com/oyaprotocol/oya-commitments/pull/161#discussion_r4571803463) permits the receiving node to queue publication under its own local policy; [4571811963](https://github.com/oyaprotocol/oya-commitments/pull/161#discussion_r4571811963) prefers optional batched onchain logging; [4571834696](https://github.com/oyaprotocol/oya-commitments/pull/161#discussion_r4571834696) offers optional periodic peer test messages as an alternative. The earlier zero-publication requirement overstated intent: peers must not directly control IPFS/transactions or acquire publication `allowedSigners` solely through membership. These are informational candidates, not runtime changes.
 
 ## Outcomes & Retrospective
+
+For the browser milestone, the operator can now distinguish a selected address, an empty address book and a failed read without leaving local status. The existing CLI and viewer share the same source. No new bundle asset or configuration was necessary. On macOS, the unchanged baseline passed 700/700 using a private non-symlinked `TMPDIR`; the system temporary-directory alias had caused an unrelated gas-policy permission test to fail.
 
 The implementation is now a small trusted address book and an operator loading/fetching workflow. The original review tooling was unnecessary for this milestone. `target` remains because the current inbox requires it; network/execution-domain policy belongs to the later runtime feature, not this file. Validation passed on Node 24.22.3: 25 focused and 387 full production tests, with no failures or skips. Real fixture archives pass the strict upgrade verifier and their packaged helper runs without dependencies. A populated-roster mutation also passed all 25 focused tests. A temporary overlay of the current-main fee fix passed 388 full production tests and was restored afterward; this follow-up retains the original PR parentage. Fetch responses are mocked; the official file becomes available only after merge. Docker/PostgreSQL/live-chain integration was not run locally. Independent review found no blockers and independently reran the focused and full suites; human review and merge remain pending.
 
@@ -88,7 +95,19 @@ Review feedback and pre-change reproductions are recorded in the PR discussion a
 
 `peer-directory.mjs [list [FILE] | fetch]` prints a JSON array on success. Exit 0 means success, 1 means loading failed, and 2 means incorrect arguments. No package dependency or environment variable is added. The helper requires Node.js; online fetching additionally requires HTTPS access to the official GitHub source. It does not load keys, grant permissions or send peer jobs.
 
-## Next feature candidate after merge
+## Operator milestone — `operator-view-node-registry-v1`
+
+Operator action: open **View public registry** in the local health table. Previously the operator had to run `peer-directory.mjs fetch` and compare addresses in JSON. `node/production/scripts/operator-view.mjs` now displays the fetched entries and marks the selected public address. This is the testnet address book identified by the maintainer in [#236](https://github.com/oyaprotocol/oya-commitments/pull/236#issuecomment-7146765891) and [#161](https://github.com/oyaprotocol/oya-commitments/pull/161#issuecomment-6868468543), not an onchain membership check (see dialogue Q040).
+
+2026-12-01 / Oya Gardener: Reuse the CLI's fixed GitHub URL and record parser. Share concurrent downloads. Read again on explicit reload, including after failure. Do not fall back to a bundled or locally authorized list: either could be mistaken for a successful current read. Both host scripts already ship in the bundle. The CLI now also caps its upstream response at 1 MiB.
+
+With Node.js 24, run `node --test node/production/test/{peer-directory,operator-registry-view,operator-view}.test.mjs` and `npm --prefix node/production test` from the root after installing production dependencies as above. Tests substitute GitHub responses without contacting peers. Launch the viewer as described in [the operator guide](../node/production/operator-status.md). Compare an empty registry with an unavailable download and a later successful reload. See [the rendered page with example data](../docs/images/testnet-peer-registry.png).
+
+## Next feature — candidate when capacity permits
+
+`operator-view-ledger-transactions-v1` (discovery): #236 also asks about transactions that interact with the Ledger. A call can target the contract without emitting a `Log` event. Exercise a small fixture containing both cases and measure the RPC response size for reading full blocks. Distinguish direct calls from internal calls, which a block transaction list cannot identify. Do not promise all interactions or add a polling workload before scope and cost are understood.
+
+## Earlier next feature candidate after merge
 
 **Candidate revision 2026-11-14 v2 — optional batched onchain logging (preferred).** Publish each authorized message separately to IPFS, publish a manifest gathering those message content identifiers (CIDs), then log the manifest CID onchain. Make batching opt-in with configurable message-count and elapsed-time-since-last-log thresholds; retain immediate per-message publication/logging as the default. This supersedes `peer-inbox-messages-v1`'s message-only isolation candidate and the earlier `peer-policy-v1` publication-grant proposal, not their recorded history.
 
