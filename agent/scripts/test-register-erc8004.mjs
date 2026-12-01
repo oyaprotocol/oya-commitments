@@ -20,6 +20,30 @@ async function run() {
     assert.equal(inferRegistryNetworkFromChainId(534352), 'scroll');
     assert.equal(inferRegistryNetworkFromChainId(31337), undefined);
 
+    const uri = 'https://metadata.example/agent.json';
+    for (const env of [{}, { AGENT_URI: 'https://metadata.example/other.json' }]) {
+        let registrationArgs;
+        await assert.rejects(
+            registerErc8004Main({
+                argv: ['node', 'register-erc8004.mjs', `--agent-uri=${uri}`],
+                env: { ...env, RPC_URL: 'https://rpc.example' },
+                createValidatedReadWriteRuntimeFn: async () => ({
+                    chainId: 1,
+                    walletClient: {
+                        writeContract({ args }) {
+                            registrationArgs = args;
+                            throw new Error('Captured registration');
+                        },
+                    },
+                }),
+                resolveConfiguredChainIdForScriptFn: async () => 1,
+            }),
+            /Captured registration/
+        );
+        assert.deepEqual(registrationArgs, [uri]);
+    }
+    await assert.rejects(registerErc8004Main({ argv: [], env: {} }), /Missing agent URI/);
+
     let writeContractCalled = false;
     let readFileCalled = false;
     let writeFileCalled = false;
