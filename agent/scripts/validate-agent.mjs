@@ -11,6 +11,7 @@ import {
 
 loadScriptEnv();
 
+const ERC8004_REGISTRATION_TYPE = 'https://eips.ethereum.org/EIPS/eip-8004#registration-v1';
 const VALID_COMMITMENT_TYPES = new Set(['standard', 'freeform']);
 
 async function main() {
@@ -35,17 +36,19 @@ async function main() {
     }
 
     const agentJsonPath = path.join(path.dirname(resolvedPath), 'agent.json');
-    let commitmentType = null;
+    let agentJson;
     try {
-        const agentJsonRaw = await readFile(agentJsonPath, 'utf8');
-        const agentJson = JSON.parse(agentJsonRaw);
-        commitmentType = agentJson?.commitmentType ?? null;
+        agentJson = JSON.parse(await readFile(agentJsonPath, 'utf8'));
     } catch (error) {
         if (error?.code === 'ENOENT') {
             throw new Error('agent.json is missing.');
         }
         throw error;
     }
+    if (agentJson?.type !== ERC8004_REGISTRATION_TYPE) {
+        throw new Error(`agent.json type must be "${ERC8004_REGISTRATION_TYPE}".`);
+    }
+    const { commitmentType } = agentJson;
     if (!VALID_COMMITMENT_TYPES.has(commitmentType)) {
         throw new Error('agent.json commitmentType must be "standard" or "freeform".');
     }
