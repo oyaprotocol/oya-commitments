@@ -32,7 +32,7 @@ Version 1 accepts exactly these fields:
 | `nodeAddress` | Expected nonzero public Ethereum address, required only in Ledger mode. |
 | `balanceRpc` | Optional Ledger RPC URL and authorization for balance queries. See below. |
 
-Relative config paths resolve against the profile directory, not the current working directory. Mode, chain, Ledger and operation timeout use the runtime's public settings projection and defaults. The target comes from worker configuration. Runtime startup still validates full configuration, including address checksums and authorization. Status compares public addresses case-insensitively. For direct nodes, set `role` to `direct` and omit `workerConfig`. For IPFS-only mode, omit `nodeAddress` and keep Ethereum settings out of node JSON. The optional `balanceRpc` field below is for balance queries only. Keep signing keys and runtime credentials out of the profile.
+Relative config paths resolve against the profile directory, not the current working directory. Mode, chain, Ledger and operation timeout use the runtime's public settings projection and defaults. The target comes from worker configuration. Runtime startup still validates full configuration, including address checksums and authorization. Status compares public addresses case-insensitively. For direct nodes, set `role` to `direct` and omit `workerConfig`. For IPFS-only mode, omit `nodeAddress` and keep Ethereum settings out of node JSON. Keep signing keys and runtime credentials out of the profile.
 
 The local port must reach the worker/direct node, not the inbox. Keep its Docker port mapping bound to loopback. A successful identity match is a local observation, not cryptographic attestation: a process controlled by the same host user can impersonate health.
 
@@ -46,6 +46,12 @@ OYA_OPERATOR_PROFILE="$OYA_LOCAL_DIR/operator.json" \
 If you previously exported `OYA_OPERATOR_PROFILE`, run `unset OYA_OPERATOR_PROFILE` before upgrading.
 
 `--profile` overrides the environment selection. JSON always contains `version`, selected public `role`, `mode`, `target`, `chainId`, `ledgerContract`, `nodeAddress`, and observation fields `reachable`, `verified`, `healthy`, `status`, `message`. Inapplicable identity fields are null. Paths, endpoint URLs, arbitrary health fields, job results and exception details are omitted.
+
+### Inspect direct Ledger transactions
+
+Choose **Inspect direct transactions** in the Ledger row of local health. Enter a mined block number, or leave it blank for the latest, then select **Inspect block**. The table shows the sender, transaction hash and receipt outcome for every transaction sent directly to the configured Ledger in that block. A failed call appears even if it emitted no event. Calls forwarded by another contract are outside this view. The block hash identifies the observation; recent blocks can be reorganized.
+
+The form and health refresh make no chain requests. Opening or reloading a block result uses the explicit `rpcUrl` and optional matching `balanceRpc` authorization described below. The viewer checks the chain, reads the block’s transaction hashes and, for a nonempty block, requests its receipts by hash. One five-second deadline covers these reads. Chain and block replies are limited to 64 KiB each; receipts are limited to 1 MiB. An incomplete or oversized reply, or an endpoint without `eth_getBlockReceipts`, leaves the transactions unknown. Use a current browser and choose the block again to retry. Historical receipts without a success/failure status are not supported.
 
 ### Read the native balance
 
