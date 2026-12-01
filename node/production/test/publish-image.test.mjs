@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { promisify } from 'node:util';
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -137,7 +138,7 @@ mkdir "$3"
     assert.equal(listed.status, 0, listed.stderr);
     assert.deepEqual(JSON.parse(listed.stdout), JSON.parse(directoryBytes));
     assert.equal(statSync(join(bundle, 'peers/testnet-directory.json')).mode & 0o777, 0o644);
-    assert.deepEqual(readdirSync(join(bundle, 'src')).sort(), ['defaults.mjs', 'gas-policy.mjs', 'health.mjs', 'public-settings.mjs']);
+    assert.deepEqual(readdirSync(join(bundle, 'src')).sort(), ['defaults.mjs', 'gas-policy.mjs', 'health.mjs', 'ledger-log-positions.mjs', 'public-settings.mjs']);
     assert.equal(existsSync(join(bundle, 'node_modules')), false);
     const gas = spawnSync(process.execPath, [join(bundle, 'scripts/gas-policy.mjs'),
         '--config', join(bundle, 'docker/config.example.json'), '--json'], {
@@ -174,7 +175,7 @@ mkdir "$3"
 
 test('runtime image allowlist includes shared public health dependencies', () => {
     const rules = readFileSync(join(runtime, '.dockerignore'), 'utf8').split('\n');
-    for (const path of ['src/defaults.mjs', 'src/public-settings.mjs', 'src/health.mjs']) {
+    for (const path of ['src/defaults.mjs', 'src/public-settings.mjs', 'src/health.mjs', 'src/ledger-log-positions.mjs']) {
         assert.ok(rules.includes(`!${path}`), `${path} must be shipped to the runtime image`);
     }
 });
@@ -189,7 +190,7 @@ test('extracted operator CLI works with no checkout, npm dependencies, Docker or
     rmSync(f.checkout, { recursive: true, force: true });
     const bundle = join(unpacked, 'node/production');
     assert.equal(existsSync(join(bundle, 'node_modules')), false);
-    assert.deepEqual(readdirSync(join(bundle, 'src')).sort(), ['defaults.mjs', 'gas-policy.mjs', 'health.mjs', 'public-settings.mjs']);
+    assert.deepEqual(readdirSync(join(bundle, 'src')).sort(), ['defaults.mjs', 'gas-policy.mjs', 'health.mjs', 'ledger-log-positions.mjs', 'public-settings.mjs']);
     const privateDir = join(f.directory, 'private-profile');
     mkdirSync(privateDir, { mode: 0o700 });
     const nodeAddress = '0x2222222222222222222222222222222222222222';
@@ -208,6 +209,15 @@ test('extracted operator CLI works with no checkout, npm dependencies, Docker or
         const profile = { version: 1, role, nodeConfig: 'node.json', healthUrl: `http://127.0.0.1:${server.address().port}/healthz`,
             ...(mode === 'ledger' ? { nodeAddress } : {}), ...(role === 'worker' ? { workerConfig: 'worker.json' } : {}) };
         writeFileSync(join(privateDir, 'operator.json'), JSON.stringify(profile), { mode: 0o600 });
+        if (mode === 'ipfs' && role === 'direct') {
+            const viewer = spawn(process.execPath, [join(bundle, 'scripts/operator-view.mjs'), '--profile', join(privateDir, 'operator.json')],
+                { cwd: unpacked, env: { PATH: '' } });
+            try {
+                const [address] = await once(viewer.stdout, 'data', { signal: AbortSignal.timeout(5000) });
+                const page = await fetch(new URL('logs', address.toString().trim()));
+                assert.match(await page.text(), /Not applicable: this node uses IPFS only/);
+            } finally { viewer.kill(); }
+        }
         const result = await promisify(execFile)(process.execPath,
             ['--', join(bundle, 'scripts/operator-node.mjs'), 'status', '--json'], {
                 cwd: unpacked, env: { PATH: '/nonexistent', OYA_OPERATOR_PROFILE: join(privateDir, 'operator.json') }, timeout: 10000,

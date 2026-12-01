@@ -11,7 +11,13 @@ Open a page on the operator’s device and see whether the selected worker or di
 
 - [x] 2026-11-27: Clarified the role and inbox queue, presented health checks in a table, and refreshed the browser screenshot. All 697 production tests passed.
 
+- [x] 2026-12-01 18:34Z: Reconciled the manual logs view onto the merged range reader. Before changes, 700 production tests passed on Node 24.
+
+- [x] 2026-12-01 18:37Z: All 705 production tests passed on Node 24.22.3. Captured the rendered page with a loopback RPC fixture.
+
 ## Surprises & Discoveries
+
+Discovery already validated event positions but its CLI deliberately drops the block number. Sharing the validator preserves that CLI format without bringing ethers or the evidence reader into the host bundle.
 
 `operatorStatus` already distinguishes failure to reach the endpoint from a node reporting that it stopped. Reusing this result preserves that distinction.
 
@@ -19,9 +25,11 @@ Open a page on the operator’s device and see whether the selected worker or di
 
 2026-11-25 / Gardener: Use server-rendered HTML with timed reload. This needs neither a browser script nor another data API. Only the validated status projection belongs on the page. The checkout’s worker peer configuration is not a canonical GitHub network roster.
 
+2026-12-01 / Gardener: Use 12 blocks as a reversible display choice, not a retention rule (dialogue Q024). Keep logs on a manually opened page with a separate 30-second cache so watching health never polls RPC.
+
 ## Outcomes & Retrospective
 
-The HTTP integration test saw the real worker health handler change from retrying to idle on the next refresh. Simultaneous page reads shared one health check. Release tests verified the bundle and its strict upgrade allowlist. Validation used local processes, not a deployed node.
+The HTTP integration test saw the real worker health handler change from retrying to idle on the next refresh. Simultaneous page reads shared one health check. Release tests verified the bundle and its strict upgrade allowlist. The extracted viewer served the logs page without a checkout or installed packages. After a wrong-chain reply, the same viewer recovered on reload after the 30-second cache expired, displaying 32 of 33 events. Validation used local processes, not a deployed node.
 
 ## Context and Orientation
 
@@ -51,8 +59,12 @@ The observed time is local, not a Ledger block timestamp. No test needs a live d
 
 Node.js built-ins, the existing operator profile and its loopback health endpoint. No package additions.
 
-## Next feature — candidate when capacity permits
+## Recent Ledger logs milestone — `operator-view-recent-ledger-logs-v1`
 
-Candidate ID: `operator-view-recent-ledger-logs-v1`.
+2026-12-01 UTC: Open Recent Ledger logs from the existing health page and see the inclusive range and event positions. Query on demand so health refreshes cost no RPC. Use the selected balance endpoint and a fixed 12-block window.
 
-Let a Ledger operator see which transactions emitted Ledger logs in a bounded recent block range. Reuse the existing discovery reader and show the range, block, transaction hash and log index. Label these as logs, not all interacting transactions. Test two logs in one transaction, an empty range, wrong chain, RPC timeout and IPFS-only mode against a local stub. Limit scope to the selected contract, read-only RPC and one bounded page; keep RPC configuration server-side. Estimate one focused session, under 500 changed code lines. Confirm the desired range before implementing. Leave network membership until a canonical registry source and schema are identified.
+The fake RPC saw three calls for concurrent and repeated visits, one on wrong chain, and none from health refreshes. Two event positions with the same transaction hash appeared separately. The host uses the existing balance transport and profile. Only the event validator is a new bundle asset. Discovery still projects positions to transaction hash and log index inside each bounded chunk. The page shows the latest 32 matches at most. See [the rendered example](../docs/images/recent-ledger-logs.png).
+
+## Next candidate — registry source confirmation (blocked)
+
+`operator-view-node-registry-v1`: let an operator compare the selected node with the published network roster. Before coding, identify the maintainer-approved canonical source, schema, identity key and freshness policy. The existing testnet peer directory is not authoritative membership. If confirmed, prototype a read-only list from a bounded local fixture; test selected, absent, stale and malformed records, with no network writes. Estimate one focused session after confirmation. Otherwise defer; keep history retention (#249) separate.

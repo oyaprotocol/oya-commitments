@@ -4,7 +4,7 @@ import { request as httpsRequest } from 'node:https';
 const maxBytes = 65536;
 
 // A shared signal bounds the entire observation, including DNS, headers and slow bodies.
-async function quantity(profile, signal, id, method, params) {
+export async function readRpc(profile, signal, id, method, params) {
     const url = new URL(profile.rpcUrl);
     const headers = { 'content-type': 'application/json', accept: 'application/json' };
     if (profile.authorization !== undefined) headers.authorization = profile.authorization;
@@ -27,10 +27,15 @@ async function quantity(profile, signal, id, method, params) {
             chunks.push(chunk);
         }
         const reply = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size)));
-        if (reply?.jsonrpc !== '2.0' || reply.id !== id || Object.hasOwn(reply, 'error') ||
-            typeof reply.result !== 'string' || !/^0x(?:0|[1-9a-fA-F][0-9a-fA-F]{0,63})$/.test(reply.result)) throw new Error();
-        return BigInt(reply.result);
+        if (reply?.jsonrpc !== '2.0' || reply.id !== id || Object.hasOwn(reply, 'error') || !Object.hasOwn(reply, 'result')) throw new Error();
+        return reply.result;
     } finally { incoming.destroy(); }
+}
+
+export async function quantity(...args) {
+    const value = await readRpc(...args);
+    if (typeof value !== 'string' || !/^0x(?:0|[1-9a-fA-F][0-9a-fA-F]{0,63})$/.test(value)) throw new Error();
+    return BigInt(value);
 }
 
 export async function operatorBalance(profile) {

@@ -16,6 +16,14 @@ The node role comes from the profile: a `direct` node accepts requests directly,
 
 The viewer reads the profile at startup. Press Ctrl-C to stop it or restart after changing configuration. Other processes on the same host can read the page while it runs.
 
+### Inspect recent Ledger logs
+
+Open **Recent Ledger logs** from the health page. Each row is a `Log` event emitted by the selected Ledger contract, not every transaction that called it. A transaction can emit several logs; use the log index to distinguish them. The range covers the observed head and up to 11 preceding blocks. The page shows at most the latest 32 matches, with the total count. Recent blocks can change after a reorganization.
+
+Opening or reloading the logs page uses the same explicitly configured RPC endpoint and optional authorization as the balance command below. A fresh check makes at most three read requests: chain ID, block number and filtered logs. The viewer shares the result for 30 seconds, including failures. The logs page does not auto-refresh. Watching health or selecting an IPFS-only node makes no RPC requests.
+
+An empty result means no matching events in the displayed range. If logs are unknown, check the configured endpoint, chain and provider limits before reloading. One five-second deadline covers the scan, with a 64-KiB limit per reply.
+
 ## Private profile
 
 Keep `operator.json` outside Git in an owned mode-0700 directory, with file mode 0600. Profile and configuration files must be regular files, not symlinks. Start from [operator.example.json](operator.example.json), preserve any existing profile, and replace the public-address placeholder with the dedicated node address recorded at installation. Do not derive it by unlocking a key for status.
@@ -30,9 +38,9 @@ Version 1 accepts exactly these fields:
 | `workerConfig` | Existing worker JSON, required only for workers. |
 | `healthUrl` | `/healthz` on `127.0.0.1`, `::1`, or `localhost`, using HTTP or HTTPS. No credentials, query or fragment. `localhost` is pinned to `127.0.0.1`. |
 | `nodeAddress` | Expected nonzero public Ethereum address, required only in Ledger mode. |
-| `balanceRpc` | Optional Ledger RPC URL and authorization for balance queries. See below. |
+| `balanceRpc` | Optional Ledger RPC URL and authorization for balance and recent-log queries. See below. |
 
-Relative config paths resolve against the profile directory, not the current working directory. Mode, chain, Ledger and operation timeout use the runtime's public settings projection and defaults. The target comes from worker configuration. Runtime startup still validates full configuration, including address checksums and authorization. Status compares public addresses case-insensitively. For direct nodes, set `role` to `direct` and omit `workerConfig`. For IPFS-only mode, omit `nodeAddress` and keep Ethereum settings out of node JSON. The optional `balanceRpc` field below is for balance queries only. Keep signing keys and runtime credentials out of the profile.
+Relative config paths resolve against the profile directory, not the current working directory. Mode, chain, Ledger and operation timeout use the runtime's public settings projection and defaults. The target comes from worker configuration. Runtime startup still validates full configuration, including address checksums and authorization. Status compares public addresses case-insensitively. For direct nodes, set `role` to `direct` and omit `workerConfig`. For IPFS-only mode, omit `nodeAddress` and keep Ethereum settings out of node JSON. Keep signing keys and runtime credentials out of the profile.
 
 The local port must reach the worker/direct node, not the inbox. Keep its Docker port mapping bound to loopback. A successful identity match is a local observation, not cryptographic attestation: a process controlled by the same host user can impersonate health.
 

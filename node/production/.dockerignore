@@ -8,6 +8,7 @@ src/**
 !src/batch-logging.mjs
 !src/batch-evidence.mjs
 !src/verify-batch.mjs
+!src/ledger-log-positions.mjs
 !src/discover-ledger.mjs
 !src/retain-range.mjs
 !src/bytecode.mjs
