@@ -18,8 +18,11 @@ try {
     console.log(JSON.stringify(await response.json(), null, 2));
     if (response.status !== 200) process.exitCode = 1;
 } catch {
-    console.error(signal?.aborted
-        ? 'Message request timed out. Publication may still complete; inspect the node outcome before retrying.'
-        : 'Could not submit message. Check OYA_AGENT_PRIVATE_KEY, node URL, nonempty ASCII text file without NUL, and OYA_MESSAGE_TIMEOUT_MS (integer 1–2147483647).');
+    if (signal) {
+        const reason = signal.aborted ? 'Message request timed out.' : 'Could not confirm submission. Check the node URL.';
+        console.error(`${reason} Publication may still complete. Check the node's message_result log before retrying.`);
+    } else {
+        console.error('Could not submit message. Check OYA_AGENT_PRIVATE_KEY, node URL, nonempty ASCII text file without NUL, and OYA_MESSAGE_TIMEOUT_MS (integer 1–2147483647).');
+    }
     process.exitCode = 1;
 }

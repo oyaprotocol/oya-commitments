@@ -62,6 +62,24 @@ for (const phase of ['headers', 'body']) {
     });
 }
 
+for (const [name, reply] of [
+    ['a dropped connection', response => response.destroy()],
+    ['an unreadable JSON reply', response => response.end('{"private-marker":')],
+]) {
+    test(`sender warns before retrying after ${name}`, async t => {
+        const f = await fixture(t, reply);
+        await assert.rejects(f.send(), error => {
+            assert.equal(error.code, 1);
+            assert.equal(error.stdout, '');
+            assert.match(error.stderr, /message_result.*before retrying/);
+            assert.doesNotMatch(error.stderr, /timed out|private-marker|exact message|127\.0\.0\.1/);
+            assert.equal(error.stderr.includes(f.wallet.privateKey), false);
+            return true;
+        });
+        assert.equal(f.requests(), 1);
+    });
+}
+
 test('sender preserves signed text and successful responses with the default deadline', async t => {
     let envelope;
     const result = { status: 'published', publication: { cid: 'test-cid' } };
@@ -102,7 +120,7 @@ for (const status of [301, 302, 303, 307, 308]) {
         await assert.rejects(f.send(), error => {
             assert.equal(error.code, 1);
             assert.equal(error.stdout, '');
-            assert.match(error.stderr, /Could not submit message/);
+            assert.match(error.stderr, /before retrying/);
             assert.doesNotMatch(error.stderr, /private-marker|exact message|127\.0\.0\.1/);
             assert.equal(error.stderr.includes(f.wallet.privateKey), false);
             return true;
@@ -115,7 +133,12 @@ for (const status of [301, 302, 303, 307, 308]) {
 test('sender rejects NUL text before making requests', async t => {
     const f = await fixture(t, response => response.end('{}'));
     await writeFile(f.textFile, 'before\0after');
-    await assert.rejects(f.send(), error => error.code === 1);
+    await assert.rejects(f.send(), error => {
+        assert.equal(error.code, 1);
+        assert.match(error.stderr, /text file without NUL/);
+        assert.doesNotMatch(error.stderr, /before retrying/);
+        return true;
+    });
     assert.equal(f.requests(), 0);
 });
 
