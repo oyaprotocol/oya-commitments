@@ -136,7 +136,15 @@ node node/scripts/start-control-node.mjs --module=<agent-name> --dry-run
 node node/scripts/start-proposal-publish-node.mjs --module=<agent-name> --dry-run
 ```
 
-Focused regression entrypoints:
+### Run focused tests
+
+From the repository root with Node.js 24, install the shared `agent/` dependencies:
+
+```bash
+npm --prefix agent ci --ignore-scripts
+```
+
+Run the tests for the daemon you are changing. They use local fixtures and mocks, so you do not need a configured signer, an RPC endpoint or a running daemon.
 
 ```bash
 node node/scripts/test-message-publication-api.mjs
@@ -145,6 +153,7 @@ node node/scripts/test-message-publish-runtime.mjs
 node node/scripts/test-proposal-publication-api.mjs
 node node/scripts/test-proposal-publication-store.mjs
 node agent/scripts/test-proposal-verification.mjs
+node node/scripts/test-start-control-node.mjs
 ```
 
 ## Compatibility
