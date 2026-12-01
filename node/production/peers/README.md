@@ -40,7 +40,7 @@ Once this feature is merged into upstream `main`, new or existing operators can 
 node node/production/scripts/peer-directory.mjs fetch
 ```
 
-`fetch` reads only the fixed official GitHub source, with a ten-second timeout and no redirects. It prints the list only after a successful HTTP response and basic JSON/record checks. It does not contact listed nodes. Exit codes are 0 for success, 1 for loading failure and 2 for incorrect arguments.
+`fetch` reads only the fixed official GitHub source, with a ten-second timeout, a 1 MiB response limit and no redirects. It prints the list only after a successful HTTP response and basic JSON/record checks. It does not contact listed nodes. Exit codes are 0 for success, 1 for loading failure and 2 for incorrect arguments.
 
 To save a refreshed copy without losing an existing copy on a failed download, run this from the directory where you keep the public registry:
 
