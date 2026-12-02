@@ -29,7 +29,7 @@ Recommended workflow:
    - `harness.deployment` and optional `harness.seedErc20Holders` for local/remote smoke flows
 7. Add `harness.mjs` when the module needs a custom one-command smoke scenario.
 8. Keep secrets in `agent/.env` only: signer keys, bearer/API tokens, `OPENAI_API_KEY`, authenticated `IPFS_HEADERS_JSON`, and similar credentials.
-9. Validate the module and run the harness:
+9. [Install the runner and agent-library dependencies](../agent/README.md#install-dependencies), then validate the module and run the harness from the repository root:
 
 ```bash
 node agent/scripts/validate-agent.mjs --module=<agent-name>

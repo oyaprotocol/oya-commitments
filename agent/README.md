@@ -14,7 +14,24 @@ This is beta software provided “as is.” Use at your own risk. No guarantees 
 
 ## Configure
 
-1. Copy `.env.example` to `.env` and fill in:
+### Install dependencies
+
+From the repository root, install dependencies from both the runner and agent-library lockfiles:
+
+```sh
+npm --prefix agent ci --ignore-scripts
+npm --prefix agent-library ci --ignore-scripts
+```
+
+To check both installs without starting an agent, validate a module that imports `viem` from the agent library:
+
+```sh
+node agent/scripts/validate-agent.mjs --module=fast-withdraw
+```
+
+### Run the agent
+
+1. Copy `agent/.env.example` to `agent/.env` and fill in:
    - `RPC_URL`: RPC the agent should use
    - `AGENT_MODULE`: Agent implementation name, unless you pass `--module` to helper scripts
    - Signer selection: `SIGNER_TYPE` (default `env`)
@@ -33,11 +50,10 @@ This is beta software provided “as is.” Use at your own risk. No guarantees 
      - `POLYMARKET_BUILDER_API_KEY`, `POLYMARKET_BUILDER_SECRET`, `POLYMARKET_BUILDER_PASSPHRASE`
      - `IPFS_HEADERS_JSON` when it carries auth headers
    - Non-secret runner behavior belongs in the selected agent module's `config.json`.
-2. Install deps and start the loop:
+2. After validating the module and configuring its signer, start the loop from the repository root:
 
-```bash
-npm install
-npm start
+```sh
+npm --prefix agent start
 ```
 
 ## Alternative Signing Methods for Forge Scripts
