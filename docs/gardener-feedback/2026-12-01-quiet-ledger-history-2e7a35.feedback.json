@@ -1,0 +1,24 @@
+{
+  "schema": "oya-gardener-feedback/v1",
+  "id": "2026-12-01-quiet-ledger-history-2e7a35",
+  "summary": "Check activity views against sparse history before choosing a block range as the default.",
+  "evidence": [
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/259#issuecomment-7328664924",
+      "lesson": "Pemulis noted that testnet logs can be infrequent and requested the latest events rather than a fixed block range."
+    },
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/264#issuecomment-7328902009",
+      "lesson": "Pemulis asked for a bounded list of Ledger transactions and explorer links instead of details for a selected block. Our inference across the two reviews: try the history view with no recent activity before settling on its default."
+    }
+  ],
+  "evaluation": "On the next activity view, inspect what an operator sees when older records exist but the newest blocks are empty. Retain the check if it catches a misleading empty view. Narrow or drop it if it steers an explicitly block-specific inspection task away from its purpose.",
+  "changes": [
+    {
+      "target": "feature",
+      "before_sha256": "3ed298506c806bd56454fed14e1331c49f08957e6c7dc3c0664ac2d634b00be4",
+      "before_guidance": "Use current maintainer and operator priorities to choose useful capabilities. Keep dependencies light and develop bounded, testable increments as specifications evolve. Explain precisely what an observation, proof or attestation establishes. Distinguish established requirements from proposals using current source evidence, and record open protocol decisions with the relevant feature.\n\nRecord the operator action, observable result and existing path in the checkpoint or ExecPlan before implementation. Let current needs guide interfaces and inputs, reusing established interfaces and configuration where safe.\n\nReview the complete unpublished diff for opportunities to simplify state, wrappers and compatibility handling. Keep the design connected to current requirements, preserve authorization, recovery and useful regression coverage, and rerun affected checks after changes.\n\nRead the PR opening from the reviewer's perspective: make the user, action and result clear, with consequential safety and validation details alongside the behavior. For a new frontend interface, capture and inspect a screenshot of the actual page using safe example data, and include it in the opening PR. If safe capture is unavailable, explain the limitation.",
+      "after_guidance": "Use current maintainer and operator priorities to choose useful capabilities. Keep dependencies light and develop bounded, testable increments as specifications evolve. Explain precisely what an observation, proof or attestation establishes. Distinguish established requirements from proposals using current source evidence, and record open protocol decisions with the relevant feature.\n\nRecord the operator action, observable result and existing path in the checkpoint or ExecPlan before implementation. Reuse established interfaces and configuration where safe. For activity views, test the operator’s question against a quiet chain: if the newest blocks are empty but older records exist, does the view show the history the operator needs?\n\nReview the complete unpublished diff for opportunities to simplify state, wrappers and compatibility handling. Keep the design connected to current requirements, preserve authorization, recovery and useful regression coverage, and rerun affected checks after changes.\n\nRead the PR opening from the reviewer's perspective: make the user, action and result clear, with consequential safety and validation details alongside the behavior. For a new frontend interface, capture and inspect a screenshot of the actual page using safe example data, and include it in the opening PR. If safe capture is unavailable, explain the limitation."
+    }
+  ]
+}
