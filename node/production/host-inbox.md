@@ -114,7 +114,7 @@ If your provider uses a private CA, add `"databaseCaFile": "/run/secrets/postgre
 
 ## Start and check
 
-Save the selected image, paths, and database/HTTPS overlays for later terminals. If you chose custom ports or additional Compose overrides, save those settings here too.
+If port 8788 is in use, set `OYA_INBOX_PORT` in this shell to a free host port. Save it with the selected image, paths, and database/HTTPS overlays. Include any other settings your Compose overrides need.
 
 ```sh
 {
@@ -124,18 +124,20 @@ Save the selected image, paths, and database/HTTPS overlays for later terminals.
   printf 'export OYA_INBOX_DIR=%q\n' "$OYA_INBOX_DIR"
   printf 'export OYA_CONTAINER_USER=%q\n' "$OYA_CONTAINER_USER"
   printf 'export OYA_PUBLIC_HOSTNAME=%q\n' "$OYA_PUBLIC_HOSTNAME"
+  printf 'export OYA_INBOX_PORT=%q\n' "${OYA_INBOX_PORT:-8788}"
   printf 'export COMPOSE_PROJECT_NAME=%q\n' "$COMPOSE_PROJECT_NAME"
   printf 'export COMPOSE_FILE=%q\n' "$COMPOSE_FILE"
 } > "$OYA_INBOX_DIR/compose.env"
 chmod 600 "$OYA_INBOX_DIR/compose.env"
+source "$OYA_INBOX_DIR/compose.env"
 docker compose config --quiet
 docker compose pull
 docker compose up -d --wait --wait-timeout 120
-curl -fsS http://127.0.0.1:8788/healthz
+curl -fsS "http://127.0.0.1:${OYA_INBOX_PORT:-8788}/healthz"
 docker compose logs -f --tail 100 inbox proxy
 ```
 
-Stop the foreground log viewer with Ctrl-C to continue. In a later terminal, run `source "$HOME/oya-private/inbox/compose.env"` first (adjust the path if needed), then use `docker compose stop` / `docker compose start` to stop or resume the existing stack. Use your chosen health port if you changed `OYA_INBOX_PORT`.
+Stop the foreground log viewer with Ctrl-C to continue. In a later terminal, run `source "$HOME/oya-private/inbox/compose.env"` first (adjust the path if needed), then use `docker compose stop` / `docker compose start` to stop or resume the existing stack.
 
 The inbox initializes its versioned tables on startup and refuses an existing target with different execution settings. Local health reports database connectivity. The public proxy intentionally exposes only `/v1/jobs`, `/v1/status`, and authenticated `/v1/worker/*`; `/healthz` is private. Each HTTP call is short: agents submit/status-check, and workers claim, renew, checkpoint, and complete. Blockchain waits run locally, outside any proxy request deadline. The default worker polls every five seconds; budget for that background traffic as well as messages.
 
