@@ -200,22 +200,31 @@ test('extracted operator CLI works with no checkout, npm dependencies, Docker or
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
     for (const role of ['direct', 'worker']) for (const mode of ['ledger', 'ipfs']) {
-        const identity = mode === 'ledger' ? { mode, chainId: 31337, ledgerContract, nodeAddress } : { mode };
+        const identity = mode === 'ledger' ? { mode, chainId: 11155111, ledgerContract, nodeAddress } : { mode };
         health = { ...identity, ...(role === 'worker'
             ? { role, target: 'test', status: 'idle', lastPollAt: new Date().toISOString() } : { status: 'ready', busy: false }) };
-        const config = mode === 'ledger' ? { mode, chainId: 31337, ledgerContract } : { mode };
+        const config = mode === 'ledger' ? { mode, chainId: 11155111, ledgerContract } : { mode };
         writeFileSync(join(privateDir, 'node.json'), JSON.stringify(config));
         writeFileSync(join(privateDir, 'worker.json'), JSON.stringify({ target: 'test' }));
         const profile = { version: 1, role, nodeConfig: 'node.json', healthUrl: `http://127.0.0.1:${server.address().port}/healthz`,
             ...(mode === 'ledger' ? { nodeAddress } : {}), ...(role === 'worker' ? { workerConfig: 'worker.json' } : {}) };
         writeFileSync(join(privateDir, 'operator.json'), JSON.stringify(profile), { mode: 0o600 });
-        if (mode === 'ipfs' && role === 'direct') {
-            const viewer = spawn(process.execPath, [join(bundle, 'scripts/operator-view.mjs'), '--profile', join(privateDir, 'operator.json')],
-                { cwd: unpacked, env: { PATH: '' } });
+        if (role === 'direct') {
+            const hash = `0x${'ab'.repeat(32)}`;
+            const topic = '0xce2d845fcf02211a951a2153c1ddf64ec48ef6d54644ea188101f10018b871dc';
+            writeFileSync(join(privateDir, 'index.json'), JSON.stringify({ next_page_params: null, items: [{
+                address: { hash: ledgerContract }, topics: [topic], block_number: 100, transaction_hash: hash, index: 3,
+            }] }));
+            const preload = join(runtime, 'test/fixtures/operator-index-preload.mjs');
+            const viewer = spawn(process.execPath, ['--import', preload, join(bundle, 'scripts/operator-view.mjs'),
+                '--profile', join(privateDir, 'operator.json')], { cwd: unpacked, env: { PATH: '', TEST_OPERATOR_INDEX: privateDir } });
             try {
                 const [address] = await once(viewer.stdout, 'data', { signal: AbortSignal.timeout(5000) });
                 const page = await fetch(new URL('logs', address.toString().trim()));
-                assert.match(await page.text(), /Not applicable: this node uses IPFS only/);
+                assert.equal(page.status, 200);
+                const html = await page.text();
+                if (mode === 'ipfs') assert.match(html, /Not applicable: this node uses IPFS only/);
+                else assert.ok(html.includes(`<td>100</td><td><code>${hash}</code></td><td>3</td>`));
             } finally { viewer.kill(); }
         }
         const result = await promisify(execFile)(process.execPath,

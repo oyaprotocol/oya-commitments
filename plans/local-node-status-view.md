@@ -15,7 +15,14 @@ Open a page on the operator’s device and see whether the selected worker or di
 
 - [x] 2026-12-01 18:37Z: All 705 production tests passed on Node 24.22.3. Captured the rendered page with a loopback RPC fixture.
 
+- [x] 2026-12-02 19:08Z: Updated the operator guide for the indexed viewer and removed the obsolete range-scan screenshot. Four index-reader fixture tests passed.
+- [x] 2026-12-02: Applied the review fixes and captured the indexed page with synthetic data. All 710 production tests passed on Node 24.22.3 (zero skipped), including viewer and extracted-bundle integration. Installed dependencies with `npm ci --offline` in `node/production` and used a realpath-resolved `TMPDIR`. Full output: `../production-node24-final.log` relative to the worktree.
+
 ## Surprises & Discoveries
+
+Blockscout matches the requested topic in any of four slots, but only a match in the first slot identifies the event. Validate each row, including its position relative to the preceding unfiltered row, before selecting events.
+
+The index can return a continuation even when its first page has fewer than 32 events. The viewer labels those rows partial rather than treating them as the entire history.
 
 Discovery already validated event positions but its CLI deliberately drops the block number. Sharing the validator preserves that CLI format without bringing ethers or the evidence reader into the host bundle.
 
@@ -27,7 +34,11 @@ Discovery already validated event positions but its CLI deliberately drops the b
 
 2026-12-01 / Gardener: Use 12 blocks as a reversible display choice, not a retention rule (dialogue Q024). Keep logs on a manually opened page with a separate 30-second cache so watching health never polls RPC.
 
+2026-12-02 / Hermes: Replace the fixed block window with one bounded Blockscout page so quiet Ledgers can show events across widely separated blocks. Replace the RPC screenshot with the actual indexed page using a local fixture. Explain the external lookup beside the health-page link, before the operator opens it.
+
 ## Outcomes & Retrospective
+
+The indexed page keeps the validated newest-first order. With a continuation and zero matches it says “No matches on this page” rather than implying exhaustion. The screenshot in the operator guide shows the partial-page label, separate same-transaction events and the refresh interval. Fixture tests covered sparse blocks, multiple events in one block, partial pages and unavailable results without contacting a live index. The following results describe the earlier health and RPC milestones.
 
 The HTTP integration test saw the real worker health handler change from retrying to idle on the next refresh. Simultaneous page reads shared one health check. Release tests verified the bundle and its strict upgrade allowlist. The extracted viewer served the logs page without a checkout or installed packages. After a wrong-chain reply, the same viewer recovered on reload after the 30-second cache expired, displaying 32 of 33 events. Validation used local processes, not a deployed node.
 
@@ -45,7 +56,7 @@ From the repository root run `node node/production/scripts/operator-view.mjs --p
 
 ## Validation and Acceptance
 
-Run `node --test node/production/test/operator-view.test.mjs node/production/test/publish-image.test.mjs`, then `npm --prefix node/production test`. Exercise state transitions with local health responses. Check that arbitrary health fields never reach the page and rejected requests never touch the node.
+From the repository root, run `node --test node/production/test/latest-indexed-ledger-events.test.mjs node/production/test/operator-view.test.mjs node/production/test/publish-image.test.mjs`, then `npm --prefix node/production test`. Exercise state transitions with local health responses. Check that arbitrary health fields never reach the page and rejected requests never touch the node.
 
 ## Idempotence and Recovery
 
@@ -59,11 +70,13 @@ The observed time is local, not a Ledger block timestamp. No test needs a live d
 
 Node.js built-ins, the existing operator profile and its loopback health endpoint. No package additions.
 
-## Recent Ledger logs milestone — `operator-view-recent-ledger-logs-v1`
+## Superseded RPC range milestone — `operator-view-recent-ledger-logs-v1`
 
-2026-12-01 UTC: Open Recent Ledger logs from the existing health page and see the inclusive range and event positions. Query on demand so health refreshes cost no RPC. Use the selected balance endpoint and a fixed 12-block window.
+On December 1, the viewer scanned 12 blocks on manual request. Its loopback RPC fixture verified caching, wrong-chain handling and separate rows for events in the same transaction.
 
-The fake RPC saw three calls for concurrent and repeated visits, one on wrong chain, and none from health refreshes. Two event positions with the same transaction hash appeared separately. The host uses the existing balance transport and profile. Only the event validator is a new bundle asset. Discovery still projects positions to transaction hash and log index inside each bounded chunk. The page shows the latest 32 matches at most. See [the rendered example](../docs/images/recent-ledger-logs.png).
+## Indexed Ledger logs milestone
+
+Open **Recent Ledger logs** from health. `node/production/src/ledger-log-positions.mjs` reads one credential-free, topic-filtered page from the fixed Blockscout origin for Ethereum mainnet or Sepolia. `node/production/scripts/operator-view.mjs` shows the selected chain and Ledger and at most 32 positions, newest first. The logs page reloads every 30 seconds with a separate shared cache. Health refreshes do not contact the index. Unsupported chains and failed reads show unknown, while a valid empty page shows no matches. IPFS-only profiles skip the lookup.
 
 ## Next candidate — registry source confirmation (blocked)
 

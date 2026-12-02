@@ -18,11 +18,13 @@ The viewer reads the profile at startup. Press Ctrl-C to stop it or restart afte
 
 ### Inspect recent Ledger logs
 
-Open **Recent Ledger logs** from the health page. Each row is a `Log` event emitted by the selected Ledger contract, not every transaction that called it. A transaction can emit several logs; use the log index to distinguish them. The range covers the observed head and up to 11 preceding blocks. The page shows at most the latest 32 matches, with the total count. Recent blocks can change after a reorganization.
+Open **Recent Ledger logs** from the health page to see up to 32 indexed `Log` events from the selected Ledger, newest first by block and log index. A transaction can emit several events: their transaction hashes match, but their log indexes differ. The count is the number shown, not a historical total.
 
-Opening or reloading the logs page uses the same explicitly configured RPC endpoint and optional authorization as the balance command below. A fresh check makes at most three read requests: chain ID, block number and filtered logs. The viewer shares the result for 30 seconds, including failures. The logs page does not auto-refresh. Watching health or selecting an IPFS-only node makes no RPC requests.
+While open, the logs page refreshes every 30 seconds. The viewer shares each result for 30 seconds, including failures. On Ethereum mainnet (chain 1) and Sepolia (11155111), a fresh check sends the public Ledger address and event topic to the chain’s fixed Blockscout index. It reads one page without using your RPC endpoint or authorization. Watching health alone does not query the index. IPFS-only nodes show **Not applicable**.
 
-An empty result means no matching events in the displayed range. If logs are unknown, check the configured endpoint, chain and provider limits before reloading. One five-second deadline covers the scan, with a 64-KiB limit per reply.
+Blockscout may lag the chain. **No matching Ledger events returned** means the page contained no matching event and the index supplied no continuation. **Partial result** means this page contained fewer than 32 matching events (possibly zero) and the index indicates another page exists. **Ledger index unavailable** means the events are unknown, not absent. Check the selected chain first: other chains have no configured index. On a supported chain, wait for the next refresh to retry.
+
+![Recent Ledger logs showing three synthetic events from a partial Blockscout page](../../docs/images/recent-ledger-logs.png)
 
 ## Private profile
 
@@ -38,7 +40,7 @@ Version 1 accepts exactly these fields:
 | `workerConfig` | Existing worker JSON, required only for workers. |
 | `healthUrl` | `/healthz` on `127.0.0.1`, `::1`, or `localhost`, using HTTP or HTTPS. No credentials, query or fragment. `localhost` is pinned to `127.0.0.1`. |
 | `nodeAddress` | Expected nonzero public Ethereum address, required only in Ledger mode. |
-| `balanceRpc` | Optional Ledger RPC URL and authorization for balance and recent-log queries. See below. |
+| `balanceRpc` | Optional Ledger RPC URL and authorization for balance queries. See below. |
 
 Relative config paths resolve against the profile directory, not the current working directory. Mode, chain, Ledger and operation timeout use the runtime's public settings projection and defaults. The target comes from worker configuration. Runtime startup still validates full configuration, including address checksums and authorization. Status compares public addresses case-insensitively. For direct nodes, set `role` to `direct` and omit `workerConfig`. For IPFS-only mode, omit `nodeAddress` and keep Ethereum settings out of node JSON. Keep signing keys and runtime credentials out of the profile.
 

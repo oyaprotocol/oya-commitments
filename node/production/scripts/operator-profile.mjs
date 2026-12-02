@@ -81,9 +81,5 @@ export async function loadProfile(file, command) {
     if (command !== 'status' && command !== 'view') throw new Error('Invalid profile command.');
     const config = publicNodeSettings(input);
     const target = workerFile ? workerTarget(await readJson(workerFile)) : null;
-    let viewRpc;
-    if (command === 'view' && config.mode === 'ledger') {
-        try { viewRpc = readRpcSettings(); } catch { /* Health remains available without a usable RPC. */ }
-    }
-    return Object.freeze({ ...(viewRpc && { viewRpc }), ...config, role: profile.role, target, nodeAddress, healthUrl: url });
+    return Object.freeze({ ...config, role: profile.role, target, nodeAddress, healthUrl: url });
 }
