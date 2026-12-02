@@ -16,7 +16,7 @@ Open a page on the operator’s device and see whether the selected worker or di
 - [x] 2026-12-01 18:37Z: All 705 production tests passed on Node 24.22.3. Captured the rendered page with a loopback RPC fixture.
 
 - [x] 2026-12-02 19:08Z: Updated the operator guide for the indexed viewer and removed the obsolete range-scan screenshot. Four index-reader fixture tests passed.
-- [x] 2026-12-02: Applied the review fixes and captured the indexed page with synthetic data. All 710 production tests passed on Node 24.22.3 (zero skipped), including viewer and extracted-bundle integration. Installed dependencies with `npm ci --offline` in `node/production` and used a realpath-resolved `TMPDIR`. Full output: `../production-node24-final.log` relative to the worktree.
+- [x] 2026-12-02: Applied the review fixes and captured the indexed page with synthetic data. All 710 production tests passed on Node 24.22.3 (zero skipped), including viewer and extracted-bundle integration. Installed dependencies with `npm ci --offline` in `node/production` and used a realpath-resolved `TMPDIR`.
 
 ## Surprises & Discoveries
 
@@ -78,6 +78,6 @@ On December 1, the viewer scanned 12 blocks on manual request. Its loopback RPC 
 
 Open **Recent Ledger logs** from health. `node/production/src/ledger-log-positions.mjs` reads one credential-free, topic-filtered page from the fixed Blockscout origin for Ethereum mainnet or Sepolia. `node/production/scripts/operator-view.mjs` shows the selected chain and Ledger and at most 32 positions, newest first. The logs page reloads every 30 seconds with a separate shared cache. Health refreshes do not contact the index. Unsupported chains and failed reads show unknown, while a valid empty page shows no matches. IPFS-only profiles skip the lookup.
 
-## Next candidate — registry source confirmation (blocked)
+## Previous next-feature proposal — registry viewer (delivered)
 
-`operator-view-node-registry-v1`: let an operator compare the selected node with the published network roster. Before coding, identify the maintainer-approved canonical source, schema, identity key and freshness policy. The existing testnet peer directory is not authoritative membership. If confirmed, prototype a read-only list from a bounded local fixture; test selected, absent, stale and malformed records, with no network writes. Estimate one focused session after confirmation. Otherwise defer; keep history retention (#249) separate.
+`operator-view-node-registry-v1` proposed comparing the selected node with the published roster. PR #261 delivered that comparison for the public testnet address book. From health, choose **View public registry** to see whether the selected address is listed. A listing supplies routing information, not proof of membership or liveness. See the [operator guide](../node/production/operator-status.md#compare-the-selected-address-with-the-testnet-registry).
