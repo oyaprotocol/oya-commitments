@@ -27,7 +27,7 @@ On a 33-log block, whole-range retention wrote nothing. Keeping two records with
 
 ## Decision Log
 
-- 2026-12-01: For `retention-dense-block-resume-v1`, accept an edited discovery array of 1–32 transaction hashes and block-global log indices. Validate the entire list before any requests. Reuse the existing receipt, current block, digest and no-replace file checks. No cursor, implicit page, or change to the range limit.
+- 2026-12-01 (Oya Gardener): For `retention-dense-block-resume-v1`, accept an edited discovery array of 1–32 transaction hashes and block-global log indices. Validate the entire list before any requests. Reuse the existing receipt, current block, digest and no-replace file checks. No cursor, implicit page, or change to the range limit.
 
 - 2026-11-29: Accept the full operator range. Split it inside discovery to share one deadline and preserve chain order. Count retention candidates across chunks before writing any files.
 
