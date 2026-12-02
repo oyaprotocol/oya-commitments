@@ -50,6 +50,7 @@ test('released kernels work in an independent consumer', () => {
         '--cache', join(artifacts, 'npm-cache'), '--registry=https://registry.npmjs.org/',
         '--fetch-retries=0', '--fetch-timeout=20000',
     ], cwd);
+    const npmJson = (args, cwd) => JSON.parse(npm([...args, '--json'], cwd));
     const manifests = names.map((name) => readJson(join(packages, name, 'package.json')));
     const inventory = {
         source,
@@ -60,8 +61,10 @@ test('released kernels work in an independent consumer', () => {
         sourceCommit: run('git', ['rev-parse', 'HEAD'], packages).trim(),
         packageChanges: run('git', ['status', '--short', '--', '.'], packages).trim(),
         validation: 'pending',
-        archives: source === 'registry' ? reviewed.archives : JSON.parse(npm(['pack', '--workspaces', '--ignore-scripts', '--json',
-            '--pack-destination', artifacts], packages)),
+        // npm 11 lists the archives; npm 12 keys the same records by package name.
+        archives: source === 'registry' ? reviewed.archives : Object.values(npmJson([
+            'pack', '--workspaces', '--ignore-scripts', '--pack-destination', artifacts,
+        ], packages)),
     };
     const inventoryPath = join(artifacts, 'inventory.json');
     writeJson(inventoryPath, inventory);
@@ -80,8 +83,11 @@ test('released kernels work in an independent consumer', () => {
         if (source === 'registry') {
             inventory.registry = [];
             for (const archive of inventory.archives) {
-                const metadata = JSON.parse(npm(['view', `${archive.name}@${archive.version}`,
-                    'version', 'dist.integrity', '_from', '_resolved', '--json'], consumer));
+                const result = npmJson(['view', `${archive.name}@${archive.version}`,
+                    'version', 'dist.integrity', '_from', '_resolved'], consumer);
+                const versions = Array.isArray(result) ? result : [result];
+                assert.equal(versions.length, 1, `Expected one registry version: ${archive.name}`);
+                const [metadata] = versions;
                 assert.equal(metadata.version, archive.version, `Registry version mismatch: ${archive.name}`);
                 assert.equal(metadata['dist.integrity'], archive.integrity, `Registry integrity mismatch: ${archive.name}`);
                 assert.equal(metadata._from, undefined, `Unexpected publication source: ${archive.name}`);
