@@ -700,6 +700,81 @@ test('generic verifier imports no job, effectful processor, worker, signer, or s
     for (const module of ['ledger-evidence', 'verify-ledger', 'retain-range']) assert.ok(ignore.includes(`!src/${module}.mjs`));
 });
 
+test('selected retention checks just the requested positions of a dense block on each retry', async t => {
+    const { state, config } = await setup(t);
+    const cwd = await mkdtemp(join(tmpdir(), 'retention-'));
+    t.after(() => rm(cwd, { recursive: true, force: true }));
+    const archive = join(cwd, 'history'), records = join(cwd, 'selected.json'), settings = join(cwd, 'settings.json');
+    await mkdir(archive, { mode: 0o700 });
+    await writeFile(settings, JSON.stringify(config));
+    const bytes = Array.from({ length: 33 }, (_, i) => Buffer.from([0, i, 255]));
+    const cids = bytes.map(b => cidFor(b));
+    const [original] = state.receipt.logs;
+    state.receipt.logs = cids.map((cid, i) => ({ ...original, ...encode(cid), logIndex: `0x${i.toString(16)}` }));
+    const positions = [0, 32].map(logIndex => ({ transactionHash: txHash, logIndex }));
+    await writeFile(records, JSON.stringify(positions));
+    const fetched = [];
+    let lastAvailable = false;
+    state.hook = (req, res) => {
+        if (!req.url.startsWith('/api/v0/cat?arg=')) return false;
+        const cid = req.url.split('=')[1];
+        fetched.push(cid);
+        if (cid === cids[0]) res.end(bytes[0]);
+        else if (cid === cids[32] && lastAvailable) res.end(bytes[32]);
+        else { res.writeHead(404); res.end(); }
+        return true;
+    };
+    async function run(code, outcomes, contentCids) {
+        state.requests.length = 0;
+        const r = await runNode([join(runtime, 'src/retain-range.mjs'), '--records', '2', records, settings, archive]);
+        assert.equal(r.code, code, r.stderr || r.stdout);
+        assert.deepEqual(JSON.parse(r.stdout), { block: 2, selectionComplete: code === 0,
+            results: positions.map((p, i) => ({ ...p, outcome: outcomes[i] })) });
+        assert.deepEqual(fetched.splice(0), contentCids);
+        assert.deepEqual(state.requests.filter(r => r.url === '/rpc').map(r => r.body.method),
+            Array(2).fill(['eth_chainId', 'eth_getTransactionReceipt', 'eth_getBlockByNumber']).flat());
+    }
+    await run(2, ['saved', 'http_failure'], [cids[0], cids[32]]);
+    assert.deepEqual(await readdir(archive), [cids[0]]);
+    lastAvailable = true;
+    await run(0, ['already_saved', 'saved'], [cids[32]]);
+    assert.deepEqual(await readFile(join(archive, cids[0])), bytes[0]);
+    assert.deepEqual(await readFile(join(archive, cids[32])), bytes[32]);
+    await run(0, ['already_saved', 'already_saved'], []);
+    await writeFile(join(archive, cids[0]), 'different');
+    await run(2, ['saved_conflict', 'already_saved'], []);
+    assert.equal(await readFile(join(archive, cids[0]), 'utf8'), 'different');
+    // After re-inclusion in block 3, retry the original selection for block 2.
+    const moved = { blockNumber: '0x3', blockHash: `0x${'ef'.repeat(32)}` };
+    Object.assign(state.receipt, moved);
+    for (const log of state.receipt.logs) Object.assign(log, moved);
+    Object.assign(state.block, { number: moved.blockNumber, hash: moved.blockHash });
+    await rm(join(archive, cids[32]));
+    await run(2, ['outside_range', 'outside_range'], []);
+    assert.deepEqual(await readdir(archive), [cids[0]]);
+});
+
+test('selected retention rejects the entire invalid list before RPC or writes', async t => {
+    const { config, state } = await setup(t);
+    const cwd = await mkdtemp(join(tmpdir(), 'retention-'));
+    t.after(() => rm(cwd, { recursive: true, force: true }));
+    const records = join(cwd, 'selection'), settings = join(cwd, 'settings');
+    await writeFile(settings, JSON.stringify(config));
+    const pos = { transactionHash: txHash, logIndex: 7 };
+    async function reject(block, input) {
+        await writeFile(records, typeof input === 'string' ? input : JSON.stringify(input));
+        const r = await runNode([join(runtime, 'src/retain-range.mjs'), '--records', block, records, settings, cwd]);
+        assert.equal(r.code, 1); assert.equal(r.stdout, '');
+    }
+    for (const bad of [null, [], {}, '{broken', JSON.stringify([pos]) + ' '.repeat(65536), [pos, { transactionHash: txHash }],
+        [pos, { ...pos, logIndex: -1 }], [pos, { logIndex: 8, transactionHash: 'invalid' }],
+        [pos, { ...pos, logIndex: 8, cid }], [pos, { ...pos, transactionHash: blockHash }],
+        Array.from({ length: 33 }, (_, logIndex) => ({ ...pos, logIndex }))]) await reject('2', bad);
+    await reject('9007199254740992', [pos]);
+    assert.deepEqual(state.requests, []);
+    assert.deepEqual((await readdir(cwd)).sort(), ['selection', 'settings']);
+});
+
 test('range retention retries only missing content and preserves conflicting entries', async t => {
     const { state, config } = await setup(t);
     const directory = await mkdtemp(join(tmpdir(), 'range-'));
