@@ -67,6 +67,12 @@ Zero is an observed balance. A timeout, wrong chain or invalid reply returns exi
 
 For offline gas caps from the same selected installation, use [`gas-policy`](gas-policy.md) instead of `status`.
 
+### Compare the selected address with the testnet registry
+
+Choose **View public registry** in the health table. The viewer fetches the current [public testnet address book](peers/README.md) from the official repository and marks the selected node address if it is listed. An IPFS-only profile can still browse the table. Entries are routing information, not a check that a node is online or authorized by your installation.
+
+Watching health does not fetch the registry. Reload the registry page for a fresh read. Concurrent reads share one download, limited to ten seconds and 1 MiB. An unavailable list is reported as an error rather than an empty table. Listed endpoints are displayed as text and are never contacted.
+
 ## Results and recovery
 
 - Exit **0**: matching direct `ready`/`busy`, or matching worker `idle`/`processing` with a fresh poll.

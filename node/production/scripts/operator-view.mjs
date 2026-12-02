@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
+import { fetchDirectory } from './peer-directory.mjs';
 import { loadProfile } from './operator-profile.mjs';
 import { operatorStatus } from './operator-status.mjs';
 import { latestIndexedLedgerEvents } from '../src/ledger-log-positions.mjs';
@@ -13,11 +14,26 @@ function text(value) {
     return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
+async function registryPage(selected) {
+    const nodes = await fetchDirectory();
+    const matches = node => selected && node.nodeAddress.toLowerCase() === selected.toLowerCase();
+    const identity = !selected ? 'No node address selected in this profile.' : nodes.some(matches)
+        ? 'The selected address is listed.' : 'The selected address is not listed.';
+    const rows = nodes.map(node => `<tr><td><code>${text(node.nodeAddress)}</code>${matches(node) ? ' (selected)' : ''}</td>` +
+        `<td>${text(node.url)}</td><td>${text(node.target)}</td></tr>`).join('');
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Testnet peer registry</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main><a href="/">Local node health</a>
+<h1>Testnet peer registry</h1><p>Public address book from the Oya repository on GitHub. Listing does not indicate whether a node is online.</p>
+<p>${identity}</p>${rows ? `<table><thead><tr><th>Node address</th><th>Inbox endpoint</th><th>Inbox target</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>No entries in the testnet registry.</p>'}
+<p>Read at ${new Date().toISOString()}. Reload to fetch again.</p></main></body></html>`;
+}
+
 async function observe(profile) {
     const status = await operatorStatus(profile);
     const rows = Object.entries(labels).filter(([key]) => status[key] !== null).map(([key, label]) =>
         `<tr><th scope="row">${label}</th><td>${typeof status[key] === 'boolean'
-            ? (status[key] ? '<span aria-hidden="true">✅</span> Yes' : 'No') : text(status[key])}</td></tr>`).join('\n');
+            ? (status[key] ? '<span aria-hidden="true">✅</span> Yes' : 'No') : text(status[key])}</td></tr>`)
+        .concat('<tr><th scope="row">Testnet peers</th><td><a href="/peers">View public registry</a></td></tr>').join('\n');
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Local node health</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="${refreshSeconds}"></head>
 <body><main><h1>Local node health</h1><p>${text(status.message)}</p><table><tbody>${rows}</tbody></table>
@@ -70,6 +86,12 @@ function serve(profile) {
         res.setHeader('X-Content-Type-Options', 'nosniff');
         if (req.headers.host !== `127.0.0.1:${server.address().port}` || req.headers['sec-fetch-site'] === 'cross-site') {
             return res.writeHead(403).end();
+        }
+        if (req.method === 'GET' && req.url === '/peers') {
+            try {
+                const html = await registryPage(profile.nodeAddress);
+                return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html);
+            } catch { return res.writeHead(503).end('Testnet registry unavailable. Reload to retry.'); }
         }
         if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end();
         if (req.url !== '/' && req.url !== '/logs') return res.writeHead(404).end();

@@ -134,9 +134,6 @@ async function main({
     const agentOrg = env.AGENT_ORG ?? 'oyaprotocol';
     const agentRepo = env.AGENT_REPO ?? 'oya-commitments';
     const agentBranch = env.AGENT_BRANCH;
-    if (!agentBranch && !env.AGENT_URI_BASE && !env.AGENT_URI) {
-        throw new Error('Missing AGENT_BRANCH (or provide AGENT_URI / AGENT_URI_BASE).');
-    }
     const agentUriBase =
         env.AGENT_URI_BASE ??
         (agentBranch
@@ -147,7 +144,7 @@ async function main({
         env.AGENT_URI ??
         (agentUriBase ? `${agentUriBase}/${agentName}/agent.json` : null);
     if (!agentUri) {
-        throw new Error('Missing --agent-uri or AGENT_URI (or AGENT_URI_BASE).');
+        throw new Error('Missing agent URI. Pass --agent-uri=<uri> or set AGENT_URI, AGENT_URI_BASE, or AGENT_BRANCH.');
     }
 
     const rpcUrl = env.RPC_URL;

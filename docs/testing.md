@@ -7,7 +7,7 @@ Choose checks for the area you are changing. Commands below run from the reposit
 | Root Solidity application (`src/`, `script/`, `test/`) | Foundry commands below; initialize dependencies with `git submodule update --init --recursive`. |
 | Ledger (`contracts/`) | [Separate Foundry project](../contracts/README.md#build-and-test): `forge build --root contracts`, then `forge test --root contracts --offline`. |
 | Production node (`node/production/`) | [Install and validate](../node/production/README.md#install-and-validate) for Node.js tests; [Docker validation](../node/production/README.md#validate-the-docker-flow) for publication and inbox flows. |
-| Experimental node daemons | [Node commands and focused tests](../node/README.md#commands). |
+| Experimental node daemons | [Set up and run the focused daemon tests](../node/README.md#run-focused-tests). |
 | Commitment agents | [Module validation and local harness](../agent-library/README.md#building-a-new-agentic-commitment), plus the selected module's tests. |
 | Kernel libraries (`packages/`) | Run the kernel runtime tests below. For a release, also follow [archive validation](../packages/README.md#validate-a-release). |
 | Web frontend | [Dependency tests and build](../frontend/README.md#dependency-validation). |

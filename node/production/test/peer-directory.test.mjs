@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,11 @@ test('default loads the bundled registry from any working directory without netw
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), JSON.parse(readFileSync(official, 'utf8')));
     assert.equal(result.stderr, '');
+    const link = join(f.dir, 'peer-list.mjs');
+    symlinkSync(cli, link);
+    const linked = spawnSync(process.execPath, [link], { cwd: f.dir, encoding: 'utf8', timeout: 5000 });
+    assert.equal(linked.status, 0, linked.stderr);
+    assert.equal(linked.stdout, result.stdout);
 });
 
 test('local list preserves records and recovers from malformed or missing files', t => {
@@ -74,7 +79,8 @@ test('failed fetches emit no partial list and do not change an existing copy', t
         'return new Response("private-marker", {status: 500})',
         'return new Response("not JSON")',
         'return new Response("{}")',
-        'return {ok: true, text: async () => { throw new Error("body interrupted"); }}',
+        'return new Response(new ReadableStream({ start(c) { c.error(new Error("body interrupted")); } }))',
+        'return new Response("[]" + " ".repeat(1048576))',
         'await new Promise((resolve, reject) => options.signal.addEventListener("abort", () => reject(options.signal.reason)))',
     ]) {
         f.mock(`const timeout = AbortSignal.timeout;
@@ -96,12 +102,10 @@ test('deadline also covers response body reading', t => {
     const f = fixture(t);
     f.mock(`const timeout = AbortSignal.timeout;
         AbortSignal.timeout = () => timeout(20);
-        globalThis.fetch = async (url, options) => ({ok: true, text: async () => {
-            const hold = setTimeout(() => {}, 500);
-            try {
-                await new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason)));
-            } finally { clearTimeout(hold); }
-        }});`);
+        globalThis.fetch = async (url, options) => new Response(new ReadableStream({ start(controller) {
+            const hold = setTimeout(() => { controller.enqueue(new TextEncoder().encode('[]')); controller.close(); }, 500);
+            options.signal.addEventListener('abort', () => { clearTimeout(hold); controller.error(options.signal.reason); });
+        }}));`);
     const result = f.run('fetch');
     assert.equal(result.status, 1, result.stderr);
     assert.equal(result.stdout, '');

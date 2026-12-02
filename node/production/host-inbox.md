@@ -155,14 +155,22 @@ docker compose run --rm --no-deps inbox /config/inbox.json /run/secrets/inbox.js
 
 Schedule that command with your chosen scheduler if appropriate; it is not scheduled automatically. Pending/processing jobs are never pruned. Status becomes unavailable for pruned records, so archive completed results first if long-term history matters. Monitor database size, pending count, oldest job age, disk space, backups, and retry events. No automatic fee replacement, queue cancellation, or administration UI is included.
 
-For the bundled database, create a private logical backup without placing credentials in arguments:
+With the inbox `compose.env` loaded, set `backup_root` to a private directory for the bundled database backups. Each run writes to a new subdirectory and leaves earlier dumps intact:
 
 ```sh
 umask 077
-docker compose exec -T postgres pg_dump -U oya -d oya -Fc > /absolute/private/backup/oya-inbox.dump
+backup_root="$HOME/oya-private/backups"
+mkdir -p "$backup_root" &&
+  backup_dir=$(mktemp -d "$backup_root/oya-inbox.XXXXXXXX") &&
+  docker compose exec -T postgres pg_dump -U oya -d oya -Fc > "$backup_dir/inbox.partial" &&
+  docker compose exec -T postgres pg_restore --list < "$backup_dir/inbox.partial" > /dev/null &&
+  mv "$backup_dir/inbox.partial" "$backup_dir/oya-inbox.dump" &&
+  printf 'Backup: %s\n' "$backup_dir/oya-inbox.dump"
 ```
 
-Use a real private backup location and check the command exit status. Back up settings and credentials separately and test restoration into an isolated database. Provider backups are also suitable if they preserve the required recovery point. Never delete `postgres-data` during an update. Changing `postgres-password` on disk does not rotate an already initialized PostgreSQL account; rotate the database account and connection secret together.
+Copy the printed `.dump` to protected storage on another device. A `.partial` file is an unfinished attempt. The catalog check is not a restore test: restore the copy into an isolated database and verify the expected job state. Back up settings and credentials separately.
+
+Provider backups are also suitable if they preserve the required recovery point. Never delete `postgres-data` during an update. Changing `postgres-password` on disk does not rotate an already initialized PostgreSQL account; rotate the database account and connection secret together.
 
 For an upgrade, follow [Verified release upgrades](upgrade-node.md). Review migration notes, preview both roles, stop all workers, then apply the inbox upgrade with the explicit coordination acknowledgement. The helper verifies the selected image/bundle, retains configuration and storage, takes and checks a PostgreSQL dump while the inbox is stopped, and recreates only the application service. Check inbox health, public HTTPS and existing job state before applying/resuming workers at the same release. External databases and schema/storage migrations need a separate reviewed procedure. An older image cannot undo an incompatible database migration.
 
