@@ -149,6 +149,7 @@ export {
     ensureHarnessOverlayFile,
     ensureHarnessSession,
     getHarnessSessionPaths,
+    pathExists,
     readHarnessPids,
     readHarnessJson,
     readHarnessSessionStatus,
