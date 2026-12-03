@@ -47,11 +47,11 @@ If you previously exported `OYA_OPERATOR_PROFILE`, run `unset OYA_OPERATOR_PROFI
 
 `--profile` overrides the environment selection. JSON always contains `version`, selected public `role`, `mode`, `target`, `chainId`, `ledgerContract`, `nodeAddress`, and observation fields `reachable`, `verified`, `healthy`, `status`, `message`. Inapplicable identity fields are null. Paths, endpoint URLs, arbitrary health fields, job results and exception details are omitted.
 
-### Inspect direct Ledger transactions
+### View incoming Ledger transactions
 
-Choose **Inspect direct transactions** in the Ledger row of local health. Enter a mined block number, or leave it blank for the latest, then select **Inspect block**. The table shows the sender, transaction hash and receipt outcome for every transaction sent directly to the configured Ledger in that block. A failed call appears even if it emitted no event. Calls forwarded by another contract are outside this view. The block hash identifies the observation; recent blocks can be reorganized.
+Choose **Incoming transactions** in the Ledger row. On Ethereum mainnet or Sepolia, select **Load incoming transactions** to send the public Ledger address to that chain’s Blockscout index. Health refreshes and opening the form do not contact Blockscout. No RPC configuration, explorer key or node credentials are needed.
 
-The form and health refresh make no chain requests. Opening or reloading a block result uses the explicit `rpcUrl` and optional matching `balanceRpc` authorization described below. The viewer checks the chain, reads the block’s transaction hashes and, for a nonempty block, requests its receipts by hash. One five-second deadline covers these reads. Chain and block replies are limited to 64 KiB each; receipts are limited to 1 MiB. An incomplete or oversized reply, or an endpoint without `eth_getBlockReceipts`, leaves the transactions unknown. Use a current browser and choose the block again to retry. Historical receipts without a success/failure status are not supported.
+The list shows up to ten recent direct transactions in the order Blockscout reports. Select a hash to open its details on the matching Etherscan site. The index can lag the chain; an empty list means the index reported no transactions. A timeout, invalid response or unavailable index is shown separately. Load again to retry.
 
 ### Read the native balance
 

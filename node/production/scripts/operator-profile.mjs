@@ -67,23 +67,16 @@ export async function loadProfile(file, command) {
         if (Object.hasOwn(rpc, 'authorization') && (typeof rpc.authorization !== 'string' ||
             !/^[!-~][ -~]{0,1023}$/.test(rpc.authorization))) throw new Error('Invalid RPC authorization.');
     }
-    function readRpcSettings() {
-        if (rpc && rpc.url !== input.rpcUrl) throw new Error('RPC endpoint mismatch.');
-        return { rpcUrl: balanceEndpoint(input.rpcUrl), authorization: rpc?.authorization };
-    }
     if (command === 'balance') {
         const config = publicNodeSettings(input);
         const identity = { ...config, role: profile.role, nodeAddress };
         if (config.mode === 'ipfs') return identity;
-        return { ...identity, ...readRpcSettings() };
+        if (rpc && rpc.url !== input.rpcUrl) throw new Error('RPC endpoint mismatch.');
+        return { ...identity, rpcUrl: balanceEndpoint(input.rpcUrl), authorization: rpc?.authorization };
     }
     if (command === 'gas-policy') return projectGasPolicy(input);
-    if (command !== 'status' && command !== 'view') throw new Error('Invalid profile command.');
+    if (command !== 'status') throw new Error('Invalid profile command.');
     const config = publicNodeSettings(input);
     const target = workerFile ? workerTarget(await readJson(workerFile)) : null;
-    let viewRpc;
-    if (command === 'view' && config.mode === 'ledger') {
-        try { viewRpc = readRpcSettings(); } catch { /* Health remains available without a usable RPC. */ }
-    }
-    return Object.freeze({ ...(viewRpc && { viewRpc }), ...config, role: profile.role, target, nodeAddress, healthUrl: url });
+    return Object.freeze({ ...config, role: profile.role, target, nodeAddress, healthUrl: url });
 }
