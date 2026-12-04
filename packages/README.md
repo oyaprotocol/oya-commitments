@@ -46,7 +46,17 @@ The test checks archive file lists, SHA-512 hashes, metadata, licenses, source m
 
 Each run prints its temporary artifact directory and preserves the four `.tgz` archives, `inventory.json`, and the consumer project with its installation lockfile. Successful validation records `"validation": "passed"` in the inventory. Review those files and retain the exact archives and hashes for publication; temporary directories may be removed by the operating system. This command does not publish packages. Complete the existing kernel tests and type checks listed in the [release ExecPlan](../plans/kernel-packages-release-execplan.md) before approving a release.
 
-Publish from prepared package directories containing only the validated archive files, using the same Node/npm versions as archive validation and `--ignore-scripts`. First confirm that repacking those directories produces the retained archive hashes. npm's tarball publication path adds local `_from` and `_resolved` metadata; directory publication avoids those fields. Inspect the outgoing metadata before publishing, as recorded in the release ExecPlan.
+For each `.tgz`, check its SHA-512 against the passing `inventory.json` and set `archive` to its path, keeping the original filename. Use the Node and npm versions recorded in the inventory. As your normal user, repack it in a new private directory. The `-p` option preserves file permissions that a restrictive `umask` would otherwise strip.
+
+```sh
+stage=$(mktemp -d "${TMPDIR:-/tmp}/oya-kernel.XXXXXXXX") &&
+  tar -xzpf "$archive" -C "$stage" &&
+  npm pack "$stage/package" --ignore-scripts --offline --pack-destination "$stage" &&
+  cmp "$archive" "$stage/${archive##*/}" &&
+  printf 'Verified package directory: %s\n' "$stage/package"
+```
+
+The directory is printed only after the archives match byte for byte. Inspect the outgoing metadata there as described in the release ExecPlan. For an approved release, publish from that directory with `--ignore-scripts`. Publishing the `.tgz` directly adds local `_from` and `_resolved` metadata.
 
 After publishing the reviewed archives, verify the registry installation from the same checkout:
 
