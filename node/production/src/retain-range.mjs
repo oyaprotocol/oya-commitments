@@ -33,7 +33,7 @@ export async function retainRange(from, to, settings, directory) {
     if (!entry.isDirectory() || entry.uid !== process.getuid() || (entry.mode & 0o077)) {
         throw new Error('Choose an existing private directory');
     }
-    const records = await discoverLedger(from, to, settings, 32);
+    const records = await discoverLedger(from, to, settings, from === to ? Infinity : 32);
     const results = [];
     for (const record of records) {
         results.push({ ...record, outcome: await retain(record, settings, path, from, to) });
@@ -50,7 +50,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         if (!report.complete) process.exitCode = 2;
     } catch (error) {
         if (error instanceof ChunkError) console.error(error.message);
-        console.error('Retention failed. Pass FROM TO SETTINGS DIRECTORY. Check the private directory, settings and RPC, or narrow the range (32 records maximum).');
+        console.error('Retention failed. Pass FROM TO SETTINGS DIRECTORY. Check the private directory, settings and RPC, and response size. Multi-block ranges allow at most 32 records.');
         process.exitCode = 1;
     }
 }
