@@ -25,7 +25,7 @@ The HTTP integration test saw the real worker health handler change from retryin
 
 ## Context and Orientation
 
-`node/production/scripts/operator-profile.mjs` selects public settings from a private operator profile. Its sibling `operator-status.mjs` reads `/healthz` and checks role, identity, state and worker freshness. These are host tools independent of Docker and runtime secrets.
+`node/production/scripts/operator-profile.mjs` selects public settings from a private operator profile. Its sibling `operator-status.mjs` reads `/healthz` and checks role, identity, state and worker freshness. These are host tools independent of Docker and runtime secrets. The [direct-transaction milestone](inspect-direct-ledger-transactions.md) extends this viewer with an on-demand list of recent incoming Ledger transactions.
 
 ## Plan of Work
 

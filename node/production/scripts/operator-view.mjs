@@ -1,11 +1,12 @@
 import { createServer } from 'node:http';
 import { fetchDirectory } from './peer-directory.mjs';
 import { loadProfile } from './operator-profile.mjs';
+import { createHistoryView } from './operator-history-view.mjs';
 import { operatorStatus } from './operator-status.mjs';
 
 const refreshSeconds = 5;
 const labels = { role: 'Node role', mode: 'Mode', target: 'Inbox queue (target)', nodeAddress: 'Selected node',
-    chainId: 'Chain', ledgerContract: 'Ledger', status: 'Status', reachable: 'Reachable', verified: 'Identity matches', healthy: 'Healthy' };
+    chainId: 'Chain', ledgerContract: 'Ledger · <a href="/transactions">Incoming transactions</a>', status: 'Status', reachable: 'Reachable', verified: 'Identity matches', healthy: 'Healthy' };
 
 function text(value) {
     return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -40,12 +41,22 @@ async function observe(profile) {
 function serve(profile) {
     let page, expires = 0;
     const server = createServer(async (req, res) => {
+        const historyRoute = req.url === '/transactions';
         res.setHeader('Cache-Control', 'no-store');
-        res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-        res.setHeader('Referrer-Policy', 'no-referrer');
+        res.setHeader('Content-Security-Policy', `default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action '${historyRoute ? 'self' : 'none'}'`);
+        res.setHeader('Referrer-Policy', historyRoute ? 'same-origin' : 'no-referrer');
         res.setHeader('X-Content-Type-Options', 'nosniff');
-        if (req.headers.host !== `127.0.0.1:${server.address().port}` || req.headers['sec-fetch-site'] === 'cross-site') {
+        const site = req.headers['sec-fetch-site'];
+        if (req.headers.host !== `127.0.0.1:${server.address().port}` || site === 'cross-site') {
             return res.writeHead(403).end();
+        } else if (historyRoute) {
+            const submitted = req.method === 'POST';
+            if (!submitted && req.method !== 'GET') return res.writeHead(405, { Allow: 'GET, POST' }).end();
+            if (submitted && (site !== 'same-origin' || req.headers.origin !== `http://${req.headers.host}`)) {
+                return res.writeHead(403).end('Submit the form from the local viewer.');
+            }
+            const [status, html] = await historyView(submitted);
+            return res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }).end(html);
         }
         if (req.method === 'GET' && req.url === '/peers') {
             try {
@@ -64,6 +75,7 @@ function serve(profile) {
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html);
         } catch { res.writeHead(503).end('Health view unavailable. Reload to retry.'); }
     });
+    const historyView = createHistoryView(profile);
     server.on('error', () => { console.error('Cannot start local health view.'); process.exitCode = 1; });
     server.listen(0, '127.0.0.1', () => console.log(`http://127.0.0.1:${server.address().port}/`));
 }
