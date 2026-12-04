@@ -59,8 +59,8 @@ async function main() {
             disputeEnabled: true,
             commitmentText,
         });
-        if (!prompt || typeof prompt !== 'string') {
-            throw new Error('getSystemPrompt() must return a non-empty string.');
+        if (typeof prompt !== 'string' || !prompt.trim()) {
+            throw new Error('getSystemPrompt() must return a non-blank string.');
         }
     }
 
