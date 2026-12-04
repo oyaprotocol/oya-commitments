@@ -12,6 +12,8 @@ Choose an exact tag, for example `node-v0.4.0`, and read its compatibility, migr
 
 Use the **existing** private `compose.env` for each role. Its saved selectors must include absolute bundle/private paths, the immutable image, project name, and Compose files, plus any custom interpolation overrides. Use literal exported values as produced by the setup guides' `printf %q` commands. The helper parses these settings without executing shell code; general shell commands and substitutions are rejected. Put Docker on your invoking shell's `PATH` if necessary. Finish configuration edits before starting maintenance. The helper fingerprints the exact `compose.env` bytes it parsed and rejects edits detected during preflight rather than overwriting them; later configuration drift is rechecked before stopping services and before saving selectors.
 
+If an older `compose.env` omits a custom port, use `docker compose ps` in the running project to check the host mapping. Save the port as a literal export: `OYA_INBOX_PORT` for inbox health, `OYA_HTTP_PORT` for worker health, or `OYA_IPFS_PORT` for Kubo peers.
+
 Worker host:
 
 ```sh
@@ -71,10 +73,11 @@ python3 node/production/scripts/upgrade-node.py apply \
 
 The helper atomically updates only the saved bundle/image/Compose selectors, recreates **only `inbox`** with `--no-deps`, and checks its image and container health. PostgreSQL and proxy containers and volumes are retained. Other settings and private files must remain unchanged. Keep the retained old bundle because an unchanged proxy may still mount its public Caddyfile.
 
-Before proceeding, verify existing job status and execution identity, private inbox health, and public HTTPS with normal certificate validation. For the standard port:
+Before proceeding, verify existing job status and execution identity, private inbox health, and public HTTPS with normal certificate validation. On the inbox host, load the same private `compose.env` used for the upgrade (adjust the path if needed):
 
 ```sh
-curl -fsS http://127.0.0.1:8788/healthz
+source "$HOME/oya-private/inbox/compose.env" &&
+  curl -fsS "http://127.0.0.1:${OYA_INBOX_PORT:-8788}/healthz"
 ```
 
 The public `/healthz` route deliberately returns 404; use the inbox API and an existing signed job for external checks. Stop if records/checkpoints differ unexpectedly. Do not resume workers until the inbox is verified at the selected release.
