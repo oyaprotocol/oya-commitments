@@ -273,6 +273,19 @@ class Fixture(unittest.TestCase):
         self.assertEqual(before, {p: p.read_bytes() for p in self.private.iterdir() if p.is_file()})
         self.assertNotIn('SENSITIVE', self.output.getvalue())
 
+    def test_preview_distinguishes_the_download_tag_from_an_unsaved_port(self):
+        with patch.dict(os.environ, OYA_NODE_RELEASE='node-v0.3.2'):
+            with self.assertRaisesRegex(upgrade.UpgradeError, 'unset OYA_NODE_RELEASE') as error:
+                self.run_upgrade()
+            self.assertNotIn('node-v0.3.2', str(error.exception))
+        with patch.dict(os.environ, OYA_HTTP_PORT='18787'):
+            with self.assertRaisesRegex(upgrade.UpgradeError, 'compose.env') as error:
+                self.run_upgrade()
+            self.assertNotIn('unset OYA_NODE_RELEASE', str(error.exception))
+        self.assertEqual(self.read_state()['events'], [])
+        self.run_upgrade()
+        self.assertEqual(self.mutations(), [])
+
     def test_null_compose_fields_inherit_image_command_and_user(self):
         for role, dependency in [('worker', 'ipfs'), ('inbox', 'postgres')]:
             with self.subTest(role=role):
