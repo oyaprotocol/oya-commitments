@@ -1,6 +1,6 @@
 # Testnet peer registry
 
-`testnet-directory.json` is the public address book maintained through reviewed PRs to `oyaprotocol/oya-commitments`. We trust the addresses and endpoints accepted into this repository. The list starts empty because no roster has been supplied; do not enroll example identities.
+`testnet-directory.json` is the public address book maintained through reviewed PRs to `oyaprotocol/oya-commitments`. We trust the addresses and endpoints accepted into this repository. Enroll only real nodes with confirmed public routing information.
 
 Each entry contains the node's public Ethereum `nodeAddress`, its HTTPS `url` ending in `/v1/jobs`, and its inbox `target` (the destination name required by the existing signed-job protocol). For example, **not an enrolled node**:
 
