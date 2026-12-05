@@ -57,6 +57,12 @@ If you previously exported `OYA_OPERATOR_PROFILE`, run `unset OYA_OPERATOR_PROFI
 
 `--profile` overrides the environment selection. JSON always contains `version`, selected public `role`, `mode`, `target`, `chainId`, `ledgerContract`, `nodeAddress`, and observation fields `reachable`, `verified`, `healthy`, `status`, `message`. Inapplicable identity fields are null. Paths, endpoint URLs, arbitrary health fields, job results and exception details are omitted.
 
+### View incoming Ledger transactions
+
+Choose **Incoming transactions** in the Ledger row. On Ethereum mainnet or Sepolia, select **Load incoming transactions** to send the public Ledger address to that chain’s Blockscout index. Health refreshes and opening the form do not contact Blockscout. No RPC configuration, explorer key or node credentials are needed.
+
+The list shows up to ten recent direct transactions in the order Blockscout reports. Select a hash to open its details on the matching Etherscan site. The index can lag the chain; an empty list means the index reported no transactions. A timeout, invalid response or unavailable index is shown separately. Load again to retry.
+
 ### Read the native balance
 
 Run `node node/production/scripts/operator-node.mjs balance --profile FILE --json`. For a Ledger installation, set `rpcUrl` explicitly in the selected node JSON. Use HTTPS, or HTTP on loopback. The query checks the chain ID before sending the public node address. It reports exact decimal `balanceWei` and `blockNumber` plus `observedAt` (local UTC observation time). The block is not a finality guarantee.
