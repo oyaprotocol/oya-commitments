@@ -154,6 +154,21 @@ async function run() {
         },
     });
 
+    // The module config resolver returns a number when --chain-id is omitted.
+    const configuredChainId = 137;
+    const inferredPatch = buildConfigMigrationPatch({
+        chainId: configuredChainId,
+        env: { POLL_INTERVAL_MS: '15000' },
+    });
+    assert.deepEqual(finalizeConfigMigration({
+        existingConfig: { byChain: { '1': { pollIntervalMs: 5000 } } },
+        patch: inferredPatch,
+        chainId: configuredChainId,
+    }), {
+        chainId: 137,
+        byChain: { '1': { pollIntervalMs: 5000 }, '137': { pollIntervalMs: 15000 } },
+    });
+
     console.log('[test] config migration OK');
 }
 

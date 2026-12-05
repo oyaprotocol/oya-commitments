@@ -34,7 +34,7 @@ function parseHost(value) {
 }
 
 function parseInteger(value, label, { min = undefined } = {}) {
-    if (!hasText(value)) return undefined;
+    if (typeof value !== 'number' && !hasText(value)) return undefined;
     const parsed = Number(value);
     if (!Number.isInteger(parsed)) {
         throw new Error(`${label} must be an integer`);
