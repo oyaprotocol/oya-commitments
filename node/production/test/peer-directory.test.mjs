@@ -37,17 +37,19 @@ test('default loads the bundled registry from any working directory without netw
 
 test('local list preserves records and recovers from malformed or missing files', t => {
     const f = fixture(t), path = join(f.dir, 'registry.json');
+    const unicodeNodes = [{ ...nodes[0], url: 'https://café.example/v1/jobs' }];
     assert.equal(f.run('list', path).status, 1);
-    for (const invalid of ['private-marker', '{}', '[null]', '[{}]', '[{"nodeAddress":1}]',
+    for (const invalid of ['private-marker', '{}', '[null]', '[{}]', '[{"nodeAddress":1}]', '\uFEFF[]',
+        Buffer.from(JSON.stringify(unicodeNodes), 'latin1'),
         ...[undefined, '', null, 1].map(url => JSON.stringify([{ ...nodes[0], url }]))]) {
         writeFileSync(path, invalid);
         const result = f.run('list', path);
         assert.equal(result.status, 1);
         assert.equal(result.stdout, '');
         assert.ok(!result.stderr.includes('private-marker'));
-        assert.equal(readFileSync(path, 'utf8'), invalid);
+        assert.deepEqual(readFileSync(path), Buffer.from(invalid));
     }
-    for (const records of [[], nodes, [...nodes, { ...nodes[0], target: 'second-node' }]]) {
+    for (const records of [[], nodes, unicodeNodes, [...nodes, { ...nodes[0], target: 'second-node' }]]) {
         writeFileSync(path, JSON.stringify(records));
         const result = f.run('list', path);
         assert.equal(result.status, 0, result.stderr);
