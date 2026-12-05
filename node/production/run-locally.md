@@ -141,6 +141,8 @@ Copy only the generated `worker-secrets.json` from that setup into `$OYA_LOCAL_D
 
 Use your actual HTTPS inbox origin and target. HTTP is allowed only at loopback for testing. For an inbox on the same computer as a Docker worker, use HTTPS with a hostname reachable from that container; its `127.0.0.1` refers to the container itself.
 
+To choose different host ports, set `OYA_HTTP_PORT` for worker health (default 8787) or `OYA_IPFS_PORT` for Kubo peers (default 4001, TCP and UDP) in this shell before saving the settings.
+
 ```sh
 chmod 600 "$OYA_LOCAL_DIR/worker.json" "$OYA_LOCAL_DIR/worker-secrets.json"
 {
@@ -148,17 +150,20 @@ chmod 600 "$OYA_LOCAL_DIR/worker.json" "$OYA_LOCAL_DIR/worker-secrets.json"
   printf 'export OYA_NODE_IMAGE=%q\n' "$OYA_NODE_IMAGE"
   printf 'export OYA_NODE_PLATFORM=%q\n' "$OYA_NODE_PLATFORM"
   printf 'export OYA_LOCAL_DIR=%q\n' "$OYA_LOCAL_DIR"
+  printf 'export OYA_HTTP_PORT=%q\n' "${OYA_HTTP_PORT:-8787}"
+  printf 'export OYA_IPFS_PORT=%q\n' "${OYA_IPFS_PORT:-4001}"
   printf 'export OYA_CONTAINER_USER=%q\n' "$OYA_CONTAINER_USER"
   printf 'export COMPOSE_PROJECT_NAME=%q\n' "$COMPOSE_PROJECT_NAME"
   printf 'export COMPOSE_FILE=%q\n' "$COMPOSE_FILE"
 } > "$OYA_LOCAL_DIR/compose.env"
 chmod 600 "$OYA_LOCAL_DIR/compose.env"
+source "$OYA_LOCAL_DIR/compose.env"
 docker compose config --quiet
 docker compose pull
 docker compose up -d --wait --wait-timeout 120
 ```
 
-The container UID/GID must read the mode-0600 mounts. Copied secrets must belong to the local operator UID used by the worker; retain mode 0600. An unhealthy worker can indicate an inaccessible inbox, mismatched token/identity, or a publication retry; inspect its logs. If ports conflict with an existing node, choose `OYA_HTTP_PORT` and `OYA_IPFS_PORT` before startup and save those exports in `compose.env` too. Stop an old signer before starting a worker using that account.
+The container UID/GID must read the mode-0600 mounts. Copied secrets must belong to the local operator UID used by the worker; retain mode 0600. An unhealthy worker can indicate an inaccessible inbox, mismatched token/identity, or a publication retry; inspect its logs. Stop an old signer before starting a worker using that account.
 
 ## 4. Submit and track a message
 
@@ -187,12 +192,12 @@ In a new terminal, load the saved settings first (adjust the path if you chose a
 source "$HOME/oya-private/local-inbox-node/compose.env"
 docker compose logs -f --tail 100 node
 docker stats
-curl -fsS http://127.0.0.1:8787/healthz
+curl -fsS "http://127.0.0.1:${OYA_HTTP_PORT:-8787}/healthz"
 docker compose stop
 docker compose start
 ```
 
-Stop the foreground log or stats viewer with Ctrl-C to run the next command. Use your chosen health port if you changed `OYA_HTTP_PORT`.
+Stop the foreground log or stats viewer with Ctrl-C to run the next command.
 
 Logs show idle, claim, IPFS publication, pending Ledger transaction, result, and retry events with request IDs and public results. They omit message bodies, tokens, keys, RPC credentials, and raw transaction bytes. Health reports role, mode, activity, last inbox poll, and completions since startup. Port 8787 is monitoring-only in worker mode. `docker stats` shows CPU, memory, network, and disk I/O. Closing the log viewer does not stop the node.
 
