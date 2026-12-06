@@ -1,4 +1,6 @@
 import { assertCanonicalCid } from '@oyaprotocol/utils';
+import { createHash } from 'node:crypto';
+import { ledgerEvidenceSettings, verifyLedgerEvidence } from '../ledger-evidence.mjs';
 import { open } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { nodeSendSettings, prepareOutbox } from './local.mjs';
@@ -163,6 +165,30 @@ export async function sendToPeer({ registryFile, nodeAddress, keyFile, textFile,
 /** Reuse the original destination, signatures, ID and deadline without loading a key. */
 export async function retryPeerJob(savedFile, { transport } = {}) {
     return request(await loadSaved(savedFile, true), 'retry', transport);
+}
+
+/** Check a reported event against the original message in publishSignedMessage's field order. */
+export function verifyPeerPublication(saved, { transactionHash, cid }, settings, signal) {
+    const { text, signer, signature } = saved.job.message;
+    const contentSha256 = createHash('sha256').update(JSON.stringify({ text, signer, signature })).digest('hex');
+    return verifyLedgerEvidence({ transactionHash, cid, nodeAddress: saved.destination.nodeAddress, contentSha256 },
+        settings, { signal });
+}
+
+/** Observe one saved job, without a new signature or submission. */
+export async function loggedPeerJobStatus(savedFile, settings) {
+    let config;
+    try { config = structuredClone(settings); ledgerEvidenceSettings(config); }
+    catch { fail('invalid_evidence_settings'); }
+    const saved = await loadSaved(savedFile);
+    const reported = await request(saved, 'status', undefined, { evidence: true });
+    if (reported.execution !== 'logged') return { reported, evidence: { status: 'not_checked' } };
+    const evidence = await verifyPeerPublication(saved, reported, config);
+    // An expected byte digest alone cannot bind a non-raw CID to the retrieved bytes.
+    if (evidence.status === 'verified' && evidence.checks.cidBinding !== 'verified') {
+        return { reported, evidence: { ...evidence, status: 'partial', reason: 'content_integrity_unsupported' } };
+    }
+    return { reported, evidence };
 }
 
 /** Query retained jobs, including expired ones, without loading a key. */
