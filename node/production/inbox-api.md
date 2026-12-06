@@ -123,7 +123,7 @@ node "$VERIFY_LEDGER" --check-message "$CID" "$EXPECTED_AUTHOR"
 
 Append a trusted archive directory to use it instead. Exit 0 prints the verified `signer` and `text` as JSON. Keep this output private if needed. The command checks the CID, the node publisher’s exact JSON encoding, and the signature over the text using one bounded read.
 
-Exit 2 indicates a mismatch. `cid_content` means the bytes differ from the expected CID. `publication_encoding` means the JSON is not in the publisher’s exact format. `invalid_signed_message` means the message or its signature is invalid. `signer_identity` means a different address signed it. No failure prints the message. Missing or unreadable files exit 3. Non-raw CIDs exit 4.
+On exit 2, check the reported reason. `invalid_expected_author` means the address you supplied is malformed. Correct it and retry. `cid_content` means the bytes differ from the expected CID. `publication_encoding` means the JSON is not in the publisher’s exact format. `invalid_signed_message` means the message or its signature is invalid. `signer_identity` means a different address signed it. No failure prints the message. Missing or unreadable files exit 3. Non-raw CIDs exit 4.
 
 The author can differ from the node that logged the CID. This offline check does not establish delivery to a particular peer or a Ledger event. Use `--check-saved` for arbitrary content.
 
