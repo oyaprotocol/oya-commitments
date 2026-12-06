@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawn } from 'node:child_process';
-import { Interface, getIcapAddress, id } from 'ethers';
+import { Interface, Wallet, getIcapAddress, id } from 'ethers';
+import { publishSignedMessage } from '@oyaprotocol/messages';
+import { createIpfsConfig } from '@oyaprotocol/ipfs';
 import { hashLedgerCid } from '@oyaprotocol/ethereum';
 import { verifyLedgerSnapshot, verifyLedgerEvidence, evidenceExitCode, readEvidenceJson } from '../src/ledger-evidence.mjs';
 
@@ -690,6 +692,58 @@ test('offline check compares only bounded regular files named by a trusted raw C
     for (const invalid of ['../' + cid, cid.toUpperCase(), cid + 'a']) {
         await check(invalid, [], 2, 'invalid_cid');
     }
+});
+
+test('receiver verifies the expected author and reads the original publication without a job or network', async t => {
+    const cwd = await mkdtemp(join(tmpdir(), 'oya-message-'));
+    t.after(() => rm(cwd, { recursive: true, force: true }));
+    const history = join(cwd, 'oya-history');
+    await mkdir(history);
+    const author = Wallet.createRandom();
+    const text = 'Peer check:\n"received"\t\x1b';
+    const message = { text, signer: author.address, signature: await author.signMessage(text) };
+    const { cid } = await publishSignedMessage(message, {
+        config: createIpfsConfig({ url: 'http://127.0.0.1:5001', headers: {}, timeoutMs: 1000, maxRetries: 0, retryDelayMs: 0 }),
+        fetch: async (_url, request) => {
+            const bytes = Buffer.from(await request.body.get('file').arrayBuffer());
+            const cid = cidFor(bytes);
+            await writeFile(join(history, cid), bytes);
+            return { ok: true, status: 200, text: async () => JSON.stringify({ Hash: cid }) };
+        },
+    });
+    const offline = 'data:text/javascript,globalThis.fetch=()=>process.exit(99)';
+    async function check(id, args, code, reason) {
+        const result = await cli('--check-message', id, false, args, cwd, offline);
+        assert.equal(result.code, code, result.stdout + result.stderr);
+        assert.equal(result.stderr, '');
+        const report = JSON.parse(result.stdout);
+        assert.equal(report.reason, reason);
+        if (code) {
+            assert.ok(!Object.hasOwn(report, 'text') && !Object.hasOwn(report, 'signer'));
+            assert.ok(!result.stdout.includes('Peer check') && !result.stdout.includes(cwd));
+        }
+        return report;
+    }
+    assert.deepEqual(await check(cid, [author.address.toLowerCase()], 0, 'signed_message_match'),
+        { stage: 'signed_message', cid, status: 'verified', reason: 'signed_message_match', signer: author.address.toLowerCase(), text });
+    await check(cid, [other, history], 2, 'signer_identity');
+    await check(cid, ['not-an-address'], 2, 'invalid_expected_author');
+    for (const [bytes, reason] of [
+        [JSON.stringify({ ...message, text: 'Edited after signing' }), 'invalid_signed_message'],
+        [Buffer.from([0xff]), 'invalid_signed_message'],
+        [JSON.stringify({ message }), 'invalid_signed_message'],
+        [JSON.stringify(message, null, 2), 'publication_encoding'],
+        ['{"text":"unsigned",' + JSON.stringify(message).slice(1), 'publication_encoding'],
+    ]) {
+        const id = cidFor(bytes);
+        await writeFile(join(history, id), bytes);
+        await check(id, [author.address, history], 2, reason);
+    }
+    await writeFile(join(history, cid), 'different bytes');
+    await check(cid, [author.address], 2, 'cid_content');
+    await rm(join(history, cid));
+    await check(cid, [author.address], 3, 'saved_unreadable');
+    await check(cidFor(content, 0x70), [author.address], 4, 'content_integrity_unsupported');
 });
 
 test('generic verifier imports no job, effectful processor, worker, signer, or secret loader', async () => {

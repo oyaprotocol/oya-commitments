@@ -2,7 +2,9 @@ import { open, link, unlink, mkdir, lstat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { checkSavedContent, verifyLedgerSnapshot, readEvidenceJson, evidenceExitCode, evidenceInputFailure } from './ledger-evidence.mjs';
+import { verifySignedMessage } from '@oyaprotocol/messages';
+import { checkSavedContent, readSavedSnapshot, verifyLedgerSnapshot, readEvidenceJson,
+    evidenceAddress, evidenceJson, evidenceExitCode, evidenceInputFailure } from './ledger-evidence.mjs';
 
 async function syncDirectory(path) {
     const directory = await open(path, 'r');
@@ -32,7 +34,30 @@ export async function saveContent(directory, cid, content) {
     await syncDirectory(path);
 }
 
+async function checkSavedMessage(cid, expectedAuthor, directory) {
+    const stage = 'signed_message';
+    let author;
+    try { author = evidenceAddress(expectedAuthor); }
+    catch { return { stage, status: 'mismatch', reason: 'invalid_expected_author' }; }
+    const { report, content } = await readSavedSnapshot(cid, directory);
+    if (report.status !== 'verified') return report;
+    try {
+        const { text, signer, signature } = verifySignedMessage(evidenceJson(content));
+        // The ordinary publisher emits exactly these bytes. Don't authenticate one
+        // interpretation of an envelope with duplicate fields as the whole file.
+        if (!content.equals(Buffer.from(JSON.stringify({ text, signer, signature })))) {
+            return { stage, cid, status: 'mismatch', reason: 'publication_encoding' };
+        }
+        if (signer.toLowerCase() !== author) return { stage, cid, status: 'mismatch', reason: 'signer_identity' };
+        return { stage, cid, status: 'verified', reason: 'signed_message_match', signer: author, text };
+    } catch { return { stage, cid, status: 'mismatch', reason: 'invalid_signed_message' }; }
+}
+
 async function run(args) {
+    if (args[0] === '--check-message') {
+        if (args.length !== 3 && !(args.length === 4 && args[3])) throw new Error();
+        return checkSavedMessage(args[1], args[2], args[3] ?? 'oya-history');
+    }
     if (args[0] === '--check-saved') {
         if (args.length !== 2 && !(args.length === 3 && args[2])) throw new Error();
         return checkSavedContent(args[1], args[2] ?? 'oya-history');
