@@ -113,6 +113,20 @@ Append an existing directory to check `DIRECTORY/CID` instead of `oya-history/CI
 | 3 | `saved_unreadable`: missing, unreadable, oversized, symlink or nonregular entry. Check the directory and file before retrying. |
 | 4 | `content_integrity_unsupported`: a non-raw CID does not directly hash the saved bytes. No file was checked. |
 
+### Verify the author of a saved message
+
+To read an ordinary signed node publication, use a source checkout that includes `--check-message`, with production dependencies installed. Obtain the raw CID and expected author's Ethereum address independently of the file. Keep the original bytes under that CID, as above. From the directory containing `oya-history/`, run:
+
+```sh
+node "$VERIFY_LEDGER" --check-message "$CID" "$EXPECTED_AUTHOR"
+```
+
+Append a trusted archive directory to use it instead. Exit 0 prints the verified `signer` and `text` as JSON. Keep this output private if needed. The command checks the CID, the node publisher’s exact JSON encoding, and the signature over the text using one bounded read.
+
+Exit 2 indicates a mismatch. `cid_content` means the bytes differ from the expected CID. `publication_encoding` means the JSON is not in the publisher’s exact format. `invalid_signed_message` means the message or its signature is invalid. `signer_identity` means a different address signed it. No failure prints the message. Missing or unreadable files exit 3. Non-raw CIDs exit 4.
+
+The author can differ from the node that logged the CID. This offline check does not establish delivery to a particular peer or a Ledger event. Use `--check-saved` for arbitrary content.
+
 ### Correctness and availability levels
 
 Reports use schema `version: 2` and distinguish these `checks`:

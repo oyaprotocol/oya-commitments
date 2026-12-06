@@ -19,6 +19,9 @@ Validate a particular Ledger log using its chain, contract, transaction hash and
 
 - [x] 2026-11-22: Implemented the offline recheck of a single saved CID, documented exit codes and ran the focused and full production suites on Node 24.22.2 (76/76 and 674/674 passed, no skips). The full suite used a disposable source copy with sibling temporary output inside the worktree for the mocked release tests.
 
+- [x] 2026-12-06 03:12Z: Reproduced the manual step in the testnet acceptance guide. Original and edited text each passed `--check-saved` under their respective raw CIDs. The latter check authenticates bytes, not the author.
+- [x] 2026-12-06 03:23Z: Added `--check-message CID EXPECTED_AUTHOR [DIRECTORY]` and checked the shipped publisher’s output on Node 24. All 162 focused tests passed. The production suite passed 718/719; its extracted-bundle assertion also failed on unmodified `main` (717/718). With the independent #284 test repair, 719/719 passed.
+
 ## Surprises & Discoveries
 
 The bounded `cat` reader already returns the exact buffer that passes the integrity checks. Keeping that buffer separate from the printable report avoids a second request and avoids serializing content.
@@ -31,6 +34,8 @@ The production dependency is published `@oyaprotocol/ethereum@0.2.0`, without th
 
 ## Decision Log
 
+- 2026-12-06 / Oya Gardener: For an ordinary saved publication, compare the signature to a separately supplied author. `@oyaprotocol/messages` signs the text, not a request ID, recipient or timestamp. Match the same in-memory bytes to the CID and the fixed publisher encoding so ambiguous JSON cannot authenticate conflicting text. Keep `--check-saved` available for any payload format.
+
 - 2026-11-22: `shasum` emits a hex digest, not a comparison to a trusted Ledger CID. Validate the supplied CID with the kernel before extracting its raw digest or constructing a filename. Reuse the bounded regular-file reader and the online byte limit. Keep local results separate from chain evidence: an offline match establishes only the identity of the bytes read.
 
 - 2026-11-21 / Hermes: Following the Q022/Q024 operator action, export one explicitly selected historical record on demand. Write a private temporary file beside the destination, then hard-link it into place after close. Unlike rename, link cannot replace an existing entry. Operators choose a private local directory that supports hard links.
@@ -42,6 +47,8 @@ The production dependency is published `@oyaprotocol/ethereum@0.2.0`, without th
 - 2026-11-10 / Oya Gardener: The next informational candidate remains an offline official peer-directory validator/inspector with revision checks. Runtime enrollment/fanout is later work. This is not an approval gate and is not implemented here.
 
 ## Outcomes & Retrospective
+
+`--check-message` closes the receiver’s offline authorship check. The CLI test uses bytes from the installed publisher, refuses changed text even under its own matching CID, and prints no message for a different expected author. It also passed with networking disabled. To reproduce from the repository root after the production install, run `node --test --test-name-pattern='receiver verifies the expected author' node/production/test/ledger-evidence.test.mjs`.
 
 The standalone CLI and reusable module now verify a chosen Ledger record without a job or inbox. Tests exercise binary/JSON/empty/boundary content, forwarded calls, exact log selection, explicit partial integrity, mismatch/unavailable separation, and isolated read-only execution. The previous job-dependent command and its status/signature assumptions are superseded rather than retained as a parallel primary API. Kernel helper files are retained unchanged from the reviewed head, and production still uses published dependencies.
 
@@ -79,7 +86,7 @@ Review follow-up: sync the verified file before linking it and the parent direct
 
 ## Next feature — candidate when capacity permits
 
-`offline-batch-membership-v1` (candidate only): given a trusted raw manifest CID and a member CID, check whether the retained batch manifest lists that member and return its index or an explicit absence. The online batch verifier retrieves bytes; running `--check-saved` followed by a text search opens the file twice and does not validate manifest format. Prototype by passing the same bounded, digest-checked bytes to `parseBatchManifest` in `node/production/src/batch-evidence.mjs`. Extend the batch CLI, its tests and the operator guide (estimate: under 250 changed code/test lines). Accept a valid listed or absent member; distinguish missing, corrupt, malformed and unsupported manifests. A listed CID is not evidence of possessing the member bytes or of a Ledger log. This does not duplicate peer retrieval or range discovery (#226 and #228); reassess need and overlap before starting.
+`offline-batch-membership-v1` (candidate only): given a trusted raw manifest CID and a member CID, check whether the retained batch manifest lists that member and return its index or an explicit absence. Confirm the offline need with an archive operator first. The online batch verifier retrieves bytes; `--check-saved` followed by a text search does not validate manifest format. `readSavedSnapshot` can now supply the same bounded, CID-checked bytes to `parseBatchManifest`. A prototype would extend the batch CLI, its tests and guide (estimate: under 250 changed code/test lines). Test a listed and an absent member, plus missing, corrupt, malformed and unsupported manifests. Membership does not establish possession of the member bytes or a Ledger log.
 
 ## Interfaces and Dependencies
 
