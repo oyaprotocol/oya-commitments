@@ -59,6 +59,6 @@ See the [chosen-peer sender guide](../node/production/peers/send.md) for input f
 
 Use the saved job from `send` and the operator's explicit existing Ledger evidence settings. No new dependency, endpoint, worker credential or database state.
 
-## Next feature — candidate when capacity permits
+## Separate proposal
 
-`receiver-duplicate-delivery-discovery-v1`: The durable inbox distinguishes a retry by signed request ID. The synchronous direct endpoint has no such identifier. [#263](https://github.com/oyaprotocol/oya-commitments/pull/263#issuecomment-7355279464) asks receivers to handle retries; the [direct-handler plan](production-node-direct-handler-execplan.md) treats completed repeated messages as independent. Before changing either contract, establish whether retry-safe senders should use the existing durable inbox or whether the direct API also needs an explicit retry ID. The isolated PostgreSQL 17 check saw one row and one IPFS upload call for three deliveries of the same saved job. A new signed request ID with identical inner bytes produced a second row and upload. The direct-handler regression instead produced two simulated transactions for two completed submissions. Preserve intentional independent sends. A content-wide duplicate rule would change their meaning.
+`receiver-duplicate-delivery-discovery-v1` ([retry discussion](https://github.com/oyaprotocol/oya-commitments/pull/263#issuecomment-7355279464)): Is the durable inbox’s signed request ID enough for retry-safe delivery, or does the direct endpoint need its own retry ID to distinguish retries from intentional repeat sends?
