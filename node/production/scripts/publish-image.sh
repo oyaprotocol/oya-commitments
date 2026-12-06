@@ -88,7 +88,7 @@ for (const name of readdirSync(directory).filter(name => name.endsWith('.md'))) 
     const path = join(directory, name);
     const text = readFileSync(path, 'utf8')
         .replaceAll(`${releases}/latest)`, `${releases}/tag/${tag})`)
-        .replace(/^export OYA_NODE_RELEASE=.*$/gm, `export OYA_NODE_RELEASE="${tag}"`);
+        .replace(/^OYA_NODE_RELEASE=.*$/gm, `OYA_NODE_RELEASE="${tag}"`);
     writeFileSync(path, text);
 }
 NODE

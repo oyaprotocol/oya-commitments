@@ -156,7 +156,7 @@ mkdir "$3"
     assert.equal(inboxDefaults.nodeAddress, 'REPLACE_WITH_PUBLIC_NODE_ADDRESS');
     for (const name of ['run-locally.md', 'host-inbox.md']) {
         const guide = readFileSync(join(bundle, name), 'utf8');
-        assert.ok(guide.includes('export OYA_NODE_RELEASE="node-v0.1.0"'));
+        assert.match(guide, /^OYA_NODE_RELEASE="node-v0\.1\.0"$/m);
         assert.ok(guide.includes('/releases/tag/node-v0.1.0)'));
         assert.ok(!guide.includes('/releases/latest'));
         assert.ok(guide.includes('node-v0.2.0') || guide.includes('v0.2.0'), 'Historical compatibility must be preserved.');

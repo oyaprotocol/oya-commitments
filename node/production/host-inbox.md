@@ -12,7 +12,7 @@ This guide uses the published [current image and deployment bundle](https://gith
 
 ## Prepare the host
 
-The download selects a release once. For the other host, set `OYA_NODE_RELEASE` to the same tag before running these commands.
+The download selects a release once. On the other host, set `OYA_NODE_RELEASE` to that tag in the install shell without exporting it.
 
 Use Linux Docker/Compose 2.30+, Bash or zsh, `curl`, and `tar` as a non-root operator. The published Oya image is Linux amd64; an ARM host needs amd64 emulation or an [optional native source build](run-locally.md#optional-source-build). You need a DNS hostname pointing to the inbox host and inbound TCP 80/443 for Caddy. Restrict administrative access through your normal host controls. Do not expose PostgreSQL port 5432 publicly. Only the local node runs Kubo or holds a funded signing key.
 
@@ -21,7 +21,7 @@ Use a separate terminal from the local worker, including when both roles share a
 ```sh
 docker version
 docker compose version
-export OYA_NODE_RELEASE="${OYA_NODE_RELEASE:-$(curl -fsSL https://github.com/oyaprotocol/oya-commitments/releases/latest/download/release.txt | sed -n 's/^Git tag: //p')}"
+OYA_NODE_RELEASE="${OYA_NODE_RELEASE:-$(curl -fsSL https://github.com/oyaprotocol/oya-commitments/releases/latest/download/release.txt | sed -n 's/^Git tag: //p')}"
 : "${OYA_NODE_RELEASE:?Could not resolve a release tag}"
 export OYA_BUNDLE_DIR="$HOME/oya-bundles/$OYA_NODE_RELEASE"
 umask 077
