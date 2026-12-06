@@ -104,7 +104,11 @@ function launch(t, f, direct = false) {
     });
     let output = '';
     let closed = false;
-    child.stdout.on('data', (chunk) => { output += chunk; });
+    const listening = Promise.withResolvers();
+    child.stdout.on('data', (chunk) => {
+        output += chunk;
+        if (output.includes('"event":"listening"')) listening.resolve();
+    });
     child.stderr.on('data', (chunk) => { output += chunk; });
     const exited = new Promise((resolve, reject) => {
         child.once('error', reject);
@@ -120,7 +124,9 @@ function launch(t, f, direct = false) {
         await exited;
     });
     return { child, exited, output: () => output, closed: () => closed,
-        ready: () => until(() => output.includes('"event":"listening"')) };
+        ready: () => Promise.race([listening.promise, exited.then(({ code, signal }) => {
+            assert.fail(`Local node exited before listening (${signal ?? code})`);
+        })]) };
 }
 
 test('run and npm status use selected settings, then stop without changing files or services', { timeout: 15_000 }, async (t) => {
