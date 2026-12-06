@@ -732,7 +732,7 @@ test('single-block range retention retries only the missing record in a dense bl
         const r = await runNode([join(runtime, 'src/retain-range.mjs'), '2', '2', settings, archive]);
         assert.equal(r.code, code, r.stderr || r.stdout);
         assert.deepEqual(JSON.parse(r.stdout), { from: 2, to: 2, complete: code === 0,
-            results: positions.map((p, i) => ({ ...p, outcome: outcomes[i] })) });
+            results: positions.map((p, i) => ({ ...p, cid: cids[i], outcome: outcomes[i] })) });
         assert.deepEqual(fetched.splice(0), contentCids);
         assert.deepEqual(state.requests.filter(r => r.url === '/rpc').map(r => r.body.method),
             ['eth_chainId', 'eth_blockNumber', 'eth_getLogs', ...positions.flatMap(() => ['eth_chainId', 'eth_getTransactionReceipt', 'eth_getBlockByNumber'])]);
@@ -774,24 +774,33 @@ test('range retention retries only missing content and preserves conflicting ent
         if (code === 1) { assert.equal(result.stdout, ''); return; }
         const report = JSON.parse(result.stdout);
         assert.equal(report.complete, code === 0);
-        return report.results.map(r => r.outcome);
+        return report.results;
     }
-    assert.deepEqual(await run('2', '2', 2), ['saved', 'http_failure']);
+    const inRange = (firstOutcome, secondOutcome) => [
+        { transactionHash: txHash, logIndex: 7, cid, outcome: firstOutcome },
+        { transactionHash: txHash, logIndex: 8, cid: secondCid, outcome: secondOutcome },
+    ];
+    assert.deepEqual(await run('2', '2', 2), inRange('saved', 'http_failure'));
     assert.deepEqual(await readFile(join(directory, cid)), content);
     assert.deepEqual(fetches.splice(0), [cid, secondCid]);
     secondBody = content;
-    assert.deepEqual(await run('2', '2', 2), ['already_saved', 'cid_content']);
+    assert.deepEqual(await run('2', '2', 2), inRange('already_saved', 'cid_content'));
     assert.deepEqual(fetches.splice(0), [secondCid]);
     await assert.rejects(stat(join(directory, secondCid)), { code: 'ENOENT' });
     secondBody = second;
-    assert.deepEqual(await run(), ['already_saved', 'saved']);
+    assert.deepEqual(await run(), inRange('already_saved', 'saved'));
     assert.deepEqual(await readFile(join(directory, secondCid)), second);
     assert.deepEqual(fetches.splice(0), [secondCid]);
     await writeFile(join(directory, cid), 'conflict');
-    assert.deepEqual(await run('2', '2', 2), ['saved_conflict', 'already_saved']);
+    assert.deepEqual(await run('2', '2', 2), inRange('saved_conflict', 'already_saved'));
     assert.equal(await readFile(join(directory, cid), 'utf8'), 'conflict');
     logs = [{ ...first, blockNumber: '0x3' }];
-    assert.deepEqual(await run('3', '3', 2), ['outside_range']);
+    assert.deepEqual(await run('3', '3', 2), [{ transactionHash: txHash, logIndex: 7, outcome: 'outside_range' }]);
+    logs = [first];
+    const block = state.block;
+    state.block = { ...block, hash: `0x${'ef'.repeat(32)}` };
+    assert.deepEqual(await run('2', '2', 2), [{ transactionHash: txHash, logIndex: 7, outcome: 'block_identity' }]);
+    state.block = block;
     logs = Array.from({ length: 33 }, (_, i) => ({ ...first, logIndex: `0x${i.toString(16)}` }));
     const before = state.requests.length;
     await run('2', '3', 1);
