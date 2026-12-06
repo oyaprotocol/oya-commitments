@@ -86,6 +86,8 @@ Use `node node/production/src/retain-range.mjs FROM TO SETTINGS DIRECTORY` from 
 
 Reuse production Node dependencies and operator-selected RPC and Kubo (IPFS content service) settings. No signing identity is needed. Validation uses only synthetic loopback fixtures and temporary files.
 
-## Next feature — candidate when capacity permits
+## Candidates for investigation
 
 `ledger-range-provider-limits-discovery-v1` (investigation): discovery splits large ranges into 1,024-block requests. The [discovery guide](../node/production/inbox-api.md#find-ledger-records-to-verify) still asks operators to split again when a provider refuses a smaller range. Reproduce a provider limit with a loopback fixture and check whether operators encounter it before changing request behavior. Keep the single scan deadline and never return partial results as complete.
+
+`peer-outbox-interrupted-send-discovery-v1`: after the chosen-peer sender exits before printing its recovery path, can an operator identify the original job among several files without resending it? The [sender guide](../node/production/peers/send.md) directs them to `peer-outbox/` and `status SAVED_FILE`. Reproduce that sequence with synthetic jobs and a loopback inbox before proposing a change. Preserve the signed files. Do not expose the receiver's logs or use the synchronous direct API as a substitute for inbox status.
