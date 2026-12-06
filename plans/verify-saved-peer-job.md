@@ -4,7 +4,7 @@ Feature ID: `verify-saved-peer-job-v1`. Maintain this ExecPlan according to `PLA
 
 ## Purpose / Big Picture
 
-After sending a message to another node, an operator can check whether that node logged the expected signed bytes without submitting the message again. Extend the chosen-peer `status` command to accept `--verify EVIDENCE_SETTINGS`. Show the receiver’s answer separately from what the operator’s chosen Ethereum and IPFS services can verify. This supports the inter-node check discussed in [#282](https://github.com/oyaprotocol/oya-commitments/pull/282#issuecomment-7446385741).
+After sending a message to another node, an operator can check whether that node logged the expected signed bytes without submitting the message again. Extend the chosen-peer `status` command to accept `--checklogs EVIDENCE_SETTINGS`. Show the receiver’s answer separately from what the operator’s chosen Ethereum and IPFS services can verify. This supports the inter-node check discussed in [#282](https://github.com/oyaprotocol/oya-commitments/pull/282#issuecomment-7446385741).
 
 ## Progress
 

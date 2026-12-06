@@ -111,7 +111,7 @@ Exit 0 means recognized admission/status except failed/expired execution. Exit 1
 After a lost acknowledgement or an ordinary send, check the original saved file without submitting another job:
 
 ```sh
-node node/production/src/peers/client.mjs status SAVED_FILE --verify EVIDENCE_SETTINGS
+node node/production/src/peers/client.mjs status SAVED_FILE --checklogs EVIDENCE_SETTINGS
 ```
 
 Use the same explicit [Ledger evidence settings](../inbox-api.md#verify-ledger-evidence) as the diagnostic. `reported` is the reply to one status query sent to the saved inbox. Only a `logged` claim with a valid CID and transaction hash triggers reads from the configured Ethereum RPC and IPFS service. A pending, IPFS-only, failed or unknown result has `evidence.status: not_checked`. There is no polling or resubmission.

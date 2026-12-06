@@ -2,13 +2,13 @@ import { testNode } from './test-loop.mjs';
 import { readEvidenceJson } from '../ledger-evidence.mjs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { PeerSendError, sendFromNode, sendToPeer, retryPeerJob, peerJobStatus, verifiedPeerJobStatus } from './send.mjs';
+import { PeerSendError, sendFromNode, sendToPeer, retryPeerJob, peerJobStatus, loggedPeerJobStatus } from './send.mjs';
 
 const usage = `Usage: peer client send RECIPIENT TEXT_FILE
        peer client send REGISTRY_FILE NODE_ADDRESS KEY_FILE TEXT_FILE OUTPUT_FILE
        peer client test --execute RECIPIENT TEXT_FILE EVIDENCE_SETTINGS COUNT TIMEOUT_MS
        peer client retry SAVED_FILE
-       peer client status SAVED_FILE [--verify EVIDENCE_SETTINGS]
+       peer client status SAVED_FILE [--checklogs EVIDENCE_SETTINGS]
        peer client --help
 
 Two-argument send uses OYA_LOCAL_DIR/worker.json and node.env (node identity).
@@ -17,7 +17,7 @@ Select one installed registry entry by explicit address. OUTPUT_FILE must be new
 Save the ordinary v1 job before one HTTP request. Text is preserved exactly.
 Use status after uncertain delivery; retry explicitly reuses the same saved job.
 No key or registry is read by retry/status. No automatic retry or replacement.
-JSON admission/execution describes remote claims. status --verify checks a logged
+JSON admission/execution describes remote claims. status --checklogs checks a logged
 message against the configured Ledger and content service. Exit 0 only if verified.
 Test: 1–20 jobs, total 1–600000 ms; stops on uncertainty. SIGINT/SIGTERM cancels.
 Test exit 0 requires exact content and Ledger snapshot evidence for every job.
@@ -50,8 +50,8 @@ export async function main(args = process.argv.slice(2)) {
             }
             console.log(JSON.stringify(result));
             return result.outcome === 'completed' ? 0 : result.reason === 'local_error' ? 2 : 1;
-        } else if (command === 'status' && rest.length === 3 && rest[1] === '--verify') {
-            result = await verifiedPeerJobStatus(rest[0], await readSettings(rest[2]));
+        } else if (command === 'status' && rest.length === 3 && rest[1] === '--checklogs') {
+            result = await loggedPeerJobStatus(rest[0], await readSettings(rest[2]));
             console.log(JSON.stringify(result));
             return result.evidence.status === 'verified' ? 0 : 1;
         } else if (command === 'send' && rest.length === 2) {

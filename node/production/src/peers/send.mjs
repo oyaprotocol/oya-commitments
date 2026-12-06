@@ -176,7 +176,7 @@ export function verifyPeerPublication(saved, { transactionHash, cid }, settings,
 }
 
 /** Observe one saved job, without a new signature or submission. */
-export async function verifiedPeerJobStatus(savedFile, settings) {
+export async function loggedPeerJobStatus(savedFile, settings) {
     let config;
     try { config = structuredClone(settings); ledgerEvidenceSettings(config); }
     catch { fail('invalid_evidence_settings'); }

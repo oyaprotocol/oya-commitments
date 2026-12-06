@@ -181,10 +181,10 @@ async function savedAfterLostReply(f) {
     return sent.report.savedFile;
 }
 
-test('status --verify checks the original saved message without a second submission', async t => {
+test('status --checklogs checks the original saved message without a second submission', async t => {
     const f = await fixture(t), file = await savedAfterLostReply(f);
     const bytes = await readFile(file);
-    const result = await runCli(f, ['status', file, '--verify', f.settingsFile]);
+    const result = await runCli(f, ['status', file, '--checklogs', f.settingsFile]);
     assert.equal(result.code, 0, result.stdout);
     assert.equal(result.stderr, '');
     const { reported, evidence } = result.report;
@@ -201,14 +201,14 @@ test('status --verify checks the original saved message without a second submiss
     safe(result);
 });
 
-test('status --verify skips evidence for incomplete, invalid or missing status', async t => {
+test('status --checklogs skips evidence for incomplete, invalid or missing status', async t => {
     const f = await fixture(t), file = await savedAfterLostReply(f);
     for (const status of ['queued', 'processing', 'published', 'failed', 'expired', 'logged', 'missing']) {
         f.state.onStatus = (job, res) => {
             if (status === 'missing') { res.writeHead(404); res.end(); return; }
             return { requestId: job.requestId, status }; // logged without identifiers is unknown.
         };
-        const result = await runCli(f, ['status', file, '--verify', f.settingsFile]);
+        const result = await runCli(f, ['status', file, '--checklogs', f.settingsFile]);
         assert.equal(result.code, 1);
         assert.equal(result.report.evidence.status, 'not_checked');
         if (status === 'missing') assert.equal(result.report.reported.httpStatus, 404);
@@ -221,7 +221,7 @@ test('status --verify skips evidence for incomplete, invalid or missing status',
     assert.deepEqual(f.state.reads, []);
 });
 
-test('status --verify distinguishes different signed content, unsupported CID binding and unavailable bytes', async t => {
+test('status --checklogs distinguishes different signed content, unsupported CID binding and unavailable bytes', async t => {
     const f = await fixture(t), file = await savedAfterLostReply(f);
     const original = f.state.content;
     const setContent = (bytes, codec) => {
@@ -229,7 +229,7 @@ test('status --verify distinguishes different signed content, unsupported CID bi
         f.state.receipt.logs = [{ ...event(f.state.cid), transactionHash: f.state.transactionHash }];
     };
     const check = async (status, reason) => {
-        const result = await runCli(f, ['status', file, '--verify', f.settingsFile]);
+        const result = await runCli(f, ['status', file, '--checklogs', f.settingsFile]);
         assert.equal(result.code, 1);
         assert.equal(result.report.reported.execution, 'logged');
         assert.equal(result.report.evidence.status, status);
@@ -250,13 +250,13 @@ test('status --verify distinguishes different signed content, unsupported CID bi
     assert.equal(f.state.statuses.length, 3);
 });
 
-test('status --verify rejects invalid local inputs before contacting the peer or providers', async t => {
+test('status --checklogs rejects invalid local inputs before contacting the peer or providers', async t => {
     const f = await fixture(t), file = await savedAfterLostReply(f);
     const bad = join(f.directory, 'invalid.json');
     await writeFile(bad, JSON.stringify({ unexpected: 'response-private-marker' }));
     for (const [saved, settings, code] of [[file, bad, 'invalid_evidence_settings'],
         [file, join(f.directory, 'absent'), 'invalid_evidence_settings'], [bad, f.settingsFile, 'invalid_saved_job']]) {
-        const result = await runCli(f, ['status', saved, '--verify', settings]);
+        const result = await runCli(f, ['status', saved, '--checklogs', settings]);
         assert.equal(result.code, 2);
         assert.equal(result.report.code, code);
         safe(result);
