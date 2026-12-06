@@ -895,6 +895,8 @@ If you still have legacy non-secret settings only in env, migrate them once into
 node agent/scripts/migrate-agent-config-from-env.mjs --module=<agent-name> --chain-id=<chain-id>
 ```
 
+You can omit `--chain-id` when the module has a top-level `chainId` or a single `byChain` entry. Use `--dry-run` to preview the merged config. If an earlier migration created `byChain.undefined`, move any settings you want to keep to the intended chain before removing that entry.
+
 Example:
 
 ```json
