@@ -1,7 +1,6 @@
-import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ledgerEvidenceSettings, verifyLedgerEvidence } from '../ledger-evidence.mjs';
-import { PeerSendError, loadSaved, sendFromNode, peerJobStatus } from './send.mjs';
+import { ledgerEvidenceSettings } from '../ledger-evidence.mjs';
+import { PeerSendError, loadSaved, sendFromNode, peerJobStatus, verifyPeerPublication } from './send.mjs';
 
 function integer(value, min, max) {
     if (!Number.isSafeInteger(value) || value < min || value > max) throw new PeerSendError('invalid_test_limits');
@@ -52,9 +51,6 @@ export async function testNode({ nodeAddress, textFile, settings, count, timeout
             if (saved.job.requestId !== sent.requestId || saved.destination.nodeAddress !== sent.nodeAddress) {
                 throw new PeerSendError('saved_identity_changed');
             }
-            // Match publishSignedMessage's fixed serialization, not JSONB key ordering.
-            const { text, signer, signature } = saved.job.message;
-            const contentSha256 = createHash('sha256').update(JSON.stringify({ text, signer, signature })).digest('hex');
             for (let poll = 0; poll < maxPolls; poll++) {
                 check();
                 if (poll) await delay(pollIntervalMs, undefined, { signal: controller.signal });
@@ -68,9 +64,7 @@ export async function testNode({ nodeAddress, textFile, settings, count, timeout
                     report.reason = 'reported_' + status.execution; return report;
                 }
                 if (status.execution !== 'logged') continue;
-                entry.evidence = await verifyLedgerEvidence({ transactionHash: status.transactionHash,
-                    cid: status.cid, nodeAddress: saved.destination.nodeAddress, contentSha256 }, config,
-                { signal: controller.signal });
+                entry.evidence = await verifyPeerPublication(saved, status, config, controller.signal);
                 check();
                 if (entry.evidence.status !== 'verified' || entry.evidence.checks.cidBinding !== 'verified') {
                     report.reason = 'evidence_not_verified'; return report;

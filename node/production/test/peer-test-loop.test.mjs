@@ -171,6 +171,101 @@ test('actual CLI lost acknowledgement stops, preserves exact job, never resubmit
     await retained(f); safe(result);
 });
 
+// Use the sender's actual saved job after the receiver loses the acknowledgement.
+async function savedAfterLostReply(f) {
+    f.state.onAdmission = (_job, response) => response.destroy();
+    const sent = await runCli(f, ['send', recipient.address, f.input.textFile]);
+    assert.equal(sent.report.outcome, 'delivery_unknown');
+    assert.equal(f.state.sends.length, 1);
+    f.env = {}; // Recovery does not need the installation, a registry or a signing key.
+    return sent.report.savedFile;
+}
+
+test('status --verify checks the original saved message without a second submission', async t => {
+    const f = await fixture(t), file = await savedAfterLostReply(f);
+    const bytes = await readFile(file);
+    const result = await runCli(f, ['status', file, '--verify', f.settingsFile]);
+    assert.equal(result.code, 0, result.stdout);
+    assert.equal(result.stderr, '');
+    const { reported, evidence } = result.report;
+    assert.equal(reported.execution, 'logged');
+    assert.equal(evidence.status, 'verified');
+    assert.equal(evidence.contentVerification, 'cid_sha256_and_expected_sha256');
+    assert.equal(evidence.nodeAddress, recipient.address.toLowerCase());
+    assert.equal(evidence.logIndex, 7);
+    assert.deepEqual(f.state.statuses, [JSON.parse(bytes).job]);
+    assert.deepEqual(f.state.reads, ['eth_chainId', 'eth_getTransactionReceipt', 'eth_getBlockByNumber', '/api/v0/cat']);
+    assert.equal(f.state.sends.length, 1);
+    assert.deepEqual(await readFile(file), bytes);
+    assert.deepEqual(await readdir(join(f.directory, 'peer-outbox')), [reported.requestId + '.json']);
+    safe(result);
+});
+
+test('status --verify skips evidence for incomplete, invalid or missing status', async t => {
+    const f = await fixture(t), file = await savedAfterLostReply(f);
+    for (const status of ['queued', 'processing', 'published', 'failed', 'expired', 'logged', 'missing']) {
+        f.state.onStatus = (job, res) => {
+            if (status === 'missing') { res.writeHead(404); res.end(); return; }
+            return { requestId: job.requestId, status }; // logged without identifiers is unknown.
+        };
+        const result = await runCli(f, ['status', file, '--verify', f.settingsFile]);
+        assert.equal(result.code, 1);
+        assert.equal(result.report.evidence.status, 'not_checked');
+        if (status === 'missing') assert.equal(result.report.reported.httpStatus, 404);
+        else if (status === 'logged') assert.equal(result.report.reported.outcome, 'status_unknown');
+        else assert.equal(result.report.reported.execution, status);
+        safe(result);
+    }
+    assert.equal(f.state.sends.length, 1);
+    assert.equal(f.state.statuses.length, 7);
+    assert.deepEqual(f.state.reads, []);
+});
+
+test('status --verify distinguishes different signed content, unsupported CID binding and unavailable bytes', async t => {
+    const f = await fixture(t), file = await savedAfterLostReply(f);
+    const original = f.state.content;
+    const setContent = (bytes, codec) => {
+        f.state.content = bytes; f.state.cid = cidFor(bytes, codec);
+        f.state.receipt.logs = [{ ...event(f.state.cid), transactionHash: f.state.transactionHash }];
+    };
+    const check = async (status, reason) => {
+        const result = await runCli(f, ['status', file, '--verify', f.settingsFile]);
+        assert.equal(result.code, 1);
+        assert.equal(result.report.reported.execution, 'logged');
+        assert.equal(result.report.evidence.status, status);
+        assert.equal(result.report.evidence.reason, reason);
+        safe(result);
+    };
+    setContent(Buffer.from(JSON.stringify({ text: 'different', signer: sender.address, signature: await sender.signMessage('different') })));
+    await check('mismatch', 'expected_content');
+    setContent(original, 0x70);
+    await check('partial', 'content_integrity_unsupported');
+    setContent(original);
+    f.state.onRead = (req, res) => {
+        if (!req.url.startsWith('/api/v0/cat')) return false;
+        res.writeHead(503); res.end(); return true;
+    };
+    await check('unavailable', 'http_failure');
+    assert.equal(f.state.sends.length, 1);
+    assert.equal(f.state.statuses.length, 3);
+});
+
+test('status --verify rejects invalid local inputs before contacting the peer or providers', async t => {
+    const f = await fixture(t), file = await savedAfterLostReply(f);
+    const bad = join(f.directory, 'invalid.json');
+    await writeFile(bad, JSON.stringify({ unexpected: 'response-private-marker' }));
+    for (const [saved, settings, code] of [[file, bad, 'invalid_evidence_settings'],
+        [file, join(f.directory, 'absent'), 'invalid_evidence_settings'], [bad, f.settingsFile, 'invalid_saved_job']]) {
+        const result = await runCli(f, ['status', saved, '--verify', settings]);
+        assert.equal(result.code, 2);
+        assert.equal(result.report.code, code);
+        safe(result);
+    }
+    assert.equal(f.state.sends.length, 1);
+    assert.deepEqual(f.state.statuses, []);
+    assert.deepEqual(f.state.reads, []);
+});
+
 test('status projection is opt-in, strictly validated and never trusts nested or arbitrary fields', async t => {
     const f = await fixture(t);
     const report = await f.run({ count: 1 });
