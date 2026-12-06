@@ -20,11 +20,15 @@ async function retain(record, settings, directory, from, to) {
             return local === undefined;
         },
     });
-    if (report.reason === 'content_not_requested') return local;
-    if (report.status !== 'verified') return report.reason;
-    try { await saveContent(directory, report.cid, content); }
-    catch { return 'save_failed'; }
-    return 'saved';
+    const result = { ...record, outcome: report.reason === 'content_not_requested' ? local : report.reason };
+    if (report.checks.ledger === 'verified' && local !== 'outside_range') result.cid = report.cid;
+    if (report.status === 'verified') {
+        try {
+            await saveContent(directory, report.cid, content);
+            result.outcome = 'saved';
+        } catch { result.outcome = 'save_failed'; }
+    }
+    return result;
 }
 
 export async function retainRange(from, to, settings, directory) {
@@ -36,7 +40,7 @@ export async function retainRange(from, to, settings, directory) {
     const records = await discoverLedger(from, to, settings, from === to ? Infinity : 32);
     const results = [];
     for (const record of records) {
-        results.push({ ...record, outcome: await retain(record, settings, path, from, to) });
+        results.push(await retain(record, settings, path, from, to));
     }
     return { from, to, complete: results.every(r => ['saved', 'already_saved'].includes(r.outcome)), results };
 }
