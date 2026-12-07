@@ -162,6 +162,21 @@ test('publication creates immutable tag, checks image, uploads draft assets, the
     assert.match(readFileSync(join(f.output, 'notes.md'), 'utf8'), /A tested change/);
 });
 
+test('a failed public download reports publication without reporting verification', async t => {
+    const f = fixture(t);
+    const messages = [];
+    f.deps.log = message => {
+        assert.equal(f.calls.at(-1).method, 'PATCH');
+        assert.equal(f.calls.at(-1).body.draft, false);
+        messages.push(message);
+    };
+    f.deps.downloads = async () => {
+        assert.deepEqual(messages, [`Published ${release.tag}. Checking public downloads.`]);
+        throw new Error('Download unavailable');
+    };
+    await assert.rejects(main(['release', release.version, f.output], f.env, f.deps), /Download unavailable/);
+});
+
 test('partial build failure preserves reserved tag and stops before creating a release', async t => {
     const f = fixture(t);
     const run = f.deps.run;

@@ -213,6 +213,7 @@ export async function main(args = process.argv.slice(2), env = process.env, {
     verifyImage(release, records.image, dryRun, run);
     if (!dryRun) {
         await publishRelease(release, records, notes, api);
+        log(`Published ${release.tag}. Checking public downloads.`);
         await downloads(release, records);
     }
     const summary = dryRun ? `Preview for ${release.tag} passed; no remote tag, image, or release was published.`

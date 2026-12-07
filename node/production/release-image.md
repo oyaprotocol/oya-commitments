@@ -56,9 +56,14 @@ Use an unused version newer than the latest release. A preview checks CI for the
 
 ## Failure and recovery
 
-A failed run can leave a tag, image, or draft release. Inspect its logs and retained `node-release-RUN_ID-RUN_ATTEMPT` artifact before retrying. The workflow refuses existing version state, including its own partial attempts, to prevent replacing an image that was already pushed. Do not delete the tag or rebuild that version to clear a failure.
+A failed run can leave a tag, an image, a draft, or a published release. Inspect its logs and retained `node-release-RUN_ID-RUN_ATTEMPT` artifact before retrying. The workflow refuses existing version state, including its own partial attempts, to prevent replacing an image that was already pushed. Do not delete the tag or rebuild that version to clear a failure.
 
-Retain `build.json`, `image.txt`, `release.txt`, the archive, and notes. If an image push succeeded before packaging completed, recover its digest from the original build metadata. If GitHub upload or final verification failed, complete the draft using those exact original assets; compare uploaded asset digests and publish only after all three match. If original artifacts cannot be recovered, leave the version reserved and use a new version.
+Retain `build.json`, `image.txt`, `release.txt`, the archive, and notes. If an image push succeeded before packaging completed, recover its digest from the original build metadata. If the original artifacts cannot be recovered, leave the version reserved and use a new version.
+
+After an upload error, a lost publish response, or a failed download check, look up the exact tag in GitHub Releases using an account that can see drafts:
+
+- **Draft:** Complete the upload using the original assets. Compare all three uploaded asset digests with the originals before publishing.
+- **Published:** The workflow makes the release public before checking anonymous downloads. Repeat the verification below with the retained output. If the bytes differ, hold upgrades and investigate the mismatch rather than replacing the assets.
 
 Public verification can be repeated from a clean checkout of the release source with the retained output directory:
 
