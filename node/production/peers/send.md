@@ -106,6 +106,18 @@ The CLI prints one sanitized JSON object, without message text, signatures, priv
 
 Exit 0 means recognized admission/status except failed/expired execution. Exit 1 means remote error, unknown outcome or failed/expired execution. Exit 2 means a local error. Admission is not proof of logs or storage. Use the [existing Ledger evidence tools](../inbox-api.md#verify-ledger-evidence) and content retrieval for independent verification.
 
+### Check a saved message against the Ledger
+
+After a lost acknowledgement or an ordinary send, check the original saved file without submitting another job:
+
+```sh
+node node/production/src/peers/client.mjs status SAVED_FILE --checklogs EVIDENCE_SETTINGS
+```
+
+Use the same explicit [Ledger evidence settings](../inbox-api.md#verify-ledger-evidence) as the diagnostic. `reported` is the reply to one status query sent to the saved inbox. Only a `logged` claim with a valid CID and transaction hash triggers reads from the configured Ethereum RPC and IPFS service. A pending, IPFS-only, failed or unknown result has `evidence.status: not_checked`. There is no polling or resubmission.
+
+`evidence.status: verified` means the configured chain shows one matching Ledger event in the reported transaction for the saved recipient, and the retrieved raw CID binds the exact signed message bytes. It does not establish that this particular request caused the event: another publication of the same signed message can match. It also does not establish finality or storage at the recipient. Exit 0 means verified, 1 means unverified, and 2 means invalid local input. Retry the status check using the same file if the peer or evidence service is unavailable. Protect both input files; the saved origin is routing metadata, and the settings can contain provider credentials.
+
 ## Extracted release bundle and image
 
 For the simplified command, use the matching image and the existing selected installation. A reusable shell helper keeps each send to two arguments:
