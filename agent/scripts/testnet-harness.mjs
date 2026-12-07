@@ -4,6 +4,7 @@ import {
     ensureHarnessSession,
     getHarnessSessionPaths,
     pathExists,
+    readHarnessJson,
     readHarnessPids,
     readHarnessSessionStatus,
     resetHarnessSession,
@@ -708,7 +709,10 @@ async function handleDown({ agentRef, profileName }) {
         return;
     }
 
-    const existingPids = await readHarnessPids(sessionPaths);
+    const existingPids = await readHarnessJson(sessionPaths.files.pids, {});
+    if (existingPids === null || typeof existingPids !== 'object' || Array.isArray(existingPids)) {
+        throw new Error('pids.json must contain a JSON object.');
+    }
     const agentStopResult = await stopHarnessAgent(existingPids.agent);
     const ipfsStopResult = await stopHarnessIpfs(existingPids.ipfs);
     const stopResult = await stopHarnessAnvil(existingPids.anvil);

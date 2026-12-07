@@ -25,9 +25,13 @@ try {
     await assert.rejects(stat(sessionDir), { code: 'ENOENT' });
 
     await mkdir(sessionDir);
-    await writeFile(files.pids, '{');
-    await assert.rejects(down(), { code: 1 });
-    assert.equal(await readFile(files.pids, 'utf8'), '{');
+    await down();
+    assert.deepEqual(JSON.parse(await readFile(files.pids, 'utf8')), {});
+    for (const damaged of ['{', '[]', '"x"', 'null', 'false', '0']) {
+        await writeFile(files.pids, damaged);
+        await assert.rejects(down(), { code: 1 });
+        assert.equal(await readFile(files.pids, 'utf8'), damaged);
+    }
 
     const agent = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
     try {
