@@ -4,10 +4,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { updateAgentMetadata } from './update-agent-metadata.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.resolve(__dirname, '../..');
+const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 
 async function run() {
     const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'update-agent-metadata-'));
@@ -31,12 +30,13 @@ async function run() {
         );
 
         const result = spawnSync(
-            'node',
+            process.execPath,
             [
                 'agent/scripts/update-agent-metadata.mjs',
                 `--agent=${agentDir}`,
                 '--agent-id=1',
                 '--agent-wallet=0x1111111111111111111111111111111111111111',
+                '--agent-registry=0x8004A818BFB912233c491871b3d84c89A494BD9e',
             ],
             {
                 cwd: repoRoot,
@@ -44,11 +44,7 @@ async function run() {
                 env: process.env,
             }
         );
-        if (result.status !== 0) {
-            throw new Error(
-                `update-agent-metadata failed:\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`
-            );
-        }
+        assert.equal(result.status, 0, result.stderr);
 
         const updated = JSON.parse(await readFile(agentJsonPath, 'utf8'));
         assert.equal(updated.endpoints[0].endpoint, 'eip155:11155111:0x1111111111111111111111111111111111111111');
@@ -58,6 +54,23 @@ async function run() {
         );
         assert.equal(updated.registrations[0].agentId, '1');
 
+        const update = (...flags) => updateAgentMetadata(
+            [`--agent=${agentDir}`, ...flags],
+            { AGENT_ID: '1', AGENT_WALLET: '0x1111111111111111111111111111111111111111' }
+        );
+        await update();
+        assert.deepEqual(JSON.parse(await readFile(agentJsonPath, 'utf8')), updated);
+
+        const polygon = 'eip155:137:0x8004a169fb4a3325136eb29fa0ceb6d2e539a432';
+        updated.registrations.push({ agentId: '9', agentRegistry: polygon });
+        await writeFile(agentJsonPath, JSON.stringify(updated));
+        await update('--chain-id=137');
+        const polygonMetadata = await readFile(agentJsonPath, 'utf8');
+        assert.deepEqual(JSON.parse(polygonMetadata).registrations, [
+            updated.registrations[0], { agentId: '1', agentRegistry: polygon },
+        ]);
+        await assert.rejects(update('--chain-id=31337'), /No IdentityRegistry configured/);
+        assert.equal(await readFile(agentJsonPath, 'utf8'), polygonMetadata);
         console.log('ok');
     } finally {
         await rm(tempRoot, { recursive: true, force: true });
