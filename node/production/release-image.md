@@ -63,7 +63,7 @@ Retain `build.json`, `image.txt`, `release.txt`, the archive, and notes. If an i
 After an upload error, a lost publish response, or a failed download check, look up the exact tag in GitHub Releases using an account that can see drafts:
 
 - **Draft:** Complete the upload using the original assets. Compare all three uploaded asset digests with the originals before publishing.
-- **Published:** The workflow makes the release public before checking anonymous downloads. Repeat the verification below with the retained output. If the bytes differ, hold upgrades and investigate the mismatch rather than replacing the assets.
+- **Published:** The workflow makes the release public before checking anonymous downloads. Repeat the verification below with the retained output. If the bytes differ, pause upgrades and investigate without replacing the assets. Warn operators that new installs default to `latest`. For a new install, set `OYA_NODE_RELEASE` to a previously verified tag on both hosts before following the install guides, or postpone installation if no suitable tag is available.
 
 Public verification can be repeated from a clean checkout of the release source with the retained output directory:
 
