@@ -32,6 +32,12 @@ node node/production/scripts/peer-directory.mjs list ./testnet-directory.json
 
 No dependency installation is needed. Release bundles include the registry, this guide and the helper. The bundled list reflects that release and may lag upstream; older releases without the helper can use a current source checkout. Use the updated upgrade helper for bundles containing these new public files.
 
+## Identify Mycelium senders
+
+From the same directory, run `node node/production/scripts/peer-directory.mjs mycelium` to print the public addresses marked `"mycelium": true` in the bundled list. Pass a reviewed snapshot as a final argument to inspect that file instead. An empty array means no sender is designated in that copy. Omitted and false markers are unmarked. A non-boolean marker or ambiguous address makes the lookup fail without printing a partial list.
+
+To accept probes from a designated sender, an operator can explicitly add its address to `allowedSigners` on **both** the inbox and worker. This permits publication and, in Ledger mode, gas expenditure. The lookup itself is local and read-only. Enabling `peers.registryFile` instead grants all members, not just Mycelium senders.
+
 ## Fetch the updated list
 
 Once this feature is merged into upstream `main`, new or existing operators can retrieve the current list with:

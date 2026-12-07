@@ -15,6 +15,25 @@ export function publicAddress(value) {
     return value.toLowerCase();
 }
 
+// The designation is metadata, not a grant to publish as a peer.
+export function isMyceliumNode(record) {
+    if (!Object.hasOwn(record, 'mycelium')) return false;
+    if (typeof record.mycelium !== 'boolean') {
+        throw new Error('The mycelium registry field must be a boolean.');
+    }
+    return record.mycelium === true;
+}
+
+export function myceliumAddresses(records) {
+    const seen = new Set();
+    return records.filter(record => {
+        const address = publicAddress(record.nodeAddress);
+        if (seen.has(address)) throw new Error('Ambiguous registry address.');
+        seen.add(address);
+        return isMyceliumNode(record);
+    }).map(record => record.nodeAddress);
+}
+
 // Identity projection shared with runtime parsing. Runtime additionally validates
 // checksums, authorizers, transports and transaction settings before execution.
 export function publicNodeSettings(input) {

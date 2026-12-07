@@ -1,4 +1,5 @@
 import { readFile, realpath } from 'node:fs/promises';
+import { isMyceliumNode, myceliumAddresses } from '../src/public-settings.mjs';
 
 const registry = new URL('../peers/testnet-directory.json', import.meta.url);
 const upstream = 'https://raw.githubusercontent.com/oyaprotocol/oya-commitments/main/node/production/peers/testnet-directory.json';
@@ -10,6 +11,7 @@ function parseDirectory(text) {
         ['nodeAddress', 'url', 'target'].every(key => typeof node[key] === 'string' && node[key].length > 0))) {
         throw new Error('Expected node records');
     }
+    nodes.forEach(isMyceliumNode);
     return nodes;
 }
 
@@ -43,13 +45,13 @@ async function readUpstream() {
 
 if (process.argv[1] && import.meta.filename === await realpath(process.argv[1]).catch(() => null)) {
     const [command = 'list', ...args] = process.argv.slice(2);
-    if (!((command === 'list' && args.length <= 1) || (command === 'fetch' && args.length === 0))) {
-        console.error('Usage: peer-directory.mjs [list [FILE] | fetch]');
+    if (!((['list', 'mycelium'].includes(command) && args.length <= 1) || (command === 'fetch' && args.length === 0))) {
+        console.error('Usage: peer-directory.mjs [list [FILE] | mycelium [FILE] | fetch]');
         process.exitCode = 2;
     } else {
         try {
             const nodes = command === 'fetch' ? await fetchDirectory() : await readLocal(args[0]);
-            console.log(JSON.stringify(nodes, null, 2));
+            console.log(JSON.stringify(command === 'mycelium' ? myceliumAddresses(nodes) : nodes, null, 2));
         } catch {
             console.error('Unable to load peer registry. Check the file or retry the upstream fetch.');
             process.exitCode = 1;

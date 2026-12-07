@@ -7,6 +7,7 @@ import { nodeSendSettings, prepareOutbox } from './local.mjs';
 import { getAddress, Wallet } from 'ethers';
 import { readBounded } from './config.mjs';
 import { inboxUrl } from '../inbox/config.mjs';
+import { isMyceliumNode } from '../public-settings.mjs';
 import { createInboxClient } from '../inbox/http.mjs';
 import { InboxError, signJob, targetName, validateJob } from '../inbox/protocol.mjs';
 
@@ -40,6 +41,7 @@ async function selectDestination(registryFile, nodeAddress) {
     const matches = records.filter(record => {
         if (!object(record) || !['nodeAddress', 'url', 'target'].every(key =>
             typeof record[key] === 'string' && record[key].length > 0 && record[key].length <= 4096)) throw new Error();
+        isMyceliumNode(record);
         return address(record.nodeAddress) === selected;
     });
     if (matches.length !== 1) throw new Error();

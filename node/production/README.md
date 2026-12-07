@@ -2,6 +2,8 @@
 
 The default deployment runs Oya and Kubo on your local device, with a portable PostgreSQL inbox receiving external messages. Agents submit signed jobs over HTTPS; the local worker polls with outbound requests, verifies signatures and authorization, publishes to IPFS, records the CID in the deployed Ethereum Sepolia Ledger, and reports the result. PostgreSQL retains queued messages and execution checkpoints through disconnects and worker restarts. You choose where to host the inbox and database. IPFS-only operation is also available.
 
+For changes to the Mycelium check, keep the implementation, tests and operator instructions in this production directory. The source plan is `node/production/mycelium-testnet-execplan.md`.
+
 ## Choose your task
 
 | Task | Guide |

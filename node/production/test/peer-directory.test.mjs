@@ -57,6 +57,28 @@ test('local list preserves records and recovers from malformed or missing files'
     }
 });
 
+test('Mycelium lookup prints only designated addresses and refuses an ambiguous or malformed snapshot', t => {
+    const f = fixture(t), path = join(f.dir, 'roster.json');
+    const entries = [undefined, false, true, true].map((marker, i) => ({ ...nodes[0],
+        nodeAddress: '0x' + String(i + 1).repeat(40), ...(marker === undefined ? {} : { mycelium: marker }) }));
+    function lookup(records, args = ['mycelium', path]) {
+        writeFileSync(path, JSON.stringify(records));
+        return f.run(...args);
+    }
+    const marked = lookup(entries);
+    assert.equal(marked.status, 0, marked.stderr);
+    assert.deepEqual(JSON.parse(marked.stdout), entries.slice(2).map(n => n.nodeAddress));
+    assert.deepEqual(JSON.parse(lookup(entries.slice(0, 2)).stdout), []);
+    for (const bad of ['true', 1, null]) {
+        const data = [...entries, { ...nodes[0], mycelium: bad }];
+        for (const command of ['mycelium', 'list']) {
+            const r = lookup(data, [command, path]); assert.equal(r.status, 1); assert.equal(r.stdout, '');
+        }
+    }
+    const duplicate = lookup([...entries, { ...entries[2], mycelium: false }]);
+    assert.equal(duplicate.status, 1); assert.equal(duplicate.stdout, '');
+});
+
 test('fetch uses only official upstream with a deadline and rejects redirects', t => {
     const f = fixture(t);
     f.mock(`import assert from 'node:assert/strict';
@@ -81,6 +103,7 @@ test('failed fetches emit no partial list and do not change an existing copy', t
         'return new Response("private-marker", {status: 500})',
         'return new Response("not JSON")',
         'return new Response("{}")',
+        `return new Response(${JSON.stringify(JSON.stringify([{ ...nodes[0], mycelium: 'true' }]))})`,
         'return new Response(new ReadableStream({ start(c) { c.error(new Error("body interrupted")); } }))',
         'return new Response("[]" + " ".repeat(1048576))',
         'await new Promise((resolve, reject) => options.signal.addEventListener("abort", () => reject(options.signal.reason)))',

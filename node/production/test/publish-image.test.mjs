@@ -137,6 +137,11 @@ mkdir "$3"
     });
     assert.equal(listed.status, 0, listed.stderr);
     assert.deepEqual(JSON.parse(listed.stdout), JSON.parse(directoryBytes));
+    const marked = spawnSync(process.execPath, [join(bundle, 'scripts/peer-directory.mjs'), 'mycelium'], {
+        cwd: f.directory, encoding: 'utf8', env: { PATH: '' },
+    });
+    assert.equal(marked.status, 0, marked.stderr);
+    assert.deepEqual(JSON.parse(marked.stdout), JSON.parse(directoryBytes).filter(n => n.mycelium === true).map(n => n.nodeAddress));
     assert.equal(statSync(join(bundle, 'peers/testnet-directory.json')).mode & 0o777, 0o644);
     assert.deepEqual(readdirSync(join(bundle, 'src')).sort(), ['defaults.mjs', 'gas-policy.mjs', 'health.mjs', 'ledger-log-positions.mjs', 'public-settings.mjs']);
     assert.equal(existsSync(join(bundle, 'node_modules')), false);
