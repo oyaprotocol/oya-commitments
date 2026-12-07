@@ -9,7 +9,7 @@ Choose checks for the area you are changing. Commands below run from the reposit
 | Production node (`node/production/`) | [Install and validate](../node/production/README.md#install-and-validate) for Node.js tests; [Docker validation](../node/production/README.md#validate-the-docker-flow) for publication and inbox flows. |
 | Experimental node daemons | [Set up and run the focused daemon tests](../node/README.md#run-focused-tests). |
 | Commitment agents | [Module validation and local harness](../agent-library/README.md#building-a-new-agentic-commitment), plus the selected module's tests. |
-| Kernel libraries (`packages/`) | Run the kernel runtime tests below. For a release, also follow [archive validation](../packages/README.md#validate-a-release). |
+| Kernel libraries (`packages/`) | [Runtime tests](#kernel-runtime-tests) and [consumer type checks](#kernel-consumer-type-checks). For a release, also follow [archive validation](../packages/README.md#validate-a-release). |
 | Web frontend | [Dependency tests and build](../frontend/README.md#dependency-validation). |
 
 The node and package development guides use Node.js 24 as the validation baseline. The production node unit suite also needs Python 3 for mocked Keychain lifecycle tests and `openssl` for disposable HTTPS status certificates. Docker integration tests have additional service/tool prerequisites listed in their guide. No single command below tests every subsystem.
@@ -22,6 +22,15 @@ The tests import the built packages. From the repository root, install the build
 npm --prefix packages ci --include=dev
 npm --prefix packages run build
 node --test packages/*/test/*.test.js
+```
+
+## Kernel consumer type checks
+
+After the [kernel build](#kernel-runtime-tests), run both CI checks below. They verify which arguments TypeScript callers can pass to the Ethereum and messages packages and what types they get back:
+
+```sh
+packages/node_modules/.bin/tsc -p packages/ethereum/tsconfig.type-test.json
+packages/node_modules/.bin/tsc -p packages/messages/tsconfig.type-test.json
 ```
 
 ## Root Solidity project
