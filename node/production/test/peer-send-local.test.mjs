@@ -232,7 +232,7 @@ test('each managed sync boundary fails closed with retained evidence and no HTTP
     }
 });
 
-test('two-argument CLI handles lost acknowledgement and restart recovery without config, keys or automatic retry', async t => {
+test('recover both default and pre-named files after lost acknowledgements, without keys or automatic retry', async t => {
     const f = await fixture(t);
     const admitted = new Map(), received = [];
     let disconnect = true;
@@ -261,16 +261,69 @@ test('two-argument CLI handles lost acknowledgement and restart recovery without
     assert.equal(admitted.size, 1);
     safe(sent.stdout);
     const original = await readFile(result.savedFile, 'utf8');
+    disconnect = true;
+    const name = 'second-check.json', namedFile = join(f.outbox, name);
+    // A deliberately new send of identical text, not a retry of the first job.
+    const second = await run(['send', recipient.address, f.text, '--save-as', name], f.env);
+    assert.equal(second.code, 1);
+    assert.equal(JSON.parse(second.stdout).outcome, 'delivery_unknown');
+    assert.equal(JSON.parse(second.stdout).savedFile, namedFile);
+    const namedBytes = await readFile(namedFile, 'utf8');
+    const namedJob = JSON.parse(namedBytes).job;
+    assert.deepEqual(namedJob.message, JSON.parse(original).job.message);
+    assert.notEqual(namedJob.requestId, result.requestId);
     await Promise.all([f.secrets, f.config, f.registry, f.text].map(path => rm(path)));
     const status = await run(['status', result.savedFile]);
     assert.equal(status.code, 0, status.stdout);
+    const known = await run(['status', namedFile]);
+    assert.equal(known.code, 0);
+    assert.equal(JSON.parse(known.stdout).requestId, namedJob.requestId);
+    safe(known.stdout);
+    assert.deepEqual(received.map(([route]) => route), ['/v1/jobs', '/v1/jobs', '/v1/status', '/v1/status']);
+    assert.equal(received[0][1], received[2][1]);
+    assert.equal(received[1][1], received[3][1]);
     const retry = await run(['retry', result.savedFile]);
     assert.equal(retry.code, 0, retry.stdout);
-    assert.equal(received.length, 3);
-    assert.equal(received[0][1], received[1][1]);
-    assert.deepEqual(received[0], received[2]);
+    assert.equal(received.length, 5);
+    assert.deepEqual(received[0], received[4]);
     assert.equal(await readFile(result.savedFile, 'utf8'), original);
-    assert.deepEqual(await readdir(f.outbox), [`${result.requestId}.json`]);
+    assert.equal(await readFile(namedFile, 'utf8'), namedBytes);
+    assert.deepEqual((await readdir(f.outbox)).sort(), [`${result.requestId}.json`, name].sort());
+});
+
+test('invalid recovery filenames are rejected before signing or creating the outbox', async t => {
+    const f = await fixture(t);
+    let gates = 0, calls = 0;
+    for (const saveAs of [null, 42, '', 'sub/name.json', '../name.json', '/name.json', 'sub\\name.json', '.json',
+        '-flag.json', 'no-suffix', 'name.json\n', 'a'.repeat(65) + '.json']) {
+        await assert.rejects(sendFromNode(recipient.address, f.text, { env: f.env, saveAs, check: () => { gates++; },
+            transport: () => { calls++; } }), rejected('invalid_recovery_name'));
+    }
+    assert.equal(gates, 0);
+    assert.equal(calls, 0);
+    await assert.rejects(stat(f.outbox), { code: 'ENOENT' });
+});
+
+test('reusing a recovery filename never replaces it or submits a second job', async t => {
+    const f = await fixture(t);
+    const saveAs = 'a'.repeat(64) + '.json', savedFile = join(f.outbox, saveAs);
+    const requests = [];
+    const send = () => sendFromNode(recipient.address, f.text, { env: f.env, saveAs, transport: (url, options) => {
+        requests.push(JSON.parse(options.body)); return queued(url, options);
+    } });
+    const results = await Promise.allSettled([send(), send()]);
+    assert.equal(results.filter(r => r.status === 'fulfilled' && r.value.savedFile === savedFile).length, 1);
+    const failure = results.find(r => r.status === 'rejected');
+    assert.ok(rejected('recovery_name_in_use')(failure.reason));
+    assert.equal(failure.reason.savedFile, undefined);
+    assert.deepEqual(requests, [(await json(savedFile)).job]);
+    assert.equal((await stat(savedFile)).mode & 0o777, 0o600);
+    const original = await readFile(savedFile);
+    const again = await run(['send', recipient.address, f.text, '--save-as', saveAs], f.env);
+    assert.equal(again.code, 2);
+    assert.deepEqual(JSON.parse(again.stdout), { outcome: 'local_error', code: 'recovery_name_in_use' });
+    assert.deepEqual(await readFile(savedFile), original);
+    assert.deepEqual(await readdir(f.outbox), [saveAs]);
 });
 
 test('concurrent deliberately new sends use distinct managed files without replacing evidence', async t => {

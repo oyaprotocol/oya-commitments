@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PeerSendError, sendFromNode, sendToPeer, retryPeerJob, peerJobStatus, loggedPeerJobStatus } from './send.mjs';
 
-const usage = `Usage: peer client send RECIPIENT TEXT_FILE
+const usage = `Usage: peer client send RECIPIENT TEXT_FILE [--save-as NAME.json]
        peer client send REGISTRY_FILE NODE_ADDRESS KEY_FILE TEXT_FILE OUTPUT_FILE
        peer client test --execute RECIPIENT TEXT_FILE EVIDENCE_SETTINGS COUNT TIMEOUT_MS
        peer client retry SAVED_FILE
@@ -54,8 +54,8 @@ export async function main(args = process.argv.slice(2)) {
             result = await loggedPeerJobStatus(rest[0], await readSettings(rest[2]));
             console.log(JSON.stringify(result));
             return result.evidence.status === 'verified' ? 0 : 1;
-        } else if (command === 'send' && rest.length === 2) {
-            result = await sendFromNode(rest[0], rest[1]);
+        } else if (command === 'send' && (rest.length === 2 || (rest.length === 4 && rest[2] === '--save-as'))) {
+            result = await sendFromNode(rest[0], rest[1], { saveAs: rest[3] });
         } else if (command === 'send' && rest.length === 5) {
             const [registryFile, nodeAddress, keyFile, textFile, outputFile] = rest;
             result = await sendToPeer({ registryFile, nodeAddress, keyFile, textFile, outputFile });
