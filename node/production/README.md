@@ -322,17 +322,27 @@ Milestone 5 validation on Linux arm64 with Engine 27.4.0 and Compose 2.31.0 chec
 
 ### Back up and restore IPFS
 
-Back up the complete Kubo repository while both services are stopped. The archive contains Kubo's private identity as well as content and pins; protect it and keep an off-host copy. Back up node config/key files separately. Choose a new backup filename and retain the exact image versions with it. Record the peer identity before stopping:
+The archive contains Kubo's private identity, content and pins. Keep a protected off-host copy with the exact image versions. Back up node config/key files separately. Record the peer identity while Kubo is running:
 
 ```sh
 docker compose exec -T ipfs ipfs id -f='<id>\n'
-docker compose stop node ipfs
-export OYA_BACKUP_FILE=/absolute/path/to/private-oya/ipfs-repo.tar
-umask 077
-docker compose run --rm --no-deps -T --entrypoint tar ipfs -C /data/ipfs -cpf - . > "$OYA_BACKUP_FILE"
 ```
 
-Require a successful archive command before relying on the backup. Restore into a fresh volume by choosing a new, unused Compose project name (`oya-restore` below). These one-off containers use the pinned Kubo image and do not start a daemon or publish service ports:
+Choose a private backup directory with room for the full repository. The commands stop the node and Kubo, then write the archive in a new subdirectory:
+
+```sh
+umask 077
+backup_root="$HOME/oya-private/backups"
+mkdir -p "$backup_root" &&
+  backup_dir=$(mktemp -d "$backup_root/oya-ipfs.XXXXXXXX") &&
+  OYA_BACKUP_FILE="$backup_dir/ipfs-repo.tar" &&
+  docker compose stop node ipfs &&
+  docker compose run --rm --no-deps -T --entrypoint tar ipfs -C /data/ipfs -cpf - . > "$OYA_BACKUP_FILE.partial" &&
+  mv "$OYA_BACKUP_FILE.partial" "$OYA_BACKUP_FILE" &&
+  printf 'Backup: %s\n' "$OYA_BACKUP_FILE"
+```
+
+A `.partial` file is an unfinished backup. To restore in another shell, set `OYA_BACKUP_FILE` to the printed path or its protected copy. Choose a new, unused Compose project name (`oya-restore` below) so the restore uses a fresh volume. These one-off containers use the pinned Kubo image and do not start a daemon or publish service ports:
 
 ```sh
 docker compose -p oya-restore run --rm --no-deps -T --entrypoint tar ipfs -C /data/ipfs -xpf - < "$OYA_BACKUP_FILE"
