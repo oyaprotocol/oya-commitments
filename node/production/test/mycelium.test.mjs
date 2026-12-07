@@ -58,6 +58,21 @@ test('a missing saved request is unconfirmed and cancellation stops the snapshot
     assert.equal(f.polls.length, 0); assert.equal(f.submissions.length, 0); assert.equal(f.broadcasts.length, 0);
 });
 
+test('missing and damaged files leave other receivers independently verifiable', async t => {
+    const { f, inputs, saved, submit } = await setup(t);
+    const check = createMyceliumCheck(inputs);
+    await submit(check);
+    const [valid, missing, damaged] = check.probes;
+    await rm(saved(missing.nodeAddress));
+    await writeFile(saved(damaged.nodeAddress), '{');
+    const reordered = createMyceliumCheck({ ...inputs, roster: [...inputs.roster.slice(1), inputs.roster[0]] });
+    const report = await reordered.report(saved, AbortSignal.timeout(10000));
+    assert.deepEqual(report.unconfirmed, [missing, damaged].map(p => ({ node: p.nodeAddress, status: 'invalid_saved_job' })));
+    const { transactionHash } = [...f.jobs.values()].find(({ job }) => job.target === 'correct').result;
+    assert.deepEqual(report.validated, [{ node: valid.nodeAddress, tx: transactionHash }]);
+    assert.equal(f.polls.length, 1);
+});
+
 test('one daily list, read back from its Ledger entry, excludes a real log for the wrong signed message', async t => {
     const { f, dir, inputs, saved, submit } = await setup(t);
     const check = createMyceliumCheck(inputs);

@@ -1,7 +1,7 @@
 import { getAddress } from 'ethers';
 import { ledgerEvidenceSettings } from '../ledger-evidence.mjs';
 import { myceliumAddresses } from '../public-settings.mjs';
-import { loggedPeerJobStatus, peerDestination } from '../peers/send.mjs';
+import { loggedPeerJobStatus, peerDestination, PeerSendError } from '../peers/send.mjs';
 
 /** Pin one UTC day's expected routes and challenges before any signing or I/O. */
 export function createMyceliumCheck({ day, roster, sender, settings }) {
@@ -39,7 +39,14 @@ export function createMyceliumCheck({ day, roster, sender, settings }) {
             for (const probe of probes) {
                 signal.throwIfAborted();
                 const file = savedFileFor(probe.nodeAddress);
-                const result = file ? await observe(probe, file, signal) : { outcome: 'no_saved_job' };
+                let result = { outcome: 'no_saved_job' };
+                if (file) {
+                    try { result = await observe(probe, file, signal); }
+                    catch (error) {
+                        if (!(error instanceof PeerSendError) || error.code !== 'invalid_saved_job') throw error;
+                        result = { outcome: 'invalid_saved_job' };
+                    }
+                }
                 signal.throwIfAborted();
                 if (result.outcome === 'verified') validated.push({ node: probe.nodeAddress, tx: result.transactionHash });
                 else unconfirmed.push({ node: probe.nodeAddress, status: result.outcome });
