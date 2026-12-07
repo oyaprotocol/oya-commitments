@@ -23,7 +23,7 @@ Use Docker Desktop on macOS or Docker Engine on Linux, Linux containers, Compose
 
 These are first-install commands. Choose new bundle and private directories outside shared/cloud-synced folders. Stop if a command fails. If the directories already exist, use their saved settings and the [resume procedure](#monitor-stop-and-resume); do not overwrite configuration or regenerate keys. On the same device, the inbox and worker may share an already extracted public bundle while keeping separate private directories.
 
-If you already installed the inbox, set `OYA_NODE_RELEASE` to its tag in this shell without exporting it. Otherwise the commands below select the current release.
+If you already installed the inbox, set `OYA_NODE_RELEASE` to its tag in this shell without exporting it. For a first install, use the download commands below.
 
 ```sh
 docker version
