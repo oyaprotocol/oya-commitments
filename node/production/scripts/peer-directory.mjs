@@ -1,13 +1,16 @@
-import { readFile, realpath } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, realpath } from 'node:fs/promises';
 import { isMyceliumNode, myceliumAddresses } from '../src/public-settings.mjs';
 
 const registry = new URL('../peers/testnet-directory.json', import.meta.url);
 const upstream = 'https://raw.githubusercontent.com/oyaprotocol/oya-commitments/main/node/production/peers/testnet-directory.json';
 
+const maxBytes = 1024 * 1024;
+
 function parseDirectory(text) {
     const nodes = JSON.parse(text);
     // Catch accidental file/response errors; repository review establishes trust.
-    if (!Array.isArray(nodes) || !nodes.every(node => node &&
+    if (!Array.isArray(nodes) || nodes.length > 1000 || !nodes.every(node => node &&
         ['nodeAddress', 'url', 'target'].every(key => typeof node[key] === 'string' && node[key].length > 0))) {
         throw new Error('Expected node records');
     }
@@ -16,9 +19,13 @@ function parseDirectory(text) {
 }
 
 async function readLocal(file = registry) {
-    // Leave a leading BOM for JSON.parse to reject, as the worker's snapshot reader does.
-    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-    return parseDirectory(decoder.decode(await readFile(file)));
+    const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+        const stat = await handle.stat();
+        if (!stat.isFile() || stat.size > maxBytes) throw new Error('Expected a regular registry file of at most 1 MiB');
+        // Preserve a leading BOM for JSON.parse to reject, as the worker's reader does.
+        return await readRecords(handle.createReadStream({ autoClose: false, end: maxBytes }), true);
+    } finally { await handle.close(); }
 }
 
 // All callers read the same public URL. Share an active download, not a stale result.
@@ -33,14 +40,18 @@ async function readUpstream() {
         await response.body?.cancel();
         throw new Error('Download failed');
     }
+    return readRecords(response.body);
+}
+
+async function readRecords(stream, ignoreBOM = false) {
     const chunks = [];
     let size = 0;
-    for await (const chunk of response.body) {
+    for await (const chunk of stream) {
         size += chunk.length;
-        if (size > 1048576) throw new Error('Registry exceeds 1 MiB');
+        if (size > maxBytes) throw new Error('Registry exceeds 1 MiB');
         chunks.push(chunk);
     }
-    return parseDirectory(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size)));
+    return parseDirectory(new TextDecoder('utf-8', { fatal: true, ignoreBOM }).decode(Buffer.concat(chunks, size)));
 }
 
 if (process.argv[1] && import.meta.filename === await realpath(process.argv[1]).catch(() => null)) {

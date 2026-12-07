@@ -34,5 +34,7 @@ src/**
 !src/peers/client.mjs
 !src/peers/local.mjs
 !src/peers/test-loop.mjs
+!src/mycelium/
+!src/mycelium/check.mjs
 !peers/
 !peers/testnet-directory.json

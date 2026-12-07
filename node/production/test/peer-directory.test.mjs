@@ -79,6 +79,19 @@ test('Mycelium lookup prints only designated addresses and refuses an ambiguous 
     assert.equal(duplicate.status, 1); assert.equal(duplicate.stdout, '');
 });
 
+test('local lookup refuses oversized snapshots, too many nodes, and non-regular files without printing addresses', t => {
+    const f = fixture(t), path = join(f.dir, 'roster.json');
+    for (const input of ['[]' + ' '.repeat(1048576), JSON.stringify(Array.from({ length: 1001 }, (_, i) => ({
+        ...nodes[0], nodeAddress: '0x' + (i + 1).toString(16).padStart(40, '0'), mycelium: true,
+    })))]) {
+        writeFileSync(path, input);
+        const r = f.run('mycelium', path);
+        assert.equal(r.status, 1); assert.equal(r.stdout, '');
+    }
+    const directory = f.run('mycelium', f.dir);
+    assert.equal(directory.status, 1); assert.equal(directory.stdout, '');
+});
+
 test('fetch uses only official upstream with a deadline and rejects redirects', t => {
     const f = fixture(t);
     f.mock(`import assert from 'node:assert/strict';

@@ -178,9 +178,10 @@ mkdir "$3"
     assert.notEqual(f.run().status, 0, 'must not overwrite previous release output');
 });
 
-test('runtime image allowlist includes shared public health dependencies', () => {
+test('runtime image allowlist includes public health dependencies and the Mycelium observer', () => {
     const rules = readFileSync(join(runtime, '.dockerignore'), 'utf8').split('\n');
-    for (const path of ['src/defaults.mjs', 'src/public-settings.mjs', 'src/health.mjs', 'src/ledger-log-positions.mjs']) {
+    for (const path of ['src/defaults.mjs', 'src/public-settings.mjs', 'src/health.mjs', 'src/ledger-log-positions.mjs',
+        'src/mycelium/', 'src/mycelium/check.mjs']) {
         assert.ok(rules.includes(`!${path}`), `${path} must be shipped to the runtime image`);
     }
 });

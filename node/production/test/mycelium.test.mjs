@@ -48,6 +48,16 @@ test('registry designation is required before the check can prepare probes, incl
     assert.equal(f.broadcasts.length, 0);
 });
 
+test('a missing saved request is unconfirmed and cancellation stops the snapshot without sending', async t => {
+    const { f, inputs } = await setup(t);
+    const check = createMyceliumCheck(inputs);
+    const result = await check.report(() => null, AbortSignal.timeout(1000));
+    assert.deepEqual(result.validated, []);
+    assert.deepEqual(result.unconfirmed, check.probes.map(p => ({ node: p.nodeAddress, status: 'no_saved_job' })));
+    await assert.rejects(check.report(() => assert.fail('read after cancellation'), AbortSignal.abort()), { name: 'AbortError' });
+    assert.equal(f.polls.length, 0); assert.equal(f.submissions.length, 0); assert.equal(f.broadcasts.length, 0);
+});
+
 test('one daily list, read back from its Ledger entry, excludes a real log for the wrong signed message', async t => {
     const { f, dir, inputs, saved, submit } = await setup(t);
     const check = createMyceliumCheck(inputs);
