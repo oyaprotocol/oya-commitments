@@ -34,7 +34,7 @@ async function makeFixture(rootDir, fixtureName, metadata) {
 
 function runValidate(agentModulePath) {
     return spawnSync(
-        'node',
+        process.execPath,
         ['agent/scripts/validate-agent.mjs', `--module=${agentModulePath}`],
         {
             cwd: repoRoot,
@@ -48,6 +48,7 @@ async function run() {
     const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'validate-agent-'));
 
     try {
+        await writeFile(path.join(tempRoot, 'package.json'), JSON.stringify({ type: 'module' }));
         for (const commitmentType of ['standard', 'freeform']) {
             const valid = await makeFixture(tempRoot, commitmentType, { type: registrationType, commitmentType });
             const result = runValidate(valid);
