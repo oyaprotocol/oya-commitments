@@ -22,11 +22,21 @@ Startup loads a fixed snapshot and never fetches or sends messages. To revoke a 
 
 For a one-command send selected by registry address, use the [chosen-node sender](send.md). The lower-level commands below remain available for separate offline preparation.
 
-With Node 24 or newer and installed production dependencies, run from the repository root:
+With Node 24 or newer and installed production dependencies, prepare the job offline from the repository root. Choose a new `JOB_FILE`:
 
 ```sh
 node node/production/src/inbox/client.mjs prepare KEY_FILE TARGET TEXT_FILE JOB_FILE
+```
+
+Only after `prepare` succeeds, submit that file to the chosen receiver:
+
+```sh
 node node/production/src/inbox/client.mjs submit https://receiver.example JOB_FILE
+```
+
+Check the same job after the submission attempt, even if the response was lost:
+
+```sh
 node node/production/src/inbox/client.mjs status https://receiver.example JOB_FILE
 ```
 
@@ -43,7 +53,7 @@ docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-
   prepare /peer/key.txt TARGET /peer/text.txt /peer/job.json
 ```
 
-Online commands mount only the saved job, not keys or worker secrets:
+After preparation succeeds, mount only the saved job for the online commands, not keys or worker secrets:
 
 ```sh
 docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \

@@ -28,13 +28,20 @@ The focused tests use real signing and kernel parsing with mock RPC/IPFS and sim
 
 Only after all operator inputs and broadcast authorization are established, use the `oya_client` helper and private mounts from [Run locally](run-locally.md#4-submit-and-track-a-message). Replace the example origin and `ledger-test` with the approved test inbox and target. Prepare an innocuous, nonsecret ASCII message in `/private/message.txt` using that guide's private-directory mapping.
 
+Use a new job filename for this test (`ledger-job.json` below):
+
 ```sh
-oya_client prepare /private/agent-key ledger-test /private/message.txt /private/ledger-job.json
-oya_client submit https://inbox.example.com /private/ledger-job.json
+oya_client prepare /private/agent-key ledger-test /private/message.txt /private/ledger-job.json &&
+  oya_client submit https://inbox.example.com /private/ledger-job.json
+```
+
+After the submission attempt, poll that saved job's status:
+
+```sh
 oya_client status https://inbox.example.com /private/ledger-job.json
 ```
 
-Poll the saved job's status. Acceptance requires all of:
+Acceptance requires all of:
 
 1. Job status `logged`, with the expected CID and transaction hash.
 2. A successful receipt for that exact hash on the approved chain, from the dedicated node to the approved Ledger, with no contract-creation address. Preserve block number/hash and event index in private evidence.

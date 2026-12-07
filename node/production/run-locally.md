@@ -167,16 +167,21 @@ The container UID/GID must read the mode-0600 mounts. Copied secrets must belong
 
 ## 4. Submit and track a message
 
-On the agent's device, with the helper above and authorization to publish public content and spend Sepolia gas in Ledger mode:
+Obtain authorization to publish the message and, in Ledger mode, spend Sepolia gas. On the agent's device, choose an unused job filename (`job.json` below) and run:
 
 ```sh
-printf '%s\n' 'Hello from my locally hosted Oya node.' > "$OYA_LOCAL_DIR/message.txt"
-oya_client prepare /private/agent-key my-node /private/message.txt /private/job.json
-oya_client submit https://inbox.example.com /private/job.json
+printf '%s\n' 'Hello from my locally hosted Oya node.' > "$OYA_LOCAL_DIR/message.txt" &&
+  oya_client prepare /private/agent-key my-node /private/message.txt /private/job.json &&
+  oya_client submit https://inbox.example.com /private/job.json
+```
+
+After attempting submission, check the saved job's status even if the inbox did not reply:
+
+```sh
 oya_client status https://inbox.example.com /private/job.json
 ```
 
-`prepare` saves a signed request with a random ID and a seven-day submission/start deadline. It refuses to overwrite an existing file. Retry **the same job file** after a failed submission or lost response. Preparing another ID authorizes another job, including another Ledger transaction. Status reads require the saved signed envelope, even after its deadline. Keep the file private until you intend to publish its contents.
+`prepare` saves a signed request with a random ID and a seven-day submission/start deadline. It refuses to overwrite an existing file. If you retry submission, use **the same job file**. Preparing another ID authorizes another job, including another Ledger transaction. Status reads require the saved signed envelope, even after its deadline. Keep the file private until you intend to publish its contents.
 
 Default Ledger completion requires `logged` status. Check the successful receipt and `Log` event from the configured Ledger for your node and exact CID, then retrieve the signed envelope with `docker compose exec -T ipfs ipfs cat /ipfs/REPLACE_WITH_RETURNED_CID` and verify its message and client signature. Use the [testnet acceptance checklist](testnet-ledger.md) for detailed receipt evidence. For IPFS-only mode, expect `published`. Check independent retrieval separately if replication is required.
 
