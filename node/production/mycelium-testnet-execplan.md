@@ -9,7 +9,8 @@ Once a day, an operator can look up one Mycelium log on the testnet Ledger and s
 - [x] 2026-12-07: Identified the existing send, evidence and logging helpers.
 - [x] 2026-12-07 04:18Z: The bundled registry helper identifies designated senders without a key. The directory reader, chosen-peer sender and inbox/worker snapshot reader reject non-boolean markers.
 - [ ] Designate the first host through registry review after its operator agrees. Wire the opted-in check into the active node and send one message per listed node.
-- [ ] Check each node’s evidence and publish the daily report. Test the whole trip locally.
+- [x] 2026-12-07 04:27Z: `src/mycelium/check.mjs` verifies one observation for each original saved request. Three loopback receivers produced one validated hash. A publication without a log and a real log for other bytes stayed out of the list. A fixture recovered the single report through the reporter’s Ledger entry.
+- [ ] Journal the UTC run, retries of status reads, and frozen report. Connect the single transaction writer and run the installed-overlay smoke test.
 
 ## Context and Orientation
 
@@ -60,8 +61,10 @@ The public artifact is the daily report. Its Ledger transaction points to the re
 
 From the repository or extracted bundle root, run `node node/production/scripts/peer-directory.mjs mycelium`. An unmarked snapshot prints `[]` with exit 0. The lookup needs no signer, network or installed dependencies. For the schema and grant boundary see [the peer guide](peers/README.md#identify-mycelium-senders).
 
+`createMyceliumCheck({day, roster, sender, settings})` takes a reviewed registry snapshot, its designated sender and ordinary Ledger evidence settings. Inside the node, use its `probes` for the exact message text and pinned routes. `report(savedFileFor, signal)` takes a function mapping each receiver address to its original saved job file, plus the run’s abort signal. The result lists verified `{node, tx}` entries separately from unconfirmed `{node, status}` entries. The day labels the challenges; this is one observation, not a claim of continuous availability.
+
 The daily scheduler and report publisher are not enabled by this change. Before connecting the report writer, exercise ordinary publication and crash recovery with the same registered signer: two independent processes must not prepare competing transactions for one account.
 
 ## Next feature — candidate when capacity permits
 
-`mycelium-daily-node-report-v1`: use the existing peer sender, Ledger verifier and checkpointed CID logger in `src/mycelium/`. Exercise a correct, publication-only and wrong-message receiver under `test/`, interrupt a queued request, and retrieve the single daily list from the reporter’s Ledger entry. Keep the original request and cutoff on restart. Use disposable local services. Before enabling a live schedule, establish one transaction writer for the host's own inbox logs and reports and obtain its operator's testnet-only budget. Estimate: 600–1,500 code and test lines.
+`mycelium-daily-node-report-v1`: integrate the verified observations with the normal node lifecycle, persistent run journal and packaged opt-in overlay. Interrupt a queued request, restart from its saved file and original one-hour cutoff, and verify that no second send or report occurs. Test both the source and the extracted bundle. Use disposable local services. Before enabling a live schedule, establish one transaction writer for the host's own inbox logs and reports and obtain its operator's testnet-only budget. Estimate: 600–1,500 code and test lines.
