@@ -80,6 +80,15 @@ async function run() {
         assert.notEqual(noMetadataResult.status, 0);
         assert.match(noMetadataResult.stderr, /agent\.json is missing/);
 
+        const blankPromptModule = await makeFixture(tempRoot, 'blank-prompt', {
+            type: registrationType,
+            commitmentType: 'standard',
+        });
+        await writeFile(blankPromptModule, 'export const getSystemPrompt = () => " \\t\\n";');
+        const blankPromptResult = runValidate(blankPromptModule);
+        assert.equal(blankPromptResult.status, 1, blankPromptResult.stdout);
+        assert.match(blankPromptResult.stderr, /getSystemPrompt\(\) must return a non-blank string/);
+
         console.log('ok');
     } finally {
         await rm(tempRoot, { recursive: true, force: true });
