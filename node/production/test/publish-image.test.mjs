@@ -242,7 +242,9 @@ test('extracted operator CLI works with no checkout, npm dependencies, Docker or
                 const route = new URL('transactions', line.toString().trim());
                 const page = await fetch(route);
                 assert.equal(page.status, 200);
-                assert.match(await page.text(), /History is available on Ethereum and Sepolia/);
+                const html = await page.text();
+                assert.match(html, /Loading sends this public Ledger address to eth-sepolia\.blockscout\.com/);
+                assert.match(html, /<form action="\/transactions" method="post">/);
                 for (const headers of [{}, { origin: route.origin, 'sec-fetch-site': 'cross-site' },
                     { origin: 'https://other.invalid', 'sec-fetch-site': 'same-origin' }]) {
                     assert.equal((await fetch(route, { method: 'POST', headers })).status, 403);
