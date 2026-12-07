@@ -32,6 +32,8 @@ If the sender exits before printing a result, ask for the status of that file:
 node node/production/src/peers/client.mjs status "$OYA_LOCAL_DIR/peer-outbox/first-check.json"
 ```
 
+If `send` reports `save_failed`, that invocation did not submit. If you find the file missing after a crash, or `status` reports `invalid_saved_job`, you cannot tell from the file whether the inbox received the request. Check with the recipient before starting a new send: a fresh send could duplicate the first one.
+
 Use a `.json` filename with a 1–64 character stem: lowercase ASCII letters, digits, hyphens or underscores, starting with a letter or digit. An existing name causes `recovery_name_in_use` before submission. Preserve the existing file; it may belong to another send. The name stays local. The signed request still gets a fresh random ID.
 
 Without `--save-as`, the filename is the request ID. If the result was lost, identical messages can correspond to different requests; do not guess based on text or the newest file. A saved request alone does not prove admission. Check `status` first and use `retry SAVED_FILE` only if you choose to resubmit that original request. Keep the file until the outcome is reconciled.
