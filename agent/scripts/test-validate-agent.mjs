@@ -34,7 +34,7 @@ async function makeFixture(rootDir, fixtureName, metadata) {
 
 function runValidate(agentModulePath) {
     return spawnSync(
-        'node',
+        process.execPath,
         ['agent/scripts/validate-agent.mjs', `--module=${agentModulePath}`],
         {
             cwd: repoRoot,
@@ -48,6 +48,7 @@ async function run() {
     const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'validate-agent-'));
 
     try {
+        await writeFile(path.join(tempRoot, 'package.json'), JSON.stringify({ type: 'module' }));
         for (const commitmentType of ['standard', 'freeform']) {
             const valid = await makeFixture(tempRoot, commitmentType, { type: registrationType, commitmentType });
             const result = runValidate(valid);
@@ -78,6 +79,15 @@ async function run() {
         const noMetadataResult = runValidate(noMetadataModulePath);
         assert.notEqual(noMetadataResult.status, 0);
         assert.match(noMetadataResult.stderr, /agent\.json is missing/);
+
+        const blankPromptModule = await makeFixture(tempRoot, 'blank-prompt', {
+            type: registrationType,
+            commitmentType: 'standard',
+        });
+        await writeFile(blankPromptModule, 'export const getSystemPrompt = () => " \\t\\n";');
+        const blankPromptResult = runValidate(blankPromptModule);
+        assert.equal(blankPromptResult.status, 1, blankPromptResult.stdout);
+        assert.match(blankPromptResult.stderr, /getSystemPrompt\(\) must return a non-blank string/);
 
         console.log('ok');
     } finally {

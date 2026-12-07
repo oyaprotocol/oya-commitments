@@ -1,0 +1,20 @@
+{
+  "schema": "oya-gardener-feedback/v1",
+  "id": "2026-12-02-retire-quiet-chain-check-16eb14",
+  "summary": "Restore the feature guidance from before PR #273. Choose test cases for the operator workflow at hand rather than carrying a Ledger-specific check into future features.",
+  "evidence": [
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/273#issuecomment-7355465288",
+      "lesson": "Pemulis clarified that the quiet-chain feedback applied to the specific PRs under discussion and rejected it as general guidance."
+    }
+  ],
+  "evaluation": "On future feature reviews, look for validation tied to the stated operator task. Reconsider a standing quiet-chain check only if maintainers identify a recurring requirement.",
+  "changes": [
+    {
+      "target": "feature",
+      "before_sha256": "b57d49159d52df55af2eb4ce564dfdcf6ec6714555ca828d12af0cd6b1f8bf5e",
+      "before_guidance": "Use current maintainer and operator priorities to choose useful capabilities. Keep dependencies light and develop bounded, testable increments as specifications evolve. Explain precisely what an observation, proof or attestation establishes. Distinguish established requirements from proposals using current source evidence, and record open protocol decisions with the relevant feature.\n\nRecord the operator action, observable result and existing path in the checkpoint or ExecPlan before implementation. Reuse established interfaces and configuration where safe. For activity views, test the operator’s question against a quiet chain: if the newest blocks are empty but older records exist, does the view show the history the operator needs?\n\nReview the complete unpublished diff for opportunities to simplify state, wrappers and compatibility handling. Keep the design connected to current requirements, preserve authorization, recovery and useful regression coverage, and rerun affected checks after changes.\n\nRead the PR opening from the reviewer's perspective: make the user, action and result clear, with consequential safety and validation details alongside the behavior. For a new frontend interface, capture and inspect a screenshot of the actual page using safe example data, and include it in the opening PR. If safe capture is unavailable, explain the limitation.",
+      "after_guidance": "Use current maintainer and operator priorities to choose useful capabilities. Keep dependencies light and develop bounded, testable increments as specifications evolve. Explain precisely what an observation, proof or attestation establishes. Distinguish established requirements from proposals using current source evidence, and record open protocol decisions with the relevant feature.\n\nRecord the operator action, observable result and existing path in the checkpoint or ExecPlan before implementation. Let current needs guide interfaces and inputs, reusing established interfaces and configuration where safe.\n\nReview the complete unpublished diff for opportunities to simplify state, wrappers and compatibility handling. Keep the design connected to current requirements, preserve authorization, recovery and useful regression coverage, and rerun affected checks after changes.\n\nRead the PR opening from the reviewer's perspective: make the user, action and result clear, with consequential safety and validation details alongside the behavior. For a new frontend interface, capture and inspect a screenshot of the actual page using safe example data, and include it in the opening PR. If safe capture is unavailable, explain the limitation."
+    }
+  ]
+}

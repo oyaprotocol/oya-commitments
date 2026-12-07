@@ -895,6 +895,8 @@ If you still have legacy non-secret settings only in env, migrate them once into
 node agent/scripts/migrate-agent-config-from-env.mjs --module=<agent-name> --chain-id=<chain-id>
 ```
 
+You can omit `--chain-id` when the module has a top-level `chainId` or a single `byChain` entry. Use `--dry-run` to preview the merged config. If an earlier migration created `byChain.undefined`, move any settings you want to keep to the intended chain before removing that entry.
+
 Example:
 
 ```json
@@ -1120,10 +1122,10 @@ node agent/scripts/register-erc8004.mjs
 
 `register-erc8004.mjs` infers `AGENT_NETWORK` automatically for the built-in registry mappings on Ethereum, Sepolia, Base, Base Sepolia, Polygon, Polygon Amoy, Gnosis, Scroll, Scroll testnet, Monad, Monad testnet, BSC, and BSC testnet. Set `AGENT_NETWORK` or `AGENT_REGISTRY` explicitly when you want to override that mapping.
 
-The script infers `AGENT_URI` as:
-`https://raw.githubusercontent.com/<org>/<repo>/<branch>/agent-library/agents/<agent>/agent.json`
-Defaults: `AGENT_ORG=oyaprotocol`, `AGENT_REPO=oya-commitments`
-Override with `AGENT_URI` or `AGENT_URI_BASE` if needed.
+Pass the full metadata URI with `--agent-uri=<uri>` or set `AGENT_URI`. The flag takes precedence.
+To build the URI instead, set `AGENT_URI_BASE` to the directory containing the agent folders, or set `AGENT_BRANCH` to use
+`https://raw.githubusercontent.com/<org>/<repo>/<branch>/agent-library/agents/<agent>/agent.json`.
+`AGENT_ORG` defaults to `oyaprotocol` and `AGENT_REPO` to `oya-commitments`.
 
 ### Timelock Agent Testing
 

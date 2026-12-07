@@ -1,6 +1,6 @@
 # Retain verified bytes from one Ledger range
 
-Maintain this single-milestone plan according to `PLANS.md`.
+Maintain this plan according to `PLANS.md`.
 
 ## Purpose / Big Picture
 
@@ -15,13 +15,22 @@ Operator action: choose two mined block numbers, a verifier settings file, and a
 
 - [x] 2026-11-25 04:44Z: Reproduced cancellation during the local content check. The verifier now reports `deadline` and retention preserves that result instead of reporting `already_saved`. All 697 production tests passed with the private temporary directory described below.
 
+- [x] 2026-12-01: Added explicit one-block selection to the existing retention command. (superseded below).
+- [x] 2026-12-02: Replaced the selection file with the ordinary one-block range command. See the [operator procedure](../node/production/discover-ledger.md).
+
 ## Surprises & Discoveries
 
 The first overlap check against #245 conflicted only in the imports of `node/production/test/ledger-evidence.test.mjs`. The range test needs the existing child-process fixture, not a separate `execFile` import.
 
 A candidate from discovery contains no CID. A retry must authenticate the receipt and its block again before trusting a saved file.
 
+On a 33-log block, whole-range retention wrote nothing. Keeping two records with the single-record verifier needed two input files and two commands. Retrying a good copy fetched it again and exited 3 because its destination already existed.
+
 ## Decision Log
+
+- 2026-12-02 (Oya Gardener): After pemulis questioned the manual selection, use identical range endpoints to retain all returned positions in one block. Keep the aggregate guard for multi-block scans. A single discovery response is byte-bounded, but verification time and disk use grow with the number of records.
+
+- 2026-12-01 (Oya Gardener): For `retention-dense-block-resume-v1`, accept an edited discovery array of 1–32 transaction hashes and block-global log indices. Validate the entire list before any requests. Reuse the existing receipt, current block, digest and no-replace file checks. No cursor, implicit page, or change to the range limit.
 
 - 2026-11-29: Accept the full operator range. Split it inside discovery to share one deadline and preserve chain order. Count retention candidates across chunks before writing any files.
 
@@ -32,6 +41,8 @@ A candidate from discovery contains no CID. A retry must authenticate the receip
 ## Outcomes & Retrospective
 
 The loopback CLI recovered a missing file without another content request for its neighbor. Reusing the single-record fixture avoided duplicating the Ethereum receipt and binary CID setup. The shared runner now gives both commands the same timeout and restricted test environment.
+
+A single-block retry rediscovers current positions and rechecks their receipts and local bytes. Success covers the records returned by this scan, even if a reorganization changed the result since the previous run.
 
 ## Context and Orientation
 
@@ -47,11 +58,15 @@ From the repository root run `npm --prefix node/production ci --ignore-scripts -
 
 ## Validation and Acceptance
 
+On December 2, the ordinary single-block CLI regression failed at discovery before the change. With 33 distinct loopback records it then reported one unavailable, fetched only that CID on retry, and made no content requests on the third run. The multi-block overflow check still stopped before receipt reads. All 703 production tests passed on Node 26.12.1 using the private temporary directory described below.
+
+On December 1, a disposable local chain mined 33 transactions into one block. Discovery returned all 33 positions. Selecting the first and last saved one file and reported the other missing. After restoring the missing content, the same command fetched only that file. A third run made no content requests. A separate fixture moved the transaction to another block and confirmed the original selection fetched nothing. With Node 24.22.3, 85/85 focused tests and 704/704 production tests passed.
+
 On November 29 the multi-chunk regression failed against the old range guard. With chunking in place, the production suite passed 698/698 using a private temporary directory. The regression checks adjacent boundaries, failure in the second chunk, and a cumulative retention overflow.
 
 Check compatibility from the repository root with `git merge-tree --write-tree HEAD 1132e8671ab0e40226abcb822d3bbe290bc95447`. A clean merge prints only the tree ID and exits zero. On macOS the first full run passed 695/696: the gas-policy symlink test denied access to a system temporary-directory alias. Rerunning with `TMPDIR` set to an existing private, non-symlinked directory passed 696/696.
 
-A mixed run must save good bytes and report the missing position. An explicit retry must fill the gap without downloading the first copy again. Wrong bytes, out-of-range receipts and conflicting local entries must never become successful writes. A dense range must fail before partial processing.
+A mixed run must save good bytes and report the missing position. An explicit retry must fill the gap without downloading the first copy again. Wrong bytes, out-of-range receipts and conflicting local entries must never become successful writes. An oversized multi-block range must fail before partial processing.
 
 ## Idempotence and Recovery
 
@@ -65,6 +80,6 @@ Use `node node/production/src/retain-range.mjs FROM TO SETTINGS DIRECTORY` from 
 
 Reuse production Node dependencies and operator-selected RPC and Kubo (IPFS content service) settings. No signing identity is needed. Validation uses only synthetic loopback fixtures and temporary files.
 
-## Next feature candidate
+## Next feature — candidate when capacity permits
 
-An operator catching up on a block with more than 32 candidate logs could retain a selected subset without preparing a separate verifier input for each log. First exercise discovery and `verify-ledger.mjs --save` on a loopback block with 33 small logs. If the existing workflow suffices, document it instead of adding a command option. Otherwise, prototype selection by explicit transaction hash and log index. Accept it only if two selected records can be retained and retried, no unselected content is fetched, and a position that moved out of the chosen block is rejected. Keep the 32-record processing cap and the discovery response-size limit.
+`peer-outbox-interrupted-send-discovery-v1`: after the chosen-peer sender exits before printing its recovery path, can an operator identify the original job among several files without resending it? The [sender guide](../node/production/peers/send.md) directs them to `peer-outbox/` and `status SAVED_FILE`. Reproduce that sequence with synthetic jobs and a loopback inbox before proposing a change. Preserve the signed files. Do not expose the receiver's logs or use the synchronous direct API as a substitute for inbox status.

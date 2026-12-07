@@ -114,7 +114,7 @@ If your provider uses a private CA, add `"databaseCaFile": "/run/secrets/postgre
 
 ## Start and check
 
-Save the selected image, paths, and database/HTTPS overlays for later terminals. If you chose custom ports or additional Compose overrides, save those settings here too.
+If port 8788 is in use, set `OYA_INBOX_PORT` in this shell to a free host port. Save it with the selected image, paths, and database/HTTPS overlays. Include any other settings your Compose overrides need.
 
 ```sh
 {
@@ -124,18 +124,20 @@ Save the selected image, paths, and database/HTTPS overlays for later terminals.
   printf 'export OYA_INBOX_DIR=%q\n' "$OYA_INBOX_DIR"
   printf 'export OYA_CONTAINER_USER=%q\n' "$OYA_CONTAINER_USER"
   printf 'export OYA_PUBLIC_HOSTNAME=%q\n' "$OYA_PUBLIC_HOSTNAME"
+  printf 'export OYA_INBOX_PORT=%q\n' "${OYA_INBOX_PORT:-8788}"
   printf 'export COMPOSE_PROJECT_NAME=%q\n' "$COMPOSE_PROJECT_NAME"
   printf 'export COMPOSE_FILE=%q\n' "$COMPOSE_FILE"
 } > "$OYA_INBOX_DIR/compose.env"
 chmod 600 "$OYA_INBOX_DIR/compose.env"
+source "$OYA_INBOX_DIR/compose.env"
 docker compose config --quiet
 docker compose pull
 docker compose up -d --wait --wait-timeout 120
-curl -fsS http://127.0.0.1:8788/healthz
+curl -fsS "http://127.0.0.1:${OYA_INBOX_PORT:-8788}/healthz"
 docker compose logs -f --tail 100 inbox proxy
 ```
 
-Stop the foreground log viewer with Ctrl-C to continue. In a later terminal, run `source "$HOME/oya-private/inbox/compose.env"` first (adjust the path if needed), then use `docker compose stop` / `docker compose start` to stop or resume the existing stack. Use your chosen health port if you changed `OYA_INBOX_PORT`.
+Stop the foreground log viewer with Ctrl-C to continue. In a later terminal, run `source "$HOME/oya-private/inbox/compose.env"` first (adjust the path if needed), then use `docker compose stop` / `docker compose start` to stop or resume the existing stack.
 
 The inbox initializes its versioned tables on startup and refuses an existing target with different execution settings. Local health reports database connectivity. The public proxy intentionally exposes only `/v1/jobs`, `/v1/status`, and authenticated `/v1/worker/*`; `/healthz` is private. Each HTTP call is short: agents submit/status-check, and workers claim, renew, checkpoint, and complete. Blockchain waits run locally, outside any proxy request deadline. The default worker polls every five seconds; budget for that background traffic as well as messages.
 
@@ -155,14 +157,22 @@ docker compose run --rm --no-deps inbox /config/inbox.json /run/secrets/inbox.js
 
 Schedule that command with your chosen scheduler if appropriate; it is not scheduled automatically. Pending/processing jobs are never pruned. Status becomes unavailable for pruned records, so archive completed results first if long-term history matters. Monitor database size, pending count, oldest job age, disk space, backups, and retry events. No automatic fee replacement, queue cancellation, or administration UI is included.
 
-For the bundled database, create a private logical backup without placing credentials in arguments:
+With the inbox `compose.env` loaded, set `backup_root` to a private directory for the bundled database backups. Each run writes to a new subdirectory and leaves earlier dumps intact:
 
 ```sh
 umask 077
-docker compose exec -T postgres pg_dump -U oya -d oya -Fc > /absolute/private/backup/oya-inbox.dump
+backup_root="$HOME/oya-private/backups"
+mkdir -p "$backup_root" &&
+  backup_dir=$(mktemp -d "$backup_root/oya-inbox.XXXXXXXX") &&
+  docker compose exec -T postgres pg_dump -U oya -d oya -Fc > "$backup_dir/inbox.partial" &&
+  docker compose exec -T postgres pg_restore --list < "$backup_dir/inbox.partial" > /dev/null &&
+  mv "$backup_dir/inbox.partial" "$backup_dir/oya-inbox.dump" &&
+  printf 'Backup: %s\n' "$backup_dir/oya-inbox.dump"
 ```
 
-Use a real private backup location and check the command exit status. Back up settings and credentials separately and test restoration into an isolated database. Provider backups are also suitable if they preserve the required recovery point. Never delete `postgres-data` during an update. Changing `postgres-password` on disk does not rotate an already initialized PostgreSQL account; rotate the database account and connection secret together.
+Copy the printed `.dump` to protected storage on another device. A `.partial` file is an unfinished attempt. The catalog check is not a restore test: restore the copy into an isolated database and verify the expected job state. Back up settings and credentials separately.
+
+Provider backups are also suitable if they preserve the required recovery point. Never delete `postgres-data` during an update. Changing `postgres-password` on disk does not rotate an already initialized PostgreSQL account; rotate the database account and connection secret together.
 
 For an upgrade, follow [Verified release upgrades](upgrade-node.md). Review migration notes, preview both roles, stop all workers, then apply the inbox upgrade with the explicit coordination acknowledgement. The helper verifies the selected image/bundle, retains configuration and storage, takes and checks a PostgreSQL dump while the inbox is stopped, and recreates only the application service. Check inbox health, public HTTPS and existing job state before applying/resuming workers at the same release. External databases and schema/storage migrations need a separate reviewed procedure. An older image cannot undo an incompatible database migration.
 

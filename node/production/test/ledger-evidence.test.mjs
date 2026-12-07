@@ -700,6 +700,51 @@ test('generic verifier imports no job, effectful processor, worker, signer, or s
     for (const module of ['ledger-evidence', 'verify-ledger', 'retain-range']) assert.ok(ignore.includes(`!src/${module}.mjs`));
 });
 
+test('single-block range retention retries only the missing record in a dense block', async t => {
+    const { state, config } = await setup(t);
+    const cwd = await mkdtemp(join(tmpdir(), 'retention-'));
+    t.after(() => rm(cwd, { recursive: true, force: true }));
+    const archive = join(cwd, 'history'), settings = join(cwd, 'settings.json');
+    await mkdir(archive, { mode: 0o700 });
+    await writeFile(settings, JSON.stringify(config));
+    const bytes = Array.from({ length: 33 }, (_, i) => Buffer.from([0, i, 255]));
+    const cids = bytes.map(b => cidFor(b));
+    const [original] = state.receipt.logs;
+    state.receipt.logs = cids.map((cid, i) => ({ ...original, ...encode(cid), logIndex: `0x${i.toString(16)}` }));
+    const positions = cids.map((_, logIndex) => ({ transactionHash: txHash, logIndex }));
+    const fetched = [];
+    let lastAvailable = false;
+    state.hook = (req, res, body) => {
+        if (['eth_blockNumber', 'eth_getLogs'].includes(body?.method)) {
+            res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: body.method === 'eth_getLogs' ? state.receipt.logs : '0x2' }));
+            return true;
+        }
+        if (!req.url.startsWith('/api/v0/cat?arg=')) return false;
+        const cid = req.url.split('=')[1];
+        fetched.push(cid);
+        const index = cids.indexOf(cid);
+        if (index >= 0 && (index !== 32 || lastAvailable)) res.end(bytes[index]);
+        else { res.writeHead(404); res.end(); }
+        return true;
+    };
+    async function run(code, outcomes, contentCids) {
+        state.requests.length = 0;
+        const r = await runNode([join(runtime, 'src/retain-range.mjs'), '2', '2', settings, archive]);
+        assert.equal(r.code, code, r.stderr || r.stdout);
+        assert.deepEqual(JSON.parse(r.stdout), { from: 2, to: 2, complete: code === 0,
+            results: positions.map((p, i) => ({ ...p, outcome: outcomes[i] })) });
+        assert.deepEqual(fetched.splice(0), contentCids);
+        assert.deepEqual(state.requests.filter(r => r.url === '/rpc').map(r => r.body.method),
+            ['eth_chainId', 'eth_blockNumber', 'eth_getLogs', ...positions.flatMap(() => ['eth_chainId', 'eth_getTransactionReceipt', 'eth_getBlockByNumber'])]);
+    }
+    await run(2, [...Array(32).fill('saved'), 'http_failure'], cids);
+    assert.deepEqual((await readdir(archive)).sort(), cids.slice(0, 32).sort());
+    lastAvailable = true;
+    await run(0, [...Array(32).fill('already_saved'), 'saved'], [cids[32]]);
+    for (const [i, cid] of cids.entries()) assert.deepEqual(await readFile(join(archive, cid)), bytes[i]);
+    await run(0, Array(33).fill('already_saved'), []);
+});
+
 test('range retention retries only missing content and preserves conflicting entries', async t => {
     const { state, config } = await setup(t);
     const directory = await mkdtemp(join(tmpdir(), 'range-'));
@@ -749,7 +794,7 @@ test('range retention retries only missing content and preserves conflicting ent
     assert.deepEqual(await run('3', '3', 2), ['outside_range']);
     logs = Array.from({ length: 33 }, (_, i) => ({ ...first, logIndex: `0x${i.toString(16)}` }));
     const before = state.requests.length;
-    await run('2', '2', 1);
+    await run('2', '3', 1);
     assert.equal(state.requests.length - before, 3);
     assert.deepEqual(fetches, []);
     logs = [];

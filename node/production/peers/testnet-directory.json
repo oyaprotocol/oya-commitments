@@ -1,1 +1,17 @@
-[]
+[
+  {
+    "nodeAddress": "0x5e7acbfB8ACC7868E203b849dD041dd9c2f2Df12",
+    "url": "https://oya-node-test.duckdns.org/v1/jobs",
+    "target": "oya-node-test"
+  },
+  {
+    "nodeAddress": "0xCc1406665517EbB0410d6bc48CcCA640062f3f82",
+    "url": "https://oya-gardener-inbox.duckdns.org/v1/jobs",
+    "target": "oya-gardener"
+  },
+  {
+    "nodeAddress": "0x0d6f117601d65C86935F2B9bD8648d16Afe289Ff",
+    "url": "https://oyachat-node1.duckdns.org/v1/jobs",
+    "target": "oyachat-node1"
+  }
+]

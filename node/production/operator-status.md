@@ -16,6 +16,16 @@ The node role comes from the profile: a `direct` node accepts requests directly,
 
 The viewer reads the profile at startup. Press Ctrl-C to stop it or restart after changing configuration. Other processes on the same host can read the page while it runs.
 
+### Inspect recent Ledger logs
+
+Open **Recent Ledger logs** from the health page to see up to 32 indexed `Log` events from the selected Ledger, newest first by block and log index. A transaction can emit several events: their transaction hashes match, but their log indexes differ. The count is the number shown, not a historical total.
+
+While open, the logs page refreshes every 30 seconds. The viewer shares each result for 30 seconds, including failures. On Ethereum mainnet (chain 1) and Sepolia (11155111), a fresh check sends the public Ledger address and event topic to the chain’s fixed Blockscout index. It reads one page without using your RPC endpoint or authorization. Watching health alone does not query the index. IPFS-only nodes show **Not applicable**.
+
+Blockscout may lag the chain. **No matching Ledger events returned** means the page contained no matching event and the index supplied no continuation. **Partial result** means this page contained fewer than 32 matching events (possibly zero) and the index indicates another page exists. **Ledger index unavailable** means the events are unknown, not absent. Check the selected chain first: other chains have no configured index. On a supported chain, wait for the next refresh to retry.
+
+![Recent Ledger logs showing three synthetic events from a partial Blockscout page](../../docs/images/recent-ledger-logs.png)
+
 ## Private profile
 
 Keep `operator.json` outside Git in an owned mode-0700 directory, with file mode 0600. Profile and configuration files must be regular files, not symlinks. Start from [operator.example.json](operator.example.json), preserve any existing profile, and replace the public-address placeholder with the dedicated node address recorded at installation. Do not derive it by unlocking a key for status.
@@ -32,7 +42,7 @@ Version 1 accepts exactly these fields:
 | `nodeAddress` | Expected nonzero public Ethereum address, required only in Ledger mode. |
 | `balanceRpc` | Optional Ledger RPC URL and authorization for balance queries. See below. |
 
-Relative config paths resolve against the profile directory, not the current working directory. Mode, chain, Ledger and operation timeout use the runtime's public settings projection and defaults. The target comes from worker configuration. Runtime startup still validates full configuration, including address checksums and authorization. Status compares public addresses case-insensitively. For direct nodes, set `role` to `direct` and omit `workerConfig`. For IPFS-only mode, omit `nodeAddress` and keep Ethereum settings out of node JSON. The optional `balanceRpc` field below is for balance queries only. Keep signing keys and runtime credentials out of the profile.
+Relative config paths resolve against the profile directory, not the current working directory. Mode, chain, Ledger and operation timeout use the runtime's public settings projection and defaults. The target comes from worker configuration. Runtime startup still validates full configuration, including address checksums and authorization. Status compares public addresses case-insensitively. For direct nodes, set `role` to `direct` and omit `workerConfig`. For IPFS-only mode, omit `nodeAddress` and keep Ethereum settings out of node JSON. Keep signing keys and runtime credentials out of the profile.
 
 The local port must reach the worker/direct node, not the inbox. Keep its Docker port mapping bound to loopback. A successful identity match is a local observation, not cryptographic attestation: a process controlled by the same host user can impersonate health.
 
@@ -46,6 +56,12 @@ OYA_OPERATOR_PROFILE="$OYA_LOCAL_DIR/operator.json" \
 If you previously exported `OYA_OPERATOR_PROFILE`, run `unset OYA_OPERATOR_PROFILE` before upgrading.
 
 `--profile` overrides the environment selection. JSON always contains `version`, selected public `role`, `mode`, `target`, `chainId`, `ledgerContract`, `nodeAddress`, and observation fields `reachable`, `verified`, `healthy`, `status`, `message`. Inapplicable identity fields are null. Paths, endpoint URLs, arbitrary health fields, job results and exception details are omitted.
+
+### View incoming Ledger transactions
+
+Choose **Incoming transactions** in the Ledger row. On Ethereum mainnet or Sepolia, select **Load incoming transactions** to send the public Ledger address to that chain’s Blockscout index. Health refreshes and opening the form do not contact Blockscout. No RPC configuration, explorer key or node credentials are needed.
+
+The list shows up to ten recent direct transactions in the order Blockscout reports. Select a hash to open its details on the matching Etherscan site. The index can lag the chain; an empty list means the index reported no transactions. A timeout, invalid response or unavailable index is shown separately. Load again to retry.
 
 ### Read the native balance
 
