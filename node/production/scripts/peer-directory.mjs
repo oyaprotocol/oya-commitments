@@ -13,6 +13,12 @@ function parseDirectory(text) {
     return nodes;
 }
 
+async function readLocal(file = registry) {
+    // Leave a leading BOM for JSON.parse to reject, as the worker's snapshot reader does.
+    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    return parseDirectory(decoder.decode(await readFile(file)));
+}
+
 // All callers read the same public URL. Share an active download, not a stale result.
 let download;
 export function fetchDirectory() {
@@ -42,7 +48,7 @@ if (process.argv[1] && import.meta.filename === await realpath(process.argv[1]).
         process.exitCode = 2;
     } else {
         try {
-            const nodes = command === 'fetch' ? await fetchDirectory() : parseDirectory(await readFile(args[0] ?? registry, 'utf8'));
+            const nodes = command === 'fetch' ? await fetchDirectory() : await readLocal(args[0]);
             console.log(JSON.stringify(nodes, null, 2));
         } catch {
             console.error('Unable to load peer registry. Check the file or retry the upstream fetch.');
