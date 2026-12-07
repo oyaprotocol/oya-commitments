@@ -180,6 +180,31 @@ test('runtime image allowlist includes shared public health dependencies', () =>
     }
 });
 
+async function checkBundledTransactions(baseUrl, privateDir, ledgerContract) {
+    const route = new URL('transactions', baseUrl);
+    const requests = join(privateDir, 'requests.jsonl');
+    const hash = `0x${'cd'.repeat(32)}`;
+    writeFileSync(join(privateDir, 'index.json'), JSON.stringify({ items: [{ hash, to: { hash: ledgerContract } }] }));
+    writeFileSync(requests, '');
+
+    const page = await fetch(route);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.match(html, /Loading sends this public Ledger address to eth-sepolia\.blockscout\.com/);
+    assert.match(html, /<form action="\/transactions" method="post">/);
+    for (const headers of [{}, { origin: route.origin, 'sec-fetch-site': 'cross-site' },
+        { origin: 'https://other.invalid', 'sec-fetch-site': 'same-origin' }]) {
+        assert.equal((await fetch(route, { method: 'POST', headers })).status, 403);
+    }
+    assert.equal(readFileSync(requests, 'utf8'), '', 'Only an accepted submission should query the index');
+
+    const history = await fetch(route, { method: 'POST', headers: { origin: route.origin, 'sec-fetch-site': 'same-origin' } });
+    assert.equal(history.status, 200);
+    assert.ok((await history.text()).includes(`href="https://sepolia.etherscan.io/tx/${hash}"`));
+    const calls = readFileSync(requests, 'utf8').trim().split('\n').map(line => JSON.parse(line).url);
+    assert.deepEqual(calls, [`https://eth-sepolia.blockscout.com/api/v2/addresses/${ledgerContract}/transactions?filter=to`]);
+}
+
 test('extracted operator CLI works with no checkout, npm dependencies, Docker or secrets', async t => {
     const f = fixture(t);
     const published = f.run('', [repository, 'node-v0.1.0', f.output, '--dry-run']);
@@ -220,11 +245,15 @@ test('extracted operator CLI works with no checkout, npm dependencies, Docker or
                 '--profile', join(privateDir, 'operator.json')], { cwd: unpacked, env: { PATH: '', TEST_OPERATOR_INDEX: privateDir } });
             try {
                 const [address] = await once(viewer.stdout, 'data', { signal: AbortSignal.timeout(5000) });
-                const page = await fetch(new URL('logs', address.toString().trim()));
+                const baseUrl = address.toString().trim();
+                const page = await fetch(new URL('logs', baseUrl));
                 assert.equal(page.status, 200);
                 const html = await page.text();
                 if (mode === 'ipfs') assert.match(html, /Not applicable: this node uses IPFS only/);
-                else assert.ok(html.includes(`<td>100</td><td><code>${hash}</code></td><td>3</td>`));
+                else {
+                    assert.ok(html.includes(`<td>100</td><td><code>${hash}</code></td><td>3</td>`));
+                    await checkBundledTransactions(baseUrl, privateDir, ledgerContract);
+                }
             } finally { viewer.kill(); }
         }
         const result = await promisify(execFile)(process.execPath,
@@ -235,23 +264,6 @@ test('extracted operator CLI works with no checkout, npm dependencies, Docker or
         assert.equal(JSON.parse(result.stdout).healthy, true);
         assert.equal(JSON.parse(result.stdout).verified, true);
         const options = { cwd: unpacked, env: { PATH: '', OYA_OPERATOR_PROFILE: join(privateDir, 'operator.json') } };
-        if (role === 'direct' && mode === 'ledger') {
-            const viewer = spawn(process.execPath, [join(bundle, 'scripts/operator-view.mjs'), '--profile', join(privateDir, 'operator.json')], options);
-            try {
-                const [line] = await once(viewer.stdout, 'data', { signal: AbortSignal.timeout(5000) });
-                const route = new URL('transactions', line.toString().trim());
-                const page = await fetch(route);
-                assert.equal(page.status, 200);
-                const html = await page.text();
-                assert.match(html, /Loading sends this public Ledger address to eth-sepolia\.blockscout\.com/);
-                assert.match(html, /<form action="\/transactions" method="post">/);
-                for (const headers of [{}, { origin: route.origin, 'sec-fetch-site': 'cross-site' },
-                    { origin: 'https://other.invalid', 'sec-fetch-site': 'same-origin' }]) {
-                    assert.equal((await fetch(route, { method: 'POST', headers })).status, 403);
-                }
-                assert.equal((await fetch(route, { method: 'POST', headers: { origin: route.origin, 'sec-fetch-site': 'same-origin' } })).status, 200);
-            } finally { viewer.kill(); }
-        }
         const run = (...args) => execFileSync(process.execPath, args, { ...options, encoding: 'utf8', timeout: 10000 });
         if (mode === 'ipfs') {
             const balance = JSON.parse(run(join(bundle, 'scripts/operator-node.mjs'), 'balance',

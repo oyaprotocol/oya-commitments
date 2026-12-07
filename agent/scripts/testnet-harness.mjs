@@ -2,6 +2,9 @@ import { spawn } from 'node:child_process';
 import {
     ensureHarnessOverlayChainId,
     ensureHarnessSession,
+    getHarnessSessionPaths,
+    pathExists,
+    readHarnessJson,
     readHarnessPids,
     readHarnessSessionStatus,
     resetHarnessSession,
@@ -684,13 +687,12 @@ async function handleMessage({
 }
 
 async function handleDown({ agentRef, profileName }) {
-    const sessionStatus = await readHarnessSessionStatus({
+    const sessionPaths = getHarnessSessionPaths({
         repoRootPath: repoRoot,
         agentRef,
         profile: profileName,
     });
-    const existingPids = sessionStatus.data.pids ?? {};
-    if (!sessionStatus.exists && !existingPids.anvil && !existingPids.agent && !existingPids.ipfs) {
+    if (!(await pathExists(sessionPaths.sessionDir))) {
         console.log(
             JSON.stringify(
                 {
@@ -698,7 +700,7 @@ async function handleDown({ agentRef, profileName }) {
                     profile: profileName,
                     stopped: false,
                     alreadyStopped: true,
-                    sessionDir: sessionStatus.sessionDir,
+                    sessionDir: sessionPaths.sessionDir,
                 },
                 null,
                 2
@@ -707,6 +709,10 @@ async function handleDown({ agentRef, profileName }) {
         return;
     }
 
+    const existingPids = await readHarnessJson(sessionPaths.files.pids, {});
+    if (existingPids === null || typeof existingPids !== 'object' || Array.isArray(existingPids)) {
+        throw new Error('pids.json must contain a JSON object.');
+    }
     const agentStopResult = await stopHarnessAgent(existingPids.agent);
     const ipfsStopResult = await stopHarnessIpfs(existingPids.ipfs);
     const stopResult = await stopHarnessAnvil(existingPids.anvil);
@@ -714,9 +720,7 @@ async function handleDown({ agentRef, profileName }) {
     delete nextPids.agent;
     delete nextPids.ipfs;
     delete nextPids.anvil;
-    if (sessionStatus.exists || Object.keys(nextPids).length > 0) {
-        await writeHarnessPids(sessionStatus, nextPids);
-    }
+    await writeHarnessPids(sessionPaths, nextPids);
 
     console.log(
         JSON.stringify(
@@ -729,7 +733,7 @@ async function handleDown({ agentRef, profileName }) {
                 agentAlreadyStopped: agentStopResult.alreadyStopped ?? false,
                 ipfsStopped: ipfsStopResult.stopped,
                 ipfsAlreadyStopped: ipfsStopResult.alreadyStopped ?? false,
-                sessionDir: sessionStatus.sessionDir,
+                sessionDir: sessionPaths.sessionDir,
             },
             null,
             2
