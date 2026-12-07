@@ -39,7 +39,7 @@ Poll the saved job's status. Acceptance requires all of:
 1. Job status `logged`, with the expected CID and transaction hash.
 2. A successful receipt for that exact hash on the approved chain, from the dedicated node to the approved Ledger, with no contract-creation address. Preserve block number/hash and event index in private evidence.
 3. A nonremoved `Log(address,bytes32,string)` event emitted by that Ledger, with the node address, exact CID and matching Keccak-256 CID-string hash. The kernel additionally checks log/receipt transaction and block consistency. Inspect the receipt using the approved RPC or testnet explorer.
-4. Retrieve the signed JSON from the configured Kubo (`ipfs cat <cid>` using its repository), and verify its exact message and agent signature. Check independent retrieval separately if replication is required.
+4. Retrieve the signed JSON from the configured Kubo (`ipfs cat <cid>` using its repository). [Check the saved message against the expected agent address](inbox-api.md#verify-the-author-of-a-saved-message) and compare the returned text with what you sent. Check independent retrieval separately if replication is required.
 5. Resubmit **the same saved job file**, then read status: the same job/CID/hash must return without a second transaction. New request IDs authorize new work and gas expenditure.
 6. For offline delivery, stop only the isolated test worker, submit a second harmless job, confirm `queued`, restart it and confirm `logged` with its own receipt. Preserve its database and IPFS volume. Do not deliberately interrupt the running production node or delete checkpoints to simulate recovery.
 

@@ -148,20 +148,27 @@ function rawCidDigest(cid) {
 }
 
 // The caller selects a trusted history directory. Only the validated CID names the file.
-export async function checkSavedContent(cid, directory) {
+export async function readSavedSnapshot(cid, directory) {
     const stage = 'saved_content';
     try { assertCanonicalCid(cid, 'cid'); }
-    catch { return { stage, status: 'mismatch', reason: 'invalid_cid' }; }
+    catch { return { report: { stage, status: 'mismatch', reason: 'invalid_cid' } }; }
+    const report = { stage, cid };
     const expected = rawCidDigest(cid);
-    if (expected === null) return { stage, cid, status: 'partial', reason: 'content_integrity_unsupported' };
+    if (expected === null) return { report: { ...report, status: 'partial', reason: 'content_integrity_unsupported' } };
     try {
         if (!constants.O_NOFOLLOW || !(await lstat(resolve(directory))).isDirectory()) throw new Error();
         const path = join(directory, cid);
         if (!(await lstat(path)).isFile()) throw new Error();
-        const bytes = await readRegularFile(path, BODY_LIMIT, constants.O_NOFOLLOW);
-        const match = createHash('sha256').update(bytes).digest('hex') === expected;
-        return { stage, cid, status: match ? 'verified' : 'mismatch', reason: match ? 'saved_match' : 'cid_content' };
-    } catch { return { stage, cid, status: 'unavailable', reason: 'saved_unreadable' }; }
+        const content = await readRegularFile(path, BODY_LIMIT, constants.O_NOFOLLOW);
+        if (createHash('sha256').update(content).digest('hex') !== expected) {
+            return { report: { ...report, status: 'mismatch', reason: 'cid_content' } };
+        }
+        return { report: { ...report, status: 'verified', reason: 'saved_match' }, content };
+    } catch { return { report: { ...report, status: 'unavailable', reason: 'saved_unreadable' } }; }
+}
+
+export async function checkSavedContent(cid, directory) {
+    return (await readSavedSnapshot(cid, directory)).report;
 }
 
 // Shared read-only primitives for bounded semantic evidence adapters.
