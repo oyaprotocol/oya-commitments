@@ -46,7 +46,13 @@ The test checks archive file lists, SHA-512 hashes, metadata, licenses, source m
 
 Each run prints its temporary artifact directory and preserves the four `.tgz` archives, `inventory.json`, and the consumer project with its installation lockfile. Successful validation records `"validation": "passed"` in the inventory. Review those files and retain the exact archives and hashes for publication; temporary directories may be removed by the operating system. This command does not publish packages. Complete the existing kernel tests and type checks listed in the [release ExecPlan](../plans/kernel-packages-release-execplan.md) before approving a release.
 
-For each `.tgz`, check its SHA-512 against the passing `inventory.json` and set `archive` to its path, keeping the original filename. Use the Node and npm versions recorded in the inventory. As your normal user, repack it in a new private directory. The `-p` option preserves file permissions that a restrictive `umask` would otherwise strip.
+For each `.tgz`, set `archive` to its path, keeping the original filename. Use the Node and npm versions recorded in the passing `inventory.json`. Print the archive’s SHA-512 digest in npm’s `integrity` format:
+
+```sh
+node -e 'const { createHash } = require("node:crypto"); const { readFileSync } = require("node:fs"); console.log("sha512-" + createHash("sha512").update(readFileSync(0)).digest("base64"))' < "$archive"
+```
+
+Continue only if the output exactly matches `integrity` for that filename in the inventory. As your normal user, repack the archive in a new private directory. The `-p` option preserves file permissions that a restrictive `umask` would otherwise strip.
 
 ```sh
 stage=$(mktemp -d "${TMPDIR:-/tmp}/oya-kernel.XXXXXXXX") &&
