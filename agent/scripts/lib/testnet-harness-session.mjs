@@ -49,13 +49,13 @@ async function ensureHarnessSession({ repoRootPath, agentRef, profile }) {
     return sessionPaths;
 }
 
-async function readHarnessJson(filePath) {
+async function readHarnessJson(filePath, missingValue = null) {
     try {
         const raw = await readFile(filePath, 'utf8');
         return JSON.parse(raw);
     } catch (error) {
         if (error?.code === 'ENOENT') {
-            return null;
+            return missingValue;
         }
         throw error;
     }
@@ -149,6 +149,7 @@ export {
     ensureHarnessOverlayFile,
     ensureHarnessSession,
     getHarnessSessionPaths,
+    pathExists,
     readHarnessPids,
     readHarnessJson,
     readHarnessSessionStatus,
