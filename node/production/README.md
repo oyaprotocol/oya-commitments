@@ -338,11 +338,14 @@ mkdir -p "$backup_root" &&
   OYA_BACKUP_FILE="$backup_dir/ipfs-repo.tar" &&
   docker compose stop node ipfs &&
   docker compose run --rm --no-deps -T --entrypoint tar ipfs -C /data/ipfs -cpf - . > "$OYA_BACKUP_FILE.partial" &&
+  tar -tf "$OYA_BACKUP_FILE.partial" > /dev/null &&
   mv "$OYA_BACKUP_FILE.partial" "$OYA_BACKUP_FILE" &&
   printf 'Backup: %s\n' "$OYA_BACKUP_FILE"
 ```
 
-A `.partial` file is an unfinished backup. To restore in another shell, set `OYA_BACKUP_FILE` to the printed path or its protected copy. Choose a new, unused Compose project name (`oya-restore` below) so the restore uses a fresh volume. These one-off containers use the pinned Kubo image and do not start a daemon or publish service ports:
+Look for the final `Backup:` line. If it is missing, check `docker compose ps -a node ipfs` before retrying: either service may already be stopped. Treat any `.partial` file as unfinished.
+
+To restore in another shell, set `OYA_BACKUP_FILE` to the printed path or its protected copy. Choose a new, unused Compose project name (`oya-restore` below) so the restore uses a fresh volume. These one-off containers use the pinned Kubo image and do not start a daemon or publish service ports:
 
 ```sh
 docker compose -p oya-restore run --rm --no-deps -T --entrypoint tar ipfs -C /data/ipfs -xpf - < "$OYA_BACKUP_FILE"
