@@ -181,7 +181,7 @@ After attempting submission, check the saved job's status even if the inbox did 
 oya_client status https://inbox.example.com /private/job.json
 ```
 
-`prepare` saves a signed request with a random ID and a seven-day submission/start deadline. It refuses to overwrite an existing file. If you retry submission, use **the same job file**. Preparing another ID authorizes another job, including another Ledger transaction. Status reads require the saved signed envelope, even after its deadline. Keep the file private until you intend to publish its contents.
+`prepare` saves a signed request with a random ID and a seven-day submission/start deadline. If `job.json` already exists, `prepare` stops and `submit` does not run. Keep the existing file. For a new message, use a fresh filename in all three commands. If you retry submission, use **the same job file**. Preparing another ID authorizes another job, including another Ledger transaction. Status reads require the saved signed envelope, even after its deadline. Keep the file private until you intend to publish its contents.
 
 Default Ledger completion requires `logged` status. Check the successful receipt and `Log` event from the configured Ledger for your node and exact CID, then retrieve the signed envelope with `docker compose exec -T ipfs ipfs cat /ipfs/REPLACE_WITH_RETURNED_CID` and verify its message and client signature. Use the [testnet acceptance checklist](testnet-ledger.md) for detailed receipt evidence. For IPFS-only mode, expect `published`. Check independent retrieval separately if replication is required.
 
