@@ -7,49 +7,47 @@ import { loggedPeerJobStatus, peerDestination, PeerSendError } from '../peers/se
 export function createMyceliumCheck({ day, roster, sender, settings }) {
     if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
         new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) throw new Error('Invalid Mycelium day.');
-    if (!Array.isArray(roster) || roster.length > 1000) throw new Error('Invalid Mycelium roster.');
+    if (!Array.isArray(roster)) throw new Error('Invalid Mycelium roster.');
     sender = getAddress(sender).toLowerCase();
     if (!myceliumAddresses(roster).some(address => address.toLowerCase() === sender)) {
         throw new Error('The sender is not designated in this registry.');
     }
     settings = structuredClone(settings);
     const { chainId, ledgerContract } = ledgerEvidenceSettings(settings);
-    const probes = Object.freeze(roster.map(record => {
+    const signals = Object.freeze(roster.map(record => {
         const route = peerDestination(record);
         return Object.freeze({ ...route, text: `Mycelium ${day} ${chainId} ${ledgerContract} ${sender} ${route.nodeAddress}` });
     }));
 
-    // Read the original status. No key, resubmission or transaction is involved.
-    async function observe(probe, file, signal) {
-        const { reported, evidence } = await loggedPeerJobStatus(file, settings, { signal, checkSaved({ destination, job }) {
-            if (destination.nodeAddress !== probe.nodeAddress || destination.origin !== probe.origin ||
-                destination.target !== probe.target || job.message.signer.toLowerCase() !== sender ||
-                job.message.text !== probe.text) throw new Error('Saved job does not match the scheduled probe.');
-        } });
-        if (reported.execution !== 'logged') return { outcome: reported.execution };
-        if (evidence.status === 'verified') return { outcome: 'verified', transactionHash: evidence.transactionHash };
-        return { outcome: evidence.status === 'mismatch' ? 'evidence_mismatch' :
-            evidence.status === 'unavailable' ? 'evidence_unavailable' : 'unverified' };
+    async function entryFor(expected, file, signal) {
+        const node = expected.nodeAddress;
+        if (!file) return { node, status: 'no_saved_job' };
+        try {
+            const { reported, evidence } = await loggedPeerJobStatus(file, settings, { signal, checkSaved({ destination, job }) {
+                if (destination.nodeAddress !== node || destination.origin !== expected.origin || destination.target !== expected.target ||
+                    job.message.signer.toLowerCase() !== sender || job.message.text !== expected.text) {
+                    throw new Error('Saved job does not match the scheduled signal.');
+                }
+            } });
+            if (reported.execution !== 'logged') return { node, status: reported.execution };
+            if (evidence.status === 'verified') return { node, tx: evidence.transactionHash };
+            const status = evidence.status === 'mismatch' || evidence.status === 'unavailable' ? `evidence_${evidence.status}` : 'unverified';
+            return { node, status };
+        } catch (error) {
+            if (error instanceof PeerSendError && error.code === 'invalid_saved_job') return { node, status: error.code };
+            throw error;
+        }
     }
 
-    return Object.freeze({ probes,
-        // The caller supplies the run deadline and may also cancel during shutdown.
+    return Object.freeze({ signals,
         async report(savedFileFor, signal) {
             const validated = [], unconfirmed = [];
-            for (const probe of probes) {
+            for (const expected of signals) {
                 signal.throwIfAborted();
-                const file = savedFileFor(probe.nodeAddress);
-                let result = { outcome: 'no_saved_job' };
-                if (file) {
-                    try { result = await observe(probe, file, signal); }
-                    catch (error) {
-                        if (!(error instanceof PeerSendError) || error.code !== 'invalid_saved_job') throw error;
-                        result = { outcome: 'invalid_saved_job' };
-                    }
-                }
+                const entry = await entryFor(expected, savedFileFor(expected.nodeAddress), signal);
                 signal.throwIfAborted();
-                if (result.outcome === 'verified') validated.push({ node: probe.nodeAddress, tx: result.transactionHash });
-                else unconfirmed.push({ node: probe.nodeAddress, status: result.outcome });
+                if (Object.hasOwn(entry, 'tx')) validated.push(entry);
+                else unconfirmed.push(entry);
             }
             return { version: 1, day, sender, chainId, ledgerContract, validated, unconfirmed };
         },

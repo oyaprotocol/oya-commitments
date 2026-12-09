@@ -86,7 +86,7 @@ export async function services(t) {
             async enqueue(job) {
                 assert.ok(!jobs.has(job.requestId), 'a saved request must not be submitted twice');
                 submissions.push(job.requestId);
-                // The third receiver logs a genuine, separately signed message, not this probe.
+                // The third receiver logs a genuine, separately signed message, not this signal.
                 const published = target === 'wrong' ? await signJob(reporter, target, 'Another signed message') : job;
                 const result = await processWork({ work: { job: published, requestId: published.requestId, checkpoint: {} },
                     config: { ...config, mode: target === 'ipfs' ? 'ipfs' : 'ledger' },

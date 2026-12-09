@@ -15,7 +15,6 @@ export function publicAddress(value) {
     return value.toLowerCase();
 }
 
-// The designation is metadata, not a grant to publish as a peer.
 export function isMyceliumNode(record) {
     if (!Object.hasOwn(record, 'mycelium')) return false;
     if (typeof record.mycelium !== 'boolean') {
@@ -25,13 +24,9 @@ export function isMyceliumNode(record) {
 }
 
 export function myceliumAddresses(records) {
-    const seen = new Set();
-    return records.filter(record => {
-        const address = publicAddress(record.nodeAddress);
-        if (seen.has(address)) throw new Error('Ambiguous registry address.');
-        seen.add(address);
-        return isMyceliumNode(record);
-    }).map(record => record.nodeAddress);
+    const addresses = records.map(record => publicAddress(record.nodeAddress));
+    if (new Set(addresses).size !== records.length) throw new Error('Ambiguous registry address.');
+    return records.filter(isMyceliumNode).map(record => record.nodeAddress);
 }
 
 // Identity projection shared with runtime parsing. Runtime additionally validates

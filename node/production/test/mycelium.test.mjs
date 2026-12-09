@@ -22,7 +22,7 @@ async function setup(t) {
     const saved = node => join(dir, node + '.json');
     async function submit(check) {
         await writeFile(keyFile, f.reporter.privateKey, { flag: 'wx', mode: 0o600 });
-        for (const { text, nodeAddress } of check.probes) {
+        for (const { text, nodeAddress } of check.signals) {
             const textFile = join(dir, nodeAddress + '.txt');
             await writeFile(textFile, text);
             const response = await sendToPeer({ registryFile, nodeAddress, keyFile, textFile, outputFile: saved(nodeAddress) });
@@ -33,11 +33,11 @@ async function setup(t) {
     return { f, dir, inputs, saved, submit };
 }
 
-test('registry designation is required before the check can prepare probes, including a self-probe', async t => {
+test('registry designation is required before the check can prepare signals, including a self-signal', async t => {
     const { f, inputs } = await setup(t);
     const local = createMyceliumCheck(inputs);
-    assert.equal(new Set(local.probes.map(p => p.text)).size, 3);
-    assert.ok(local.probes.some(p => p.nodeAddress === inputs.sender.toLowerCase()));
+    assert.equal(new Set(local.signals.map(p => p.text)).size, 3);
+    assert.ok(local.signals.some(p => p.nodeAddress === inputs.sender.toLowerCase()));
     for (const marker of [false, undefined, 'true', null]) {
         const roster = inputs.roster.map(({ mycelium, ...record }) => marker === undefined ? record : { ...record, mycelium: marker });
         assert.throws(() => createMyceliumCheck({ ...inputs, roster }));
@@ -53,7 +53,7 @@ test('a missing saved request is unconfirmed and cancellation stops the snapshot
     const check = createMyceliumCheck(inputs);
     const result = await check.report(() => null, AbortSignal.timeout(1000));
     assert.deepEqual(result.validated, []);
-    assert.deepEqual(result.unconfirmed, check.probes.map(p => ({ node: p.nodeAddress, status: 'no_saved_job' })));
+    assert.deepEqual(result.unconfirmed, check.signals.map(p => ({ node: p.nodeAddress, status: 'no_saved_job' })));
     await assert.rejects(check.report(() => assert.fail('read after cancellation'), AbortSignal.abort()), { name: 'AbortError' });
     assert.equal(f.polls.length, 0); assert.equal(f.submissions.length, 0); assert.equal(f.broadcasts.length, 0);
 });
@@ -62,7 +62,7 @@ test('missing and damaged files leave other receivers independently verifiable',
     const { f, inputs, saved, submit } = await setup(t);
     const check = createMyceliumCheck(inputs);
     await submit(check);
-    const [valid, missing, damaged] = check.probes;
+    const [valid, missing, damaged] = check.signals;
     await rm(saved(missing.nodeAddress));
     await writeFile(saved(damaged.nodeAddress), '{');
     const reordered = createMyceliumCheck({ ...inputs, roster: [...inputs.roster.slice(1), inputs.roster[0]] });
@@ -82,9 +82,9 @@ test('one daily list, read back from its Ledger entry, excludes a real log for t
     const result = target => [...f.jobs.values()].find(({ job }) => job.target === target).result;
     assert.equal(result('wrong').status, 'logged');
     assert.ok(f.receipts.has(result('wrong').transactionHash), 'wrong message has a real fixture receipt');
-    assert.deepEqual(report.validated, [{ node: check.probes[0].nodeAddress, tx: result('correct').transactionHash }]);
-    assert.deepEqual(report.unconfirmed, [{ node: check.probes[1].nodeAddress, status: 'published' },
-        { node: check.probes[2].nodeAddress, status: 'evidence_mismatch' }]);
+    assert.deepEqual(report.validated, [{ node: check.signals[0].nodeAddress, tx: result('correct').transactionHash }]);
+    assert.deepEqual(report.unconfirmed, [{ node: check.signals[1].nodeAddress, status: 'published' },
+        { node: check.signals[2].nodeAddress, status: 'evidence_mismatch' }]);
     assert.equal(JSON.stringify(report).includes(result('wrong').transactionHash), false);
     const content = JSON.stringify(report);
     const { cid } = await publishToIpfs({ config: f.config.ipfs, fetch: f.transport, content,
@@ -124,7 +124,7 @@ test('unavailable bytes carry no hash, and a changed saved route is refused befo
     const { f, inputs, saved, submit } = await setup(t);
     const check = createMyceliumCheck(inputs);
     await submit(check);
-    const [first, second] = check.probes;
+    const [first, second] = check.signals;
     f.bytes.delete([...f.jobs.values()].find(j => j.job.target === 'correct').result.cid);
     const report = await check.report(saved, AbortSignal.timeout(10000));
     assert.deepEqual(report.validated, []);

@@ -34,9 +34,7 @@ No dependency installation is needed. Release bundles include the registry, this
 
 ## Identify Mycelium senders
 
-From the same directory, run `node node/production/scripts/peer-directory.mjs mycelium` to print the public addresses marked `"mycelium": true` in the bundled list. Pass a reviewed snapshot as a final argument to inspect that file instead. The helper accepts regular files up to 1 MiB and snapshots of at most 1,000 entries. An empty array means no sender is designated in that copy. Omitted and false markers are unmarked. A non-boolean marker or ambiguous address makes the lookup fail without printing a partial list.
-
-To accept probes from a designated sender, an operator can explicitly add its address to `allowedSigners` on **both** the inbox and worker. This permits publication and, in Ledger mode, gas expenditure. The lookup itself is local and read-only. It does not start a daily check. Enabling `peers.registryFile` instead grants all members, not just Mycelium senders.
+From the repository root, run `node node/production/scripts/peer-directory.mjs mycelium` to list the Mycelium sender addresses in the bundled registry. To accept signals from a sender, add its address to `allowedSigners` on both the inbox and the worker. This permits publication and, in Ledger mode, spending gas.
 
 ## Fetch the updated list
 
