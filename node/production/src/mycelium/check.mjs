@@ -40,12 +40,12 @@ export function createMyceliumCheck({ day, roster, sender, settings }) {
     }
 
     return Object.freeze({ signals,
-        async report(savedFileFor, signal) {
+        async report(savedFileFor, abortSignal) {
             const validated = [], unconfirmed = [];
             for (const expected of signals) {
-                signal.throwIfAborted();
-                const entry = await entryFor(expected, savedFileFor(expected.nodeAddress), signal);
-                signal.throwIfAborted();
+                abortSignal.throwIfAborted();
+                const entry = await entryFor(expected, savedFileFor(expected.nodeAddress), abortSignal);
+                abortSignal.throwIfAborted();
                 if (Object.hasOwn(entry, 'tx')) validated.push(entry);
                 else unconfirmed.push(entry);
             }
