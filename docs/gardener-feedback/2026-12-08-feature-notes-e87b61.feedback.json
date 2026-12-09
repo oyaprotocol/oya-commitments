@@ -1,0 +1,20 @@
+{
+  "schema": "oya-gardener-feedback/v1",
+  "id": "2026-12-08-feature-notes-e87b61",
+  "summary": "Keep a feature\u2019s implementation notes in its plan or task guide so reviewers can consider new area-wide contributor instructions separately.",
+  "evidence": [
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/295#discussion_r4850906552",
+      "lesson": "pemulis asked to remove the new production AGENTS.md from the Mycelium PR and consider an area guide separately. The follow-up removed the file. The proposed distinction is between a feature decision and a rule for future contributors."
+    }
+  ],
+  "evaluation": "On future features that introduce local conventions, check whether the plan or task guide explains the decision without adding a one-feature area policy. Revisit the wording if it discourages necessary updates to existing contributor instructions.",
+  "changes": [
+    {
+      "target": "feature",
+      "before_sha256": "3ed298506c806bd56454fed14e1331c49f08957e6c7dc3c0664ac2d634b00be4",
+      "before_guidance": "Use current maintainer and operator priorities to choose useful capabilities. Keep dependencies light and develop bounded, testable increments as specifications evolve. Explain precisely what an observation, proof or attestation establishes. Distinguish established requirements from proposals using current source evidence, and record open protocol decisions with the relevant feature.\n\nRecord the operator action, observable result and existing path in the checkpoint or ExecPlan before implementation. Let current needs guide interfaces and inputs, reusing established interfaces and configuration where safe.\n\nReview the complete unpublished diff for opportunities to simplify state, wrappers and compatibility handling. Keep the design connected to current requirements, preserve authorization, recovery and useful regression coverage, and rerun affected checks after changes.\n\nRead the PR opening from the reviewer's perspective: make the user, action and result clear, with consequential safety and validation details alongside the behavior. For a new frontend interface, capture and inspect a screenshot of the actual page using safe example data, and include it in the opening PR. If safe capture is unavailable, explain the limitation.",
+      "after_guidance": "Use current maintainer and operator priorities to choose useful capabilities. Keep dependencies light and develop bounded, testable increments as specifications evolve. Explain precisely what an observation, proof or attestation establishes. Distinguish established requirements from proposals using current source evidence, and record open protocol decisions with the relevant feature.\n\nRecord the operator action, observable result and existing path in the checkpoint or ExecPlan before implementation. Let current needs guide interfaces and inputs, reusing established interfaces and configuration where safe.\n\nReview the complete unpublished diff for opportunities to simplify state, wrappers and compatibility handling. Keep feature-specific decisions in the ExecPlan or task guide. Reserve a new area AGENTS.md for separately scoped contributor guidance. Preserve authorization, recovery and useful regression coverage, and rerun affected checks.\n\nRead the PR opening from the reviewer's perspective: make the user, action and result clear, with consequential safety and validation details alongside the behavior. For a new frontend interface, capture and inspect a screenshot of the actual page using safe example data, and include it in the opening PR. If safe capture is unavailable, explain the limitation."
+    }
+  ]
+}
