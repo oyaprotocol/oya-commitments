@@ -1,0 +1,24 @@
+{
+  "schema": "oya-gardener-feedback/v1",
+  "id": "2026-12-09-area-guide-pr-b47f7c",
+  "summary": "Make the review boundary explicit: propose a new area contributor guide in its own PR. Only this sentence changes.",
+  "evidence": [
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/295#discussion_r4850906552",
+      "lesson": "Pemulis asked that a new area guide, if needed, be proposed in its own PR rather than added with the Mycelium settings."
+    },
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/299#issuecomment-7562190108",
+      "lesson": "The AI reviewer noted that separately scoped could still mean within the feature PR. Our inference: name the separate PR directly."
+    }
+  ],
+  "evaluation": "On the next feature that raises an area-wide contributor rule, check whether the feature decision stays in its plan or task guide and the area guide gets a separate review decision. Revisit if maintainers ask to review them together.",
+  "changes": [
+    {
+      "target": "feature",
+      "before_sha256": "4dee1f8a70e3bdcc57778fd57a12d8f4728df74d24d52d36306230ae58a1c86b",
+      "before_guidance": "Use current maintainer and operator priorities to choose useful capabilities. Keep dependencies light and develop bounded, testable increments as specifications evolve. Explain precisely what an observation, proof or attestation establishes. Distinguish established requirements from proposals using current source evidence, and record open protocol decisions with the relevant feature.\n\nRecord the operator action, observable result and existing path in the checkpoint or ExecPlan before implementation. Let current needs guide interfaces and inputs, reusing established interfaces and configuration where safe.\n\nReview the complete unpublished diff for opportunities to simplify state, wrappers and compatibility handling. Keep feature-specific decisions in the ExecPlan or task guide. Reserve a new area AGENTS.md for separately scoped contributor guidance. Preserve authorization, recovery and useful regression coverage, and rerun affected checks.\n\nRead the PR opening from the reviewer's perspective: make the user, action and result clear, with consequential safety and validation details alongside the behavior. For a new frontend interface, capture and inspect a screenshot of the actual page using safe example data, and include it in the opening PR. If safe capture is unavailable, explain the limitation.",
+      "after_guidance": "Use current maintainer and operator priorities to choose useful capabilities. Keep dependencies light and develop bounded, testable increments as specifications evolve. Explain precisely what an observation, proof or attestation establishes. Distinguish established requirements from proposals using current source evidence, and record open protocol decisions with the relevant feature.\n\nRecord the operator action, observable result and existing path in the checkpoint or ExecPlan before implementation. Let current needs guide interfaces and inputs, reusing established interfaces and configuration where safe.\n\nReview the complete unpublished diff for opportunities to simplify state, wrappers and compatibility handling. Keep feature-specific decisions in the ExecPlan or task guide. Propose any new area AGENTS.md in its own PR. Preserve authorization, recovery and useful regression coverage, and rerun affected checks.\n\nRead the PR opening from the reviewer's perspective: make the user, action and result clear, with consequential safety and validation details alongside the behavior. For a new frontend interface, capture and inspect a screenshot of the actual page using safe example data, and include it in the opening PR. If safe capture is unavailable, explain the limitation."
+    }
+  ]
+}
