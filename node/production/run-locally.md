@@ -23,12 +23,12 @@ Use Docker Desktop on macOS or Docker Engine on Linux, Linux containers, Compose
 
 These are first-install commands. Choose new bundle and private directories outside shared/cloud-synced folders. Stop if a command fails. If the directories already exist, use their saved settings and the [resume procedure](#monitor-stop-and-resume); do not overwrite configuration or regenerate keys. On the same device, the inbox and worker may share an already extracted public bundle while keeping separate private directories.
 
-Set `OYA_NODE_RELEASE` to the same tag on both hosts. The commands below resolve the current release when it is unset.
+If you already installed the inbox, set `OYA_NODE_RELEASE` to its tag in this shell without exporting it. For a first install, use the download commands below.
 
 ```sh
 docker version
 docker compose version
-export OYA_NODE_RELEASE="${OYA_NODE_RELEASE:-$(curl -fsSL https://github.com/oyaprotocol/oya-commitments/releases/latest/download/release.txt | sed -n 's/^Git tag: //p')}"
+OYA_NODE_RELEASE="${OYA_NODE_RELEASE:-$(curl -fsSL https://github.com/oyaprotocol/oya-commitments/releases/latest/download/release.txt | sed -n 's/^Git tag: //p')}"
 : "${OYA_NODE_RELEASE:?Could not resolve a release tag}"
 export OYA_BUNDLE_DIR="$HOME/oya-bundles/$OYA_NODE_RELEASE"
 umask 077

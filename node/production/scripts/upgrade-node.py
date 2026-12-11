@@ -249,6 +249,9 @@ def read_exports(path, inherited):
         assignments[key] = number
     for key in inherited:
         if key.startswith(('OYA_', 'COMPOSE_', 'DOCKER_')) and key not in assignments:
+            if key == 'OYA_NODE_RELEASE':
+                reject('If OYA_NODE_RELEASE was only used to download the bundle, run "unset OYA_NODE_RELEASE". '
+                       'If your Compose files use it, save its literal value in compose.env.')
             require(key in {'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'DOCKER_HOST', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH'},
                     'Save inherited OYA_/COMPOSE_ overrides in compose.env before upgrading.')
     return raw, env, assignments

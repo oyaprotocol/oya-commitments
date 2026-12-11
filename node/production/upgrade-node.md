@@ -10,6 +10,8 @@ Use this guide and helper from a trusted, reviewed checkout or a subsequent rele
 
 Choose an exact tag, for example `node-v0.4.0`, and read its compatibility, migration and rollback notes on the project's GitHub Releases page. The helper does not infer that an arbitrary release is schema-compatible. Resolve any migration requirements before using the application-only procedure.
 
+Preview and apply use `--release` to select the target. If you exported `OYA_NODE_RELEASE` only to download the bundle, run `unset OYA_NODE_RELEASE` before preview. If a custom Compose file uses it, save its literal value in the role's private `compose.env` instead.
+
 Use the **existing** private `compose.env` for each role. Its saved selectors must include absolute bundle/private paths, the immutable image, project name, and Compose files, plus any custom interpolation overrides. Use literal exported values as produced by the setup guides' `printf %q` commands. The helper parses these settings without executing shell code; general shell commands and substitutions are rejected. Put Docker on your invoking shell's `PATH` if necessary. Finish configuration edits before starting maintenance. The helper fingerprints the exact `compose.env` bytes it parsed and rejects edits detected during preflight rather than overwriting them; later configuration drift is rechecked before stopping services and before saving selectors.
 
 If an older `compose.env` omits a custom port, use `docker compose ps` in the running project to check the host mapping. Save the port as a literal export: `OYA_INBOX_PORT` for inbox health, `OYA_HTTP_PORT` for worker health, or `OYA_IPFS_PORT` for Kubo peers.
