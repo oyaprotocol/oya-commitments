@@ -80,6 +80,19 @@ async function run() {
         assert.notEqual(noMetadataResult.status, 0);
         assert.match(noMetadataResult.stderr, /agent\.json is missing/);
 
+        const malformedModule = await makeFixture(tempRoot, 'malformed-metadata');
+        const metadataPath = path.join(path.dirname(malformedModule), 'agent.json');
+        await writeFile(metadataPath, 'draft-note');
+        const malformed = runValidate(malformedModule);
+        assert.equal(malformed.status, 1);
+        assert.match(malformed.stderr, /agent\.json contains invalid JSON/);
+        assert.doesNotMatch(malformed.stderr, /draft-note/);
+
+        await writeFile(metadataPath, '{"n":1,}');
+        const trailingComma = runValidate(malformedModule);
+        assert.equal(trailingComma.status, 1);
+        assert.match(trailingComma.stderr, /agent\.json contains invalid JSON at position 7\b/);
+
         const blankPromptModule = await makeFixture(tempRoot, 'blank-prompt', {
             type: registrationType,
             commitmentType: 'standard',
