@@ -6,6 +6,8 @@ import { closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, mkdirS
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { digest } from '../inbox/protocol.mjs';
+import { publicAddress } from '../public-settings.mjs';
+import { SEPOLIA_DEFAULTS } from '../defaults.mjs';
 
 function syncDir(path) {
     const fd = openSync(path, 'r');
@@ -29,13 +31,13 @@ function decode(key, text) {
     return data;
 }
 
-export function openDayJournal(directory, identity) {
+export function openDayJournal(directory, identity, { existingOnly = false } = {}) {
     directory = resolve(directory);
     privatePath(directory, true);
     const path = join(directory, 'days.sqlite'), jobs = join(directory, 'jobs'), reports = join(directory, 'reports');
     try { privatePath(path, false); }
     catch (e) {
-        if (e.code !== 'ENOENT') throw e;
+        if (existingOnly || e.code !== 'ENOENT') throw e;
         if (readdirSync(directory).length) throw new Error('Missing Mycelium journal in a nonempty directory.');
         closeSync(openSync(path, 'wx', 0o600));
     }
@@ -45,6 +47,7 @@ export function openDayJournal(directory, identity) {
         // This connection keeps the OS lock across commits. Process death releases it without stealing a lease.
         db.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA synchronous=EXTRA; PRAGMA fullfsync=ON; BEGIN EXCLUSIVE');
         if (!stmt("SELECT 1 FROM sqlite_master WHERE name='owner'").get()) {
+            if (existingOnly) throw new Error('Missing Mycelium journal owner.');
             if (readdirSync(directory).some(n => !['days.sqlite', 'days.sqlite-journal'].includes(n))) {
                 throw new Error('Refusing to initialize over an existing Mycelium journal.');
             }
@@ -56,7 +59,7 @@ export function openDayJournal(directory, identity) {
         const owner = decode('owner', stmt('SELECT identity FROM owner').get().identity);
         if (digest(owner) !== digest(identity)) throw new Error('Mycelium journal identity changed.');
         db.exec('COMMIT');
-        if (stmt('SELECT 1 FROM days LIMIT 1').get()) {
+        if (existingOnly || stmt('SELECT 1 FROM days LIMIT 1').get()) {
             privatePath(jobs, true); privatePath(reports, true);
         } else {
             makeDir(jobs); makeDir(reports); syncDir(directory);
@@ -99,6 +102,11 @@ export function openDayJournal(directory, identity) {
                 return true;
             },
             file(day, node) { return join(jobs, `${day}-${node}`, 'job.json'); },
+            frozen(day) {
+                const row = stmt('SELECT frozen FROM days WHERE day=?').get(day);
+                if (!row?.frozen) throw new Error('No frozen Mycelium report for this day.');
+                return decode(day, row.frozen);
+            },
             freeze(day, bytes) {
                 if (stmt('UPDATE days SET frozen=? WHERE day=? AND frozen IS NULL').run(encode(day, bytes), day).changes !== 1) {
                     throw new Error('Mycelium report already frozen.');
@@ -123,4 +131,26 @@ export function openDayJournal(directory, identity) {
             },
         };
     } catch (error) { db.close(); throw error; }
+}
+
+/** Recover an already-frozen day, regardless of the current registry designation. */
+export function restoreFrozenReport(directory, day, identity) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) {
+        throw new Error('Invalid Mycelium day.');
+    }
+    const journal = openDayJournal(directory, identity, { existingOnly: true });
+    try { journal.export(day, journal.frozen(day)); } finally { journal.close(); }
+}
+
+if (import.meta.main) {
+    try {
+        const [command, directory, day, address, ...extra] = process.argv.slice(2);
+        if (command !== 'restore' || !address || extra.length) throw new Error();
+        restoreFrozenReport(directory, day, { sender: publicAddress(address), chainId: SEPOLIA_DEFAULTS.chainId,
+            ledgerContract: SEPOLIA_DEFAULTS.ledgerContract.toLowerCase() });
+        console.log(`reports/${day}.json`);
+    } catch {
+        console.error('Cannot restore frozen report. Stop the worker and check the existing journal, UTC day and public sender address.');
+        process.exitCode = 1;
+    }
 }

@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { runMyceliumDays } from '../src/mycelium/days.mjs';
-import { signJob } from '../src/inbox/protocol.mjs';
+import { signJob, validateJob, MAX_JOB_LIFETIME_MS } from '../src/inbox/protocol.mjs';
+import { restoreFrozenReport } from '../src/mycelium/journal.mjs';
 import { services } from './fixtures/mycelium-services.mjs';
 
 const dayOf = ms => new Date(ms).toISOString().slice(0, 10);
@@ -216,6 +217,34 @@ test('interruption after save but before dispatch intent cannot disclose a job b
     await run({ signer: noSigning, transport: () => { requests++; throw new Error('unexpected request'); } });
     assert.equal(requests, 0); assert.equal(f.submissions.length, 0);
     assert.deepEqual(JSON.parse(await readFile(report)).unconfirmed.map(e => e.status), ['dispatch_unconfirmed']);
+});
+
+test('a receiver whose clock lags can accept the original signal and its expiry survives restart', async t => {
+    const { opts, run, start, jobFile, noSigning } = await setup(t);
+    await run({}, (_ms, c) => c.abort());
+    const { job } = JSON.parse(await readFile(jobFile()));
+    assert.ok(job.expiresAt > start + 3600_000 && job.expiresAt < start + MAX_JOB_LIFETIME_MS);
+    await validateJob(job, { target: job.target, allowedSigners: [opts.signer.address], now: start - 1000 });
+    await run({ signer: noSigning });
+    assert.deepEqual(JSON.parse(await readFile(jobFile())).job, job);
+});
+
+test('an offline operator can restore only a frozen report from an existing matching journal', async t => {
+    const { opts, day, run, report, f } = await setup(t);
+    const identity = { sender: opts.signer.address.toLowerCase(), chainId: opts.settings.chainId,
+        ledgerContract: opts.settings.ledgerContract.toLowerCase() };
+    const restore = (owner = identity) => restoreFrozenReport(opts.directory, day, owner);
+    assert.throws(restore); assert.deepEqual(await readdir(opts.directory), []);
+    await run({}, (_ms, c) => c.abort());
+    assert.throws(restore, /No frozen/); assert.ok(!existsSync(report));
+    await run();
+    const bytes = await readFile(report);
+    await rm(report);
+    assert.throws(() => restore({ ...identity, sender: f.nodes[1].nodeAddress.toLowerCase() }), /identity changed/);
+    assert.ok(!existsSync(report));
+    restore(); restore();
+    assert.deepEqual(await readFile(report), bytes);
+    assert.equal(f.submissions.length, 1); assert.equal(f.polls.length, 1);
 });
 
 test('a frozen report is recovered byte-for-byte after its export acknowledgement is lost', async t => {
