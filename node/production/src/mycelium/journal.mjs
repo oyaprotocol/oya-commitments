@@ -1,5 +1,6 @@
 // The database owns the day clock, receiver slots and frozen bytes. The job directories
 // are independent one-way claims: even an older observation row cannot authorize a second send.
+import { MyceliumRuntimeError } from './runtime-error.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync,
     readdirSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -16,7 +17,7 @@ function syncDir(path) {
 function privatePath(path, directory) {
     const st = lstatSync(path);
     if (!(directory ? st.isDirectory() : st.isFile() && st.nlink === 1) || st.uid !== process.getuid() || (st.mode & 0o077)) {
-        throw new Error('Expected a private, owned Mycelium journal.');
+        throw new MyceliumRuntimeError('journal_permissions', 'Expected a private, owned Mycelium journal.');
     }
 }
 function makeDir(path) {
@@ -26,9 +27,12 @@ function makeDir(path) {
 }
 const encode = (key, data) => JSON.stringify({ data, checksum: digest([key, data]) });
 function decode(key, text) {
-    const { data, checksum } = JSON.parse(text);
-    if (digest([key, data]) !== checksum) throw new Error('Damaged Mycelium checkpoint.');
-    return data;
+    let record;
+    try { record = JSON.parse(text); } catch { /* malformed checkpoint */ }
+    if (!record || !Object.hasOwn(record, 'data') || digest([key, record.data]) !== record.checksum) {
+        throw new MyceliumRuntimeError('checkpoint_damaged', 'Damaged Mycelium checkpoint.');
+    }
+    return record.data;
 }
 
 export function openDayJournal(directory, identity, { existingOnly = false } = {}) {
@@ -38,7 +42,7 @@ export function openDayJournal(directory, identity, { existingOnly = false } = {
     try { privatePath(path, false); }
     catch (e) {
         if (existingOnly || e.code !== 'ENOENT') throw e;
-        if (readdirSync(directory).length) throw new Error('Missing Mycelium journal in a nonempty directory.');
+        if (readdirSync(directory).length) throw new MyceliumRuntimeError('journal_conflict', 'Missing Mycelium journal in a nonempty directory.');
         closeSync(openSync(path, 'wx', 0o600));
     }
     const db = new DatabaseSync(path);
@@ -47,17 +51,17 @@ export function openDayJournal(directory, identity, { existingOnly = false } = {
         // This connection keeps the OS lock across commits. Process death releases it without stealing a lease.
         db.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA synchronous=EXTRA; PRAGMA fullfsync=ON; BEGIN EXCLUSIVE');
         if (!stmt("SELECT 1 FROM sqlite_master WHERE name='owner'").get()) {
-            if (existingOnly) throw new Error('Missing Mycelium journal owner.');
+            if (existingOnly) throw new MyceliumRuntimeError('checkpoint_damaged', 'Missing Mycelium journal owner.');
             if (readdirSync(directory).some(n => !['days.sqlite', 'days.sqlite-journal'].includes(n))) {
-                throw new Error('Refusing to initialize over an existing Mycelium journal.');
+                throw new MyceliumRuntimeError('journal_conflict', 'Refusing to initialize over an existing Mycelium journal.');
             }
             db.exec(`CREATE TABLE owner(identity TEXT NOT NULL);
                 CREATE TABLE days(day TEXT PRIMARY KEY, plan TEXT NOT NULL, frozen TEXT, exported INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE slots(day TEXT NOT NULL, node TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(day,node));`);
             stmt('INSERT INTO owner VALUES (?)').run(encode('owner', identity));
         }
-        const owner = decode('owner', stmt('SELECT identity FROM owner').get().identity);
-        if (digest(owner) !== digest(identity)) throw new Error('Mycelium journal identity changed.');
+        const owner = decode('owner', stmt('SELECT identity FROM owner').get()?.identity);
+        if (digest(owner) !== digest(identity)) throw new MyceliumRuntimeError('identity_mismatch', 'Mycelium journal identity changed.');
         db.exec('COMMIT');
         if (existingOnly || stmt('SELECT 1 FROM days LIMIT 1').get()) {
             privatePath(jobs, true); privatePath(reports, true);
@@ -75,7 +79,7 @@ export function openDayJournal(directory, identity, { existingOnly = false } = {
                 const { day } = plan;
                 if (stmt('SELECT day FROM days WHERE day>=?').get(day) ||
                     readdirSync(jobs).some(n => n.startsWith(`${day}-`)) || lstatSync(join(reports, `${day}.json`), { throwIfNoEntry: false })) {
-                    throw new Error('Refusing to recreate a Mycelium day.');
+                    throw new MyceliumRuntimeError('journal_conflict', 'Refusing to recreate a Mycelium day.');
                 }
                 db.exec('BEGIN');
                 stmt('INSERT INTO days(day,plan) VALUES (?,?)').run(day, encode(day, plan));
@@ -91,7 +95,7 @@ export function openDayJournal(directory, identity, { existingOnly = false } = {
             },
             update(day, node, state) {
                 if (stmt('UPDATE slots SET state=? WHERE day=? AND node=?').run(encode([day, node], state), day, node).changes !== 1) {
-                    throw new Error('Missing Mycelium receiver slot.');
+                    throw new MyceliumRuntimeError('checkpoint_damaged', 'Missing Mycelium receiver slot.');
                 }
             },
             claim(day, node) {
@@ -109,7 +113,7 @@ export function openDayJournal(directory, identity, { existingOnly = false } = {
             },
             freeze(day, bytes) {
                 if (stmt('UPDATE days SET frozen=? WHERE day=? AND frozen IS NULL').run(encode(day, bytes), day).changes !== 1) {
-                    throw new Error('Mycelium report already frozen.');
+                    throw new MyceliumRuntimeError('journal_conflict', 'Mycelium report already frozen.');
                 }
             },
             export(day, bytes) {
@@ -123,7 +127,7 @@ export function openDayJournal(directory, identity, { existingOnly = false } = {
                 try {
                     const st = fstatSync(fd);
                     if (!st.isFile() || st.size !== Buffer.byteLength(bytes) || !readFileSync(fd).equals(Buffer.from(bytes))) {
-                        throw new Error('Frozen report differs.');
+                        throw new MyceliumRuntimeError('frozen_report_mismatch', 'Frozen report differs.');
                     }
                 } finally { closeSync(fd); }
                 syncDir(reports);

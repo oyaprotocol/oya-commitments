@@ -8,6 +8,7 @@ import { createLocalSigner } from '../signer.mjs';
 import { readJson, inboxUrl, positive, token } from './config.mjs';
 import { executionIdentity, validId } from './protocol.mjs';
 import { workerTarget } from '../public-settings.mjs';
+import { observeMycelium } from '../mycelium/runtime-error.mjs';
 import { workerHealthy } from '../health.mjs';
 import { createInboxClient, json } from './http.mjs';
 import { processWork } from './processor.mjs';
@@ -136,13 +137,7 @@ async function main() {
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
     const log = safeLogger(record => console.log(JSON.stringify(record)));
-    const observation = runDays && (async () => {
-        state.mycelium = 'running';
-        log({ event: 'mycelium_started' });
-        try { await runDays(controller.signal); } catch { /* Never forward file contents, URLs or credentials. */ }
-        state.mycelium = controller.signal.aborted ? 'stopped' : 'interrupted';
-        log({ event: 'mycelium_' + state.mycelium });
-    })();
+    const observation = runDays && observeMycelium(runDays, controller.signal, state, log);
     try { await runWorker({ api, config, target, allowedSigners, signer, signal: controller.signal,
         pollIntervalMs, state, log }); }
     finally {

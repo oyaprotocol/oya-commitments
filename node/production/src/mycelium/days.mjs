@@ -1,3 +1,4 @@
+import { MyceliumRuntimeError } from './runtime-error.mjs';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { getAddress } from 'ethers';
@@ -9,8 +10,10 @@ import { createMyceliumCheck } from './check.mjs';
 import { openDayJournal } from './journal.mjs';
 
 const HOUR = 3600_000, POLL = 30_000;
-// Leave clock-skew headroom below the inbox’s seven-day maximum. Persist the exact expiry.
-const SIGNAL_LIFETIME = MAX_JOB_LIFETIME_MS - 24 * HOUR;
+// Give new signals a day of clock-skew allowance beyond the observation hour.
+const SIGNAL_LIFETIME = 25 * HOUR;
+// Existing v1 plans pin this deadline in their signed jobs. Never migrate it on resume.
+const LEGACY_SIGNAL_LIFETIME = MAX_JOB_LIFETIME_MS - 24 * HOUR;
 const utcDay = ms => new Date(ms).toISOString().slice(0, 10);
 const wait = (ms, signal) => delay(ms, undefined, { signal });
 const terminal = new Set(['failed', 'expired', 'invalid_saved_job', 'evidence_mismatch', 'unverified']);
@@ -48,8 +51,8 @@ async function runDay({ journal, plan, roster, signer, settings, now, sleep, tra
     const currentRoutes = new Map(roster.map(peerDestination).map(route => [route.nodeAddress, route]));
     const designated = myceliumAddresses(roster).some(a => a.toLowerCase() === sender);
     if (plan.version !== 1 || day !== utcDay(start) || cutoff !== start + HOUR || interval !== POLL ||
-        expiresAt !== start + SIGNAL_LIFETIME || slots.size !== check.signals.length ||
-        !plan.roster.every(r => validId(r.requestId) && slots.has(r.nodeAddress))) throw new Error('Invalid Mycelium day journal.');
+        !(expiresAt === start + SIGNAL_LIFETIME || expiresAt === start + LEGACY_SIGNAL_LIFETIME) || slots.size !== check.signals.length ||
+        !plan.roster.every(r => validId(r.requestId) && slots.has(r.nodeAddress))) throw new MyceliumRuntimeError('checkpoint_damaged', 'Invalid Mycelium day journal.');
     const deadline = new Error('Mycelium observation cutoff reached.');
     const revoked = new Error('Mycelium submission no longer authorized.');
     const clock = new AbortController();
@@ -57,7 +60,7 @@ async function runDay({ journal, plan, roster, signer, settings, now, sleep, tra
     const timer = setTimeout(() => clock.abort(deadline), Math.max(0, cutoff - now()));
     function gate() {
         parent.throwIfAborted();
-        if (now() < start) throw new Error('Clock precedes the Mycelium day start.');
+        if (now() < start) throw new MyceliumRuntimeError('clock_before_start', 'Clock precedes the Mycelium day start.');
         if (now() >= cutoff) clock.abort(deadline);
         signal.throwIfAborted();
     }
@@ -102,6 +105,11 @@ async function runDay({ journal, plan, roster, signer, settings, now, sleep, tra
             gate();
             // A witnessed local refusal is not an ambiguous receiver reply. Do not disclose the job via status.
             if (!dispatched) { update(node, { phase: 'done', last: 'not_dispatched' }); return; }
+            // Only explicit request rejection: invalid input/authorization, size or media type.
+            // Other responses (including intermediary timeouts) may follow an accepted POST.
+            if (result.outcome === 'http_error' && [400, 403, 413, 415].includes(result.httpStatus)) {
+                update(node, { phase: 'done', last: 'refused' }); return;
+            }
             // A jobs response (even 'logged') is never publication evidence.
             update(node, { phase: ['failed', 'expired'].includes(result.execution) ? 'done' : 'observe',
                 last: result.admission === 'reported' ? result.execution : result.outcome,
@@ -113,12 +121,12 @@ async function runDay({ journal, plan, roster, signer, settings, now, sleep, tra
             update(node, { phase: 'done', last: 'dispatch_unconfirmed' });
             return;
         }
-        if (state.phase !== 'observe') throw new Error('Invalid Mycelium receiver phase.');
+        if (state.phase !== 'observe') throw new MyceliumRuntimeError('checkpoint_damaged', 'Invalid Mycelium receiver phase.');
         update(node, { nextPollAt: now() + interval });
         const result = await bounded(signal, () => check.observe(node, file, { signal, check: gate, transport,
             checkSaved(saved) {
                 if (saved.job.requestId !== requestId || saved.job.expiresAt !== expiresAt ||
-                    digest(saved) !== state.savedDigest) throw new Error('Saved Mycelium request identity changed.');
+                    digest(saved) !== state.savedDigest) throw new MyceliumRuntimeError('saved_job_mismatch', 'Saved Mycelium request identity changed.');
             } }));
         gate(); // A late or aborted read cannot enter the report.
         update(node, { phase: result.tx || terminal.has(result.status) ? 'done' : 'observe',
@@ -175,7 +183,7 @@ export async function runMyceliumDays({ directory, roster, signer, settings, sig
             }
             const { plan } = run;
             if (plan.sender !== identity.sender || plan.chainId !== chainId || plan.ledgerContract !== ledgerContract) {
-                throw new Error('Mycelium day identity changed.');
+                throw new MyceliumRuntimeError('identity_mismatch', 'Mycelium day identity changed.');
             }
             if (run.frozen === null) {
                 run.frozen = await runDay({ journal, plan, roster, signer, settings, now, sleep, transport, parent: signal });
