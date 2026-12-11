@@ -114,9 +114,12 @@ jobs:
         working-directory: packages
         run: npm ci
 
-      - name: Build packages
+      - name: Rebuild packages without checked-in output
         working-directory: packages
-        run: npm run build
+        shell: bash
+        run: |
+          git ls-files -z -- ':(glob)*/dist/**' | xargs -0 rm -f --
+          npm run build -- --force
 
       - name: Verify package build output is fresh
         run: |
