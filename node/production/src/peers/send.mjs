@@ -132,7 +132,10 @@ async function prepareJob({ registryFile, nodeAddress, textFile, key }, { signal
 }
 
 /** Send as the selected node, retaining a discoverable recovery file before HTTP. */
-export async function sendFromNode(nodeAddress, textFile, { env = process.env, transport, signal, check } = {}) {
+export async function sendFromNode(nodeAddress, textFile, { env = process.env, transport, signal, check, saveAs } = {}) {
+    if (saveAs !== undefined && (typeof saveAs !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}\.json$/.test(saveAs))) {
+        fail('invalid_recovery_name');
+    }
     let settings, saved;
     try {
         signal?.throwIfAborted();
@@ -140,11 +143,12 @@ export async function sendFromNode(nodeAddress, textFile, { env = process.env, t
         signal?.throwIfAborted();
         saved = await prepareJob({ ...settings, nodeAddress, textFile }, { signal, check });
     } catch { fail('invalid_node_settings_or_input'); }
-    const savedFile = join(settings.directory, 'peer-outbox', `${saved.job.requestId}.json`);
+    const savedFile = join(settings.directory, 'peer-outbox', saveAs ?? `${saved.job.requestId}.json`);
     try {
         await prepareOutbox(settings.directory);
         await saveNew(savedFile, saved);
-    } catch {
+    } catch (cause) {
+        if (saveAs !== undefined && cause.code === 'EEXIST') fail('recovery_name_in_use');
         const error = new PeerSendError('save_failed');
         error.savedFile = savedFile; // May be partial or absent. Preserve it for inspection.
         throw error;

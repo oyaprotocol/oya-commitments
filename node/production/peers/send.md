@@ -14,13 +14,29 @@ node node/production/src/peers/client.mjs send RECIPIENT TEXT_FILE
 
 - **Identity:** `$OYA_LOCAL_DIR/node.env`, with the existing literal `OYA_NODE_PRIVATE_KEY`. Both message and request signatures are made as the node itself. Agent keys, worker tokens, Keychain and ambient key variables are not consulted. Missing or invalid node credentials fail closed; no identity is generated. This signs a message, not an Ethereum transaction.
 - **Registry:** `peers.registryFile` from `$OYA_LOCAL_DIR/worker.json`, resolved relative to that directory. When `peers` is absent from valid worker settings, use the public `peers/testnet-directory.json` packaged with this checkout/image. An invalid configured snapshot never falls back. No list is fetched automatically. The bundled list can be empty or older than upstream; review and install a snapshot using the [registry guide](README.md). Enabling `peers` in worker settings also enables registry-based reception, so preserve your authorization policy rather than adding it just to choose an outgoing list. Use the explicit interface below for an independent outgoing snapshot.
-- **Recovery:** `$OYA_LOCAL_DIR/peer-outbox/REQUEST_ID.json`, created exclusively with mode 0600. The managed directory is mode 0700. Its creation, the file, and its parent are synchronized before the single HTTP request. The result includes the absolute `savedFile` path, including for unknown delivery. A `save_failed` error includes the intended path, which may be absent, partial or complete.
+- **Recovery:** By default, `$OYA_LOCAL_DIR/peer-outbox/REQUEST_ID.json`, created exclusively with mode 0600. The managed directory is mode 0700. Its creation, the file, and its parent are synchronized before the single HTTP request. The result includes the absolute `savedFile` path, including for unknown delivery. A `save_failed` error includes the intended path, which may be absent, partial or complete.
 
 The selected installation, secret file and existing outbox must belong to the current user and have no group/other permissions. Secret symlinks, hard links, nonregular files, symlinked installation/outbox entries and malformed or duplicate secret entries are rejected. Worker settings are bounded to 1 MiB and secrets to 16 KiB. Only the identity and peer-selection fields are needed; the command does not validate or start the full worker configuration. Use trusted parent directories: these checks do not defend against another process running as your user or root.
 
 The receiver must authorize the **node's public address**, rather than a separate agent address. Nodes without an existing node identity (for example an IPFS-only installation with an empty `node.env`) cannot use this shortcut. Installations with different credential layouts should use the explicit interface without copying credentials into this layout just for sending.
 
-After an uncertain result, use `status SAVED_FILE`, then explicitly choose `retry SAVED_FILE`. If the process exits before printing its result, inspect `peer-outbox` to find the saved request. Never rerun `send` as recovery: every deliberate new send creates a new request. Keep recovery files until the outcome is reconciled; there is no automatic resend or cleanup.
+To know the recovery path **before** a send, choose a fresh filename for that invocation:
+
+```sh
+node node/production/src/peers/client.mjs send RECIPIENT TEXT_FILE --save-as first-check.json
+```
+
+If the sender exits before printing a result, ask for the status of that file:
+
+```sh
+node node/production/src/peers/client.mjs status "$OYA_LOCAL_DIR/peer-outbox/first-check.json"
+```
+
+If `send` reports `save_failed`, that invocation did not submit. If you find the file missing after a crash, or `status` reports `invalid_saved_job`, you cannot tell from the file whether the inbox received the request. Check with the recipient before starting a new send: a fresh send could duplicate the first one.
+
+Use a `.json` filename with a 1–64 character stem: lowercase ASCII letters, digits, hyphens or underscores, starting with a letter or digit. An existing name causes `recovery_name_in_use` before submission. Preserve the existing file; it may belong to another send. The name stays local. The signed request still gets a fresh random ID.
+
+Without `--save-as`, the filename is the request ID. If the result was lost, identical messages can correspond to different requests; do not guess based on text or the newest file. A saved request alone does not prove admission. Check `status` first and use `retry SAVED_FILE` only if you choose to resubmit that original request. Keep the file until the outcome is reconciled.
 
 ## Finite publication diagnostic
 
@@ -133,7 +149,7 @@ oya_peer() {
 oya_peer send RECIPIENT /private/text.txt
 ```
 
-Use the reviewed digest in the matching bundle's `image.txt` for `OYA_NODE_IMAGE`. This mounts the selected private installation read/write so recovery can be saved; use only a trusted image. `worker.json` registry paths must be accessible inside the container; relative paths work when the snapshot is in the installation directory. `savedFile` is returned as `/private/peer-outbox/REQUEST_ID.json`, corresponding to the same path under the host's `OYA_LOCAL_DIR`. `oya_peer status /private/peer-outbox/REQUEST_ID.json` needs no signing credentials. For tighter recovery-only mounts, use the read-only saved-file example below.
+Use the reviewed digest in the matching bundle's `image.txt` for `OYA_NODE_IMAGE`. This mounts the selected private installation read/write so recovery can be saved; use only a trusted image. `worker.json` registry paths must be accessible inside the container; relative paths work when the snapshot is in the installation directory. In the container, `savedFile` is `/private/peer-outbox/REQUEST_ID.json` by default or `/private/peer-outbox/NAME.json` with `--save-as NAME.json`. On the host the same file is under `$OYA_LOCAL_DIR/peer-outbox/`. `oya_peer status /private/peer-outbox/REQUEST_ID.json` needs no signing credentials. For tighter recovery-only mounts, use the read-only saved-file example below.
 
 Release bundles include this guide; executable modules and dependencies ship in the matching image. Use the reviewed digest from `image.txt`, and a private directory containing the reviewed registry, sender key and text. Set `OYA_NODE_IMAGE` to that digest and `PEER_PRIVATE_DIR` to the directory's absolute path. This command signs locally within the container and sends once:
 
@@ -174,4 +190,6 @@ const status = await peerJobStatus(result.savedFile);
 
 The diagnostic is importable as `testNode` from `src/peers/test-loop.mjs`: pass `{nodeAddress, textFile, settings, count, timeoutMs, execute: true}` and optional `{env, signal, transport}`. It returns the same summary as the CLI. `signal` also works with `sendFromNode` and `peerJobStatus`. Only callers explicitly requesting `peerJobStatus(file, {evidence: true})` receive validated `cid` and `transactionHash` fields for a reported `logged` state; these fields remain unverified remote claims.
 
-Local failures throw `PeerSendError` with a fixed safe `code` (`invalid_node_settings_or_input`, `invalid_input`, `invalid_saved_job`, `job_expired`, `save_failed`). `sendFromNode(nodeAddress, textFile, {env, transport})` accepts an optional environment object for an explicitly selected installation; by default it uses `process.env`. It never returns or persists the loaded key. Remote outcomes return the structured result above. The low-level functions accept an optional second argument `{transport}` with a Fetch-compatible function for testing. Production calls use the existing bounded inbox transport. The helper supplies no scheduler, fanout or retry policy; callers decide when to initiate a new request and must retain its saved file.
+The installed-node API accepts `sendFromNode(nodeAddress, textFile, {saveAs: 'first-check.json'})` to choose the local filename. `invalid_recovery_name` and `recovery_name_in_use` are local errors and do not return a saved job for that attempt.
+
+Local failures throw `PeerSendError` with a fixed safe `code` (for example `invalid_input`, `invalid_saved_job`, `job_expired` or `save_failed`). `sendFromNode(nodeAddress, textFile, {env, transport})` accepts an optional environment object for an explicitly selected installation; by default it uses `process.env`. It never returns or persists the loaded key. Remote outcomes return the structured result above. The low-level functions accept an optional second argument `{transport}` with a Fetch-compatible function for testing. Production calls use the existing bounded inbox transport. The helper supplies no scheduler, fanout or retry policy; callers decide when to initiate a new request and must retain its saved file.

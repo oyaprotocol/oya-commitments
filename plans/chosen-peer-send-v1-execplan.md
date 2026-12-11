@@ -8,6 +8,9 @@ An operator sends a text file with `send RECIPIENT TEXT_FILE`, selecting the rec
 
 ## Progress
 
+- [x] 2026-12-07: Reproduced the interrupted-send question from the [range-retention plan](bounded-range-retention-v1-execplan.md#next-feature--candidate-when-capacity-permits). Two installed-node senders sent the same text to the same loopback inbox. Both exited before printing. Their files contained the same signed message but distinct signed request IDs: status worked on either file, but neither invocation supplied its filename.
+- [x] 2026-12-07: Implemented `peer-outbox-named-recovery-v1`. Verified the named-file path under process interruption and concurrent use of one name.
+
 - [x] 2026-11-17: Reproduced the subsequent CI failure on merge `79ad8d8`. Upstream changed the ordinary job lifetime, invalidating this PR’s hardcoded 24-hour test expectation. Updated the assertion to follow `signJob` and corrected lifetime wording. Head tests pass 579/579 and the current-base merge tests pass 582/582.
 
 - [x] 2026-11-17: Corrected registry selection to read `worker.json` after review finding 4594037995. Updated the installed-node fixture and guide. All 65 focused and 579 production tests passed. Independent review passed 47 peer tests with no actionable findings.
@@ -39,6 +42,8 @@ The first image build with `--network=none` failed during the existing npm depen
 
 ## Decision Log
 
+- 2026-12-07 / Oya Gardener: Offer `--save-as NAME.json` on the installed-node sender. The five-argument sender already lets a caller pick an output path, but requires a separate key file and registry. Keep the installed sender’s filenames inside its private outbox and reuse its exclusive, synchronized write. A caller who needs to distinguish two invocations can name them before either starts. Searching by text afterward cannot distinguish deliberate repeats. The filename is local, not the signed request ID; see [dialogue Q028](../docs/gardener-dialogue.md#q028).
+
 - 2026-11-17 / Oya Gardener: Read routing settings from the existing `worker.json`, matching peer reception. Preserve node identity loading from `node.env`. Test fixtures must validate their node settings through the runtime parser so an invented configuration layout cannot mask an integration failure.
 
 - 2026-11-17 / Oya Gardener: Use the existing `OYA_LOCAL_DIR` installation selection, `worker.json` and literal `node.env` (`OYA_NODE_PRIVATE_KEY`) for simplified sends. Do not discover installations, read Keychain, fall back to an agent key, or merge ambient credentials. Use `peers.registryFile` relative to worker settings when configured, otherwise the packaged public registry. Save each validated job under an owner-only `peer-outbox` directory before HTTP and return its recovery filename. Keep explicit low-level calls compatible. This resolves the founder’s node-identity clarification without implementing the broader profile framework.
@@ -50,6 +55,8 @@ The first image build with `--network=none` failed during the existing npm depen
 - 2026-11-15 / Oya Gardener: Use an explicit registry path, address, key file, text file and fresh output file. No inferred destination, implicit fetch, scheduler, automatic retry or replacement request. Only HTTPS off-host; permit HTTP loopback for acceptance.
 
 ## Outcomes & Retrospective
+
+With `--save-as`, two senders could exit after admission without printing a byte. After removing the fixture key and settings, one status query on a preselected filename returned its original queued job. Both signed files were unchanged and the inbox saw no new submission. Two simultaneous sends using one filename produced one submission. Node 24.22.3 passed all 725 production tests, including the recovery tests in `test/peer-send-local.test.mjs` under `node/production`.
 
 The registry-source correction now exercises a schema-valid node configuration alongside the existing worker registry settings. All 579 production tests pass. Validation uses canonical private `TMPDIR` as described below. This correction was tested on the host; image execution results below are from the earlier implementation.
 
@@ -105,7 +112,7 @@ A new send must save an owner-only exact job before one POST; the fixture observ
 
 ## Idempotence and Recovery
 
-Managed sends return the fresh filename under `OYA_LOCAL_DIR/peer-outbox`; if no result was printed, inspect that directory before taking further action. Explicit low-level output filenames must be fresh. A write/sync failure leaves its artifact for inspection and sends nothing. Never overwrite a saved request. Status can inspect expired jobs; retry cannot extend expiry. After an uncertain send, retain the saved file and query status, then explicitly choose whether to retry the same job. Missing status does not prove non-publication. Signed jobs can be reused across authorized receivers sharing a target; no cross-node deduplication is promised. Protect local metadata from modification with a private parent directory.
+Managed sends save under `OYA_LOCAL_DIR/peer-outbox`. For recovery without stdout, select a unique `--save-as NAME.json` before sending. Query that file with `status` even if the signing key and registry are no longer available. A filename collision is a local refusal, not an acknowledgement of an earlier job. Explicit low-level output filenames must be fresh. A write/sync failure leaves its artifact for inspection and sends nothing. Never overwrite a saved request. Status can inspect expired jobs; retry cannot extend expiry. After an uncertain send, retain the saved file and query status, then explicitly choose whether to retry the same job. Missing status does not prove non-publication. Signed jobs can be reused across authorized receivers sharing a target; no cross-node deduplication is promised. Protect local metadata from modification with a private parent directory.
 
 ## Artifacts and Notes
 
@@ -113,7 +120,9 @@ Against the merge base `7da47ea4ce1b9677f8e9e7183a6c66056186fc10` with current u
 
 ## Next feature — candidate when capacity permits
 
-Candidate ID: `operator-profile-peer-send-v1`. Reuse `sendToPeer` through the operator profile CLI described in `node-operator-experience-execplan.md`, reducing repeated path arguments while retaining an explicit recipient. Deliver a profile-to-sender adapter and saved-job retry/status commands in the planned operator interface. Acceptance requires the same ordinary signed job and pinned destination, protected output before HTTP, and recovery after credentials or registry inputs become unavailable.
+The daily Mycelium restart experiment (`mycelium-daily-node-report-v1`) belongs to the [production plan](../node/production/mycelium-testnet-execplan.md). Choosing a recovery filename does not schedule or retry a send.
+
+Earlier candidate: `operator-profile-peer-send-v1`. Reuse `sendToPeer` through the operator profile CLI described in `node-operator-experience-execplan.md`, reducing repeated path arguments while retaining an explicit recipient. Deliver a profile-to-sender adapter and saved-job retry/status commands in the planned operator interface. Acceptance requires the same ordinary signed job and pinned destination, protected output before HTTP, and recovery after credentials or registry inputs become unavailable.
 
 Affected components are the planned operator CLI/profile loader, `src/peers/send.mjs`, and their tests and guides. Estimated budget is 600–1,200 added/deleted code lines. Dependencies are the broader plan's JavaScript migration/parity milestone and the reviewed sender API. Reassess ownership and readiness before selection. Tests should exercise role-aware profile validation, credential resolution, exact retries, rejected destination changes and unknown delivery. Preserve explicit send intent and saved evidence. The adapter must not imply that an endpoint response proves onchain logging.
 
