@@ -11,6 +11,9 @@ function parseArgs(argv) {
     const exclude = [];
 
     for (const arg of argv) {
+        if (arg === '--include=' || arg === '--exclude=') {
+            throw new Error(`Expected a filename pattern after ${arg}`);
+        }
         if (arg.startsWith('--include=')) {
             include.push(arg.slice('--include='.length));
             continue;
