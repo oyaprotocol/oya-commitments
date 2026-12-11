@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { runMyceliumDays } from '../src/mycelium/days.mjs';
 import { signJob, validateJob, MAX_JOB_LIFETIME_MS } from '../src/inbox/protocol.mjs';
-import { restoreFrozenReport } from '../src/mycelium/journal.mjs';
+import { openDayJournal, restoreFrozenReport } from '../src/mycelium/journal.mjs';
 import { services } from './fixtures/mycelium-services.mjs';
 
 const dayOf = ms => new Date(ms).toISOString().slice(0, 10);
@@ -18,8 +18,8 @@ async function setup(t, count = 1) {
     const f = await services(t);
     const directory = await mkdtemp(join(tmpdir(), 'mycelium-days-'));
     t.after(() => rm(directory, { recursive: true, force: true }));
-    // Use a recent completed UTC day in this simulated installation. The ordinary job is still unexpired.
-    const start = Date.parse(dayOf(Date.now() - 86400_000) + 'T12:00:00Z');
+    // Noon today keeps the simulated sweep on one UTC day and signed jobs valid on the real inbox clock.
+    const start = Date.parse(dayOf(Date.now()) + 'T12:00:00Z');
     const clock = { time: start };
     const opts = { directory, roster: f.nodes.slice(0, count), signer: f.reporter, settings: f.settings, now: () => clock.time };
     const day = dayOf(start), report = join(directory, 'reports', `${day}.json`);
@@ -118,6 +118,8 @@ test('same challenge in a different valid request and changed destination are re
 
 test('resume past cutoff freezes yesterday before starting today; no missed days are created', async t => {
     const { f, opts, clock, start, run, report, day } = await setup(t);
+    // The real inbox and signer must see the simulated dates during this multi-day jump.
+    t.mock.method(Date, 'now', () => clock.time);
     clock.time = start - 2 * 86400_000;
     const previous = dayOf(clock.time), file = join(opts.directory, 'reports', previous + '.json');
     await run({}, (_ms, c) => c.abort());
@@ -223,10 +225,55 @@ test('a receiver whose clock lags can accept the original signal and its expiry 
     const { opts, run, start, jobFile, noSigning } = await setup(t);
     await run({}, (_ms, c) => c.abort());
     const { job } = JSON.parse(await readFile(jobFile()));
-    assert.ok(job.expiresAt > start + 3600_000 && job.expiresAt < start + MAX_JOB_LIFETIME_MS);
+    assert.equal(job.expiresAt, start + 25 * 3600_000);
     await validateJob(job, { target: job.target, allowedSigners: [opts.signer.address], now: start - 1000 });
     await run({ signer: noSigning });
     assert.deepEqual(JSON.parse(await readFile(jobFile())).job, job);
+});
+
+for (const status of [400, 403, 413, 415]) test(`POST refusal ${status} ends the slot without a status request`, async t => {
+    const { opts, run, report } = await setup(t);
+    const paths = [];
+    await run({ transport: url => {
+        paths.push(new URL(url).pathname);
+        return new Response(null, { status });
+    } });
+    assert.equal(paths.length, 1);
+    assert.deepEqual(paths, ['/v1/jobs']);
+    assert.deepEqual(JSON.parse(await readFile(report)).unconfirmed,
+        [{ node: opts.signer.address.toLowerCase(), status: 'refused' }]);
+});
+
+for (const status of [408, 409, 429, 503]) test(`ambiguous POST ${status} is observed, never resent`, async t => {
+    const { run, report } = await setup(t);
+    const paths = [];
+    await run({ transport: async (url, req) => {
+        paths.push(new URL(url).pathname);
+        const admitted = await fetch(url, req);
+        return url.endsWith('/v1/jobs') ? new Response(null, { status }) : admitted;
+    } });
+    assert.deepEqual(paths, ['/v1/jobs', '/v1/status']);
+    assert.equal(JSON.parse(await readFile(report)).validated.length, 1);
+});
+
+test('a legacy six-day plan resumes observation with the unchanged signed envelope', async t => {
+    const { f, opts, run, day, start, jobFile, noSigning, report } = await setup(t);
+    const sender = opts.signer.address.toLowerCase(), { chainId, ledgerContract } = opts.settings;
+    const identity = { sender, chainId, ledgerContract: ledgerContract.toLowerCase() };
+    const expiresAt = start + MAX_JOB_LIFETIME_MS - 86400_000;
+    const journal = openDayJournal(opts.directory, identity);
+    try {
+        journal.create({ ...identity, version: 1, day, start, cutoff: start + 3600_000, interval: 30000, expiresAt,
+            roster: [{ nodeAddress: sender, url: opts.roster[0].url, target: opts.roster[0].target,
+                mycelium: true, requestId: '00000000-0000-4000-8000-000000000001' }] });
+    } finally { journal.close(); }
+    await run({}, (_ms, c) => c.abort());
+    const bytes = await readFile(jobFile()), { job } = JSON.parse(bytes);
+    assert.equal(job.expiresAt, expiresAt);
+    await run({ signer: noSigning });
+    assert.deepEqual(await readFile(jobFile()), bytes);
+    assert.deepEqual(f.submissions, [job.requestId]); assert.deepEqual(f.polls, [job.requestId]);
+    assert.equal(JSON.parse(await readFile(report)).validated.length, 1);
 });
 
 test('an offline operator can restore only a frozen report from an existing matching journal', async t => {
