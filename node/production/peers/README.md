@@ -32,6 +32,10 @@ node node/production/scripts/peer-directory.mjs list ./testnet-directory.json
 
 No dependency installation is needed. Release bundles include the registry, this guide and the helper. The bundled list reflects that release and may lag upstream; older releases without the helper can use a current source checkout. Use the updated upgrade helper for bundles containing these new public files.
 
+## Identify Mycelium senders
+
+From the repository root, run `node node/production/scripts/peer-directory.mjs mycelium` to list the Mycelium sender addresses in the bundled registry. To accept signals from a sender, add its address to `allowedSigners` on both the inbox and the worker. This permits publication and, in Ledger mode, spending gas.
+
 ## Fetch the updated list
 
 Once this feature is merged into upstream `main`, new or existing operators can retrieve the current list with:

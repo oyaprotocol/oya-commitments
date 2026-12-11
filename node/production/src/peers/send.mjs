@@ -7,6 +7,7 @@ import { nodeSendSettings, prepareOutbox } from './local.mjs';
 import { getAddress, Wallet } from 'ethers';
 import { readBounded } from './config.mjs';
 import { inboxUrl } from '../inbox/config.mjs';
+import { isMyceliumNode } from '../public-settings.mjs';
 import { createInboxClient } from '../inbox/http.mjs';
 import { InboxError, signJob, targetName, validateJob } from '../inbox/protocol.mjs';
 
@@ -24,7 +25,7 @@ function address(value) {
     return result;
 }
 
-function destination(record) {
+export function peerDestination(record) {
     if (!object(record) || typeof record.url !== 'string' || record.url.length > 4096 ||
         !/^https?:\/\/[^/\s?#@\\]+\/v1\/jobs$/.test(record.url)) throw new Error();
     const url = new URL(record.url);
@@ -40,10 +41,11 @@ async function selectDestination(registryFile, nodeAddress) {
     const matches = records.filter(record => {
         if (!object(record) || !['nodeAddress', 'url', 'target'].every(key =>
             typeof record[key] === 'string' && record[key].length > 0 && record[key].length <= 4096)) throw new Error();
+        isMyceliumNode(record);
         return address(record.nodeAddress) === selected;
     });
     if (matches.length !== 1) throw new Error();
-    return destination(matches[0]);
+    return peerDestination(matches[0]);
 }
 
 function messageText(text) {
@@ -55,7 +57,7 @@ async function validateSaved(saved, checkExpiry) {
     if (!keys(saved, 'destination,job,version') || saved.version !== 1 ||
         !keys(saved.destination, 'nodeAddress,origin,target')) throw new Error();
     const pinned = saved.destination;
-    const checked = destination({ nodeAddress: pinned.nodeAddress, url: `${pinned.origin}/v1/jobs`, target: pinned.target });
+    const checked = peerDestination({ nodeAddress: pinned.nodeAddress, url: `${pinned.origin}/v1/jobs`, target: pinned.target });
     if (checked.origin !== pinned.origin || checked.nodeAddress !== pinned.nodeAddress) throw new Error();
     messageText(saved.job?.message?.text);
     await validateJob(saved.job, { target: pinned.target, allowedSigners: [saved.job.message.signer], checkExpiry: false });
@@ -176,14 +178,16 @@ export function verifyPeerPublication(saved, { transactionHash, cid }, settings,
 }
 
 /** Observe one saved job, without a new signature or submission. */
-export async function loggedPeerJobStatus(savedFile, settings) {
+export async function loggedPeerJobStatus(savedFile, settings, { signal, checkSaved } = {}) {
     let config;
     try { config = structuredClone(settings); ledgerEvidenceSettings(config); }
     catch { fail('invalid_evidence_settings'); }
     const saved = await loadSaved(savedFile);
-    const reported = await request(saved, 'status', undefined, { evidence: true });
+    // A scheduled caller can bind the saved destination and text before showing its signed job to that peer.
+    checkSaved?.(saved);
+    const reported = await request(saved, 'status', undefined, { evidence: true, signal });
     if (reported.execution !== 'logged') return { reported, evidence: { status: 'not_checked' } };
-    const evidence = await verifyPeerPublication(saved, reported, config);
+    const evidence = await verifyPeerPublication(saved, reported, config, signal);
     // An expected byte digest alone cannot bind a non-raw CID to the retrieved bytes.
     if (evidence.status === 'verified' && evidence.checks.cidBinding !== 'verified') {
         return { reported, evidence: { ...evidence, status: 'partial', reason: 'content_integrity_unsupported' } };

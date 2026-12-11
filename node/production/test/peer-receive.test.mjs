@@ -41,7 +41,7 @@ test('registry authorization is opt-in, bounded, immutable and independent of re
     assert.equal(peers.members.length, 1);
     assert.deepEqual((await loadPeers(config, file)).members, []);
     for (const invalid of [{}, [null], [{ ...record, url: '' }], [{ ...record, nodeAddress: 'invalid' }],
-        [{ ...record, nodeAddress: '0x' + '0'.repeat(40) }], Array(1001).fill(record)]) {
+        [{ ...record, nodeAddress: '0x' + '0'.repeat(40) }], [{ ...record, mycelium: 'true' }], Array(1001).fill(record)]) {
         await writeFile(join(dir, 'registry.json'), JSON.stringify(invalid));
         await assert.rejects(loadPeers(config, file));
     }

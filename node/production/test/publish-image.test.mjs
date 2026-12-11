@@ -137,6 +137,11 @@ mkdir "$3"
     });
     assert.equal(listed.status, 0, listed.stderr);
     assert.deepEqual(JSON.parse(listed.stdout), JSON.parse(directoryBytes));
+    const marked = spawnSync(process.execPath, [join(bundle, 'scripts/peer-directory.mjs'), 'mycelium'], {
+        cwd: f.directory, encoding: 'utf8', env: { PATH: '' },
+    });
+    assert.equal(marked.status, 0, marked.stderr);
+    assert.deepEqual(JSON.parse(marked.stdout), JSON.parse(directoryBytes).filter(n => n.mycelium === true).map(n => n.nodeAddress));
     assert.equal(statSync(join(bundle, 'peers/testnet-directory.json')).mode & 0o777, 0o644);
     assert.deepEqual(readdirSync(join(bundle, 'src')).sort(), ['defaults.mjs', 'gas-policy.mjs', 'health.mjs', 'ledger-log-positions.mjs', 'public-settings.mjs']);
     assert.equal(existsSync(join(bundle, 'node_modules')), false);
@@ -173,9 +178,10 @@ mkdir "$3"
     assert.notEqual(f.run().status, 0, 'must not overwrite previous release output');
 });
 
-test('runtime image allowlist includes shared public health dependencies', () => {
+test('runtime image allowlist includes public health dependencies and the Mycelium observer', () => {
     const rules = readFileSync(join(runtime, '.dockerignore'), 'utf8').split('\n');
-    for (const path of ['src/defaults.mjs', 'src/public-settings.mjs', 'src/health.mjs', 'src/ledger-log-positions.mjs']) {
+    for (const path of ['src/defaults.mjs', 'src/public-settings.mjs', 'src/health.mjs', 'src/ledger-log-positions.mjs',
+        'src/mycelium/', 'src/mycelium/check.mjs']) {
         assert.ok(rules.includes(`!${path}`), `${path} must be shipped to the runtime image`);
     }
 });

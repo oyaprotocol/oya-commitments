@@ -2,6 +2,7 @@ import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { getAddress } from 'ethers';
+import { isMyceliumNode } from '../public-settings.mjs';
 
 function address(value) {
     const result = getAddress(value).toLowerCase();
@@ -41,6 +42,7 @@ export async function loadPeers(config, configFile) {
     if (!Array.isArray(records) || records.length > 1000) throw new Error('Invalid peer registry.');
     const members = records.map(record => {
         if (!record || !['nodeAddress', 'url', 'target'].every(key => typeof record[key] === 'string' && record[key].length > 0 && record[key].length <= 4096)) throw new Error('Invalid peer record.');
+        isMyceliumNode(record);
         return address(record.nodeAddress);
     });
     return Object.freeze({ ...config.peers, members: Object.freeze([...new Set(members)]) });
