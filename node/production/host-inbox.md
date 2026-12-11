@@ -157,6 +157,10 @@ docker compose run --rm --no-deps inbox /config/inbox.json /run/secrets/inbox.js
 
 Schedule that command with your chosen scheduler if appropriate; it is not scheduled automatically. Pending/processing jobs are never pruned. Status becomes unavailable for pruned records, so archive completed results first if long-term history matters. Monitor database size, pending count, oldest job age, disk space, backups, and retry events. No automatic fee replacement, queue cancellation, or administration UI is included.
 
+### Back up the bundled database
+
+To [verify the copy](#verify-a-backup-copy), record a completed job that is still in the inbox: its target, request ID, status and any CID or transaction hash. Keep the record with your private backup notes.
+
 With the inbox `compose.env` loaded, set `backup_root` to a private directory for the bundled database backups. Each run writes to a new subdirectory and leaves earlier dumps intact:
 
 ```sh
@@ -170,9 +174,34 @@ mkdir -p "$backup_root" &&
   printf 'Backup: %s\n' "$backup_dir/oya-inbox.dump"
 ```
 
-Copy the printed `.dump` to protected storage on another device. A `.partial` file is an unfinished attempt. The catalog check is not a restore test: restore the copy into an isolated database and verify the expected job state. Back up settings and credentials separately.
+Copy the printed `.dump` to protected storage on another device. A `.partial` file is an unfinished attempt. Back up settings and credentials separately.
 
 Provider backups are also suitable if they preserve the required recovery point. Never delete `postgres-data` during an update. Changing `postgres-password` on disk does not rotate an already initialized PostgreSQL account; rotate the database account and connection secret together.
+
+### Verify a backup copy
+
+A readable catalog does not prove the job data can be restored. On the recovery device, use a local Docker daemon with protected storage and enough space for the restored database. Restore only a trusted dump: it can execute SQL. Keep restore errors private because they can include row data.
+
+Set `dump` to the copied `.dump` file and `pg_image` to the full digest-pinned PostgreSQL `image:` from the matching bundle's [database overlay](inbox/compose.postgres.yaml). Set `target` and `request_id` from your backup notes.
+
+```sh
+job_sql="SELECT target, request_id, status, cid, transaction_data->>'transactionHash'
+         FROM oya_inbox_jobs WHERE target = :'target' AND request_id = :'id';"
+docker run --rm -i --network none --log-driver none --user postgres "${pg_image:?}" sh -ec '
+  initdb --auth-local=peer --auth-host=reject >/dev/null
+  pg_ctl -l /dev/null -o "-c listen_addresses=" -w start >/dev/null
+  createuser oya
+  createdb --template=template0 --owner=oya oya
+  pg_restore --exit-on-error -d oya
+  row=$(printf "%s\n" "$1" | psql -Xt --csv -d oya -v ON_ERROR_STOP=1 -v target="$2" -v id="$3")
+  [ -n "$row" ] || { echo "Job not found in backup" >&2; exit 1; }
+  printf "%s\n" "$row"
+' restore "$job_sql" "${target:?}" "${request_id:?}" < "${dump:?}"
+```
+
+The output is one CSV row: target, request ID, status, CID and transaction hash. An empty checkpoint field means none was saved. Mark the drill successful only if the command succeeds and the row matches your record. Docker removes the temporary container and its anonymous database volume on exit.
+
+### Upgrade or migrate the live database
 
 For an upgrade, follow [Verified release upgrades](upgrade-node.md). Review migration notes, preview both roles, stop all workers, then apply the inbox upgrade with the explicit coordination acknowledgement. The helper verifies the selected image/bundle, retains configuration and storage, takes and checks a PostgreSQL dump while the inbox is stopped, and recreates only the application service. Check inbox health, public HTTPS and existing job state before applying/resuming workers at the same release. External databases and schema/storage migrations need a separate reviewed procedure. An older image cannot undo an incompatible database migration.
 
