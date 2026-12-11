@@ -1,0 +1,14 @@
+# Add to the existing inbox/compose.worker.yaml project. Keep its entrypoint and health check.
+services:
+  node:
+    command: [/config/node.json, /run/secrets/node.env, /config/worker.json, /run/secrets/worker.json, --mycelium-days, /var/lib/oya/mycelium, /run/secrets/mycelium-evidence.json]
+    volumes:
+      - type: bind
+        source: ${OYA_LOCAL_DIR:?Select the existing private worker installation}/mycelium
+        target: /var/lib/oya/mycelium
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${OYA_LOCAL_DIR:?Select the existing private worker installation}/mycelium-evidence.json
+        target: /run/secrets/mycelium-evidence.json
+        read_only: true
+        bind: {create_host_path: false}

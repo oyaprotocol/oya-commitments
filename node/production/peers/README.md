@@ -36,6 +36,28 @@ No dependency installation is needed. Release bundles include the registry, this
 
 From the repository root, run `node node/production/scripts/peer-directory.mjs mycelium` to list the Mycelium sender addresses in the bundled registry. To accept signals from a sender, add its address to `allowedSigners` on both the inbox and the worker. This permits publication and, in Ledger mode, spending gas.
 
+## Run the local Mycelium day check on a designated worker
+
+Use the **existing inbox worker** from [Run locally](../run-locally.md), with the matching image and extracted bundle. `mycelium` above must list the worker's node signer. An empty list means this release has no designated sender. The worker checks the official registry **in its image**, not `worker.peers.registryFile`. Its inbox origin and target must match its entry. Use the deployed Sepolia Ledger and one worker per signer. Direct, IPFS-only and batch runtimes do not support this option.
+
+While enabled, the worker attempts at most one ordinary signed signal per listed node per UTC day, including its own inbox. Obtain approval for the signals and the receivers' normal gas expenditure. To accept a sender, grant only that address on both inbox and worker. The overlay adds no grants. The check writes a **local report**, not a report transaction.
+
+1. Source the installation's saved `compose.env`. Keep its project, image pin, platform, private files and existing overlays. On **first** setup only, create `$OYA_LOCAL_DIR/mycelium` with `mkdir -m 700`. This persistent journal must be owned by the non-root container UID. On restart, use the same directory.
+2. In a private editor create `$OYA_LOCAL_DIR/mycelium-evidence.json` (worker-owned, mode 0600). For example, `{"rpcUrl":"https://rpc.example.invalid","ipfsUrl":"https://kubo-reader.example.invalid"}`. Replace both placeholders with trusted read endpoints: Sepolia JSON-RPC and a Kubo API that permits `POST /api/v0/cat`. Optional `rpcAuthorization` and `ipfsAuthorization` are separate read credentials; worker credentials are not copied. Use HTTPS or HTTP **loopback inside the worker's network namespace**. The worker's ordinary `http://ipfs:5001` writer URL is not an evidence reader. Do not expose Kubo's administration API to enable this check.
+3. With the existing worker's Compose environment loaded, select the additional file and recreate **only `node`**, using its normal stop/start procedure. For a file-backed worker:
+
+   ```sh
+   export COMPOSE_FILE="$COMPOSE_FILE:$OYA_BUNDLE_DIR/node/production/docker/compose.mycelium.yaml"
+   docker compose config --quiet
+   docker compose up -d --no-deps --force-recreate node
+   ```
+
+   For a Keychain-backed worker use its documented helper for stop/start with the same selection. Retain the selected files for future starts. Do not launch a second Compose project. Configuration, signer and evidence files stay read-only in the container; only the journal bind is writable by the worker.
+
+`GET /healthz` continues to describe the ordinary worker. The optional `mycelium` field is `running` while the day loop is active; `interrupted` means the check stopped but the worker can still process jobs. Inspect `$OYA_LOCAL_DIR/mycelium/reports/YYYY-MM-DD.json` for the frozen UTC day's verified hashes and unconfirmed nodes. After an interruption, stop cleanly and resume with the same identity and complete journal. Recovery uses the original requests and one-hour cutoff. Do not resubmit, delete partial files, restore a stale backup, or start another observer against a different journal. If journal ownership or history is uncertain, leave the check disabled and reconcile first.
+
+To disable, cleanly stop the worker, restore its original Compose selection and recreate only `node`, preserving the journal. The automated upgrader does not support an active writable-journal overlay; follow [the upgrade guide](../upgrade-node.md) with the ordinary worker configuration before opting in again.
+
 ## Fetch the updated list
 
 Once this feature is merged into upstream `main`, new or existing operators can retrieve the current list with:

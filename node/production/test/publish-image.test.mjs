@@ -109,6 +109,9 @@ mkdir "$3"
 : > "$3/node.env"
 `, 'extract-bundle', join(f.output, 'oya-node-v0.1.0.tar.gz'), unpacked, privateDirectory]);
     const bundle = join(unpacked, 'node/production');
+    for (const path of ['peers/README.md', 'docker/compose.mycelium.yaml', 'inbox/compose.worker.yaml']) {
+        assert.deepEqual(readFileSync(join(bundle, path)), readFileSync(join(f.source, path)));
+    }
     assert.equal(readFileSync(join(bundle, 'peers/receive.md'), 'utf8'), readFileSync(join(runtime, 'peers/receive.md'), 'utf8'));
     assert.equal(readFileSync(join(bundle, 'peers/send.md'), 'utf8'), readFileSync(join(runtime, 'peers/send.md'), 'utf8'));
     assert.equal(readFileSync(join(bundle, 'inbox/compose.peers.yaml'), 'utf8'), readFileSync(join(runtime, 'inbox/compose.peers.yaml'), 'utf8'));
@@ -128,7 +131,7 @@ mkdir "$3"
     assert.deepEqual(readdirSync(join(bundle, 'inbox')).sort(), ['Caddyfile', 'compose.https.yaml', 'compose.keychain-worker.yaml', 'compose.peers.yaml', 'compose.postgres.yaml',
         'compose.worker.yaml', 'compose.yaml', 'inbox.example.json', 'worker.example.json']);
     assert.deepEqual(readdirSync(join(bundle, 'scripts')).sort(), ['deploy-droplet-remote.sh', 'deploy-droplet.sh', 'gas-policy.mjs', 'keychain-worker.py', 'operator-balance.mjs', 'operator-history-view.mjs', 'operator-node.mjs', 'operator-profile.mjs', 'operator-status.mjs', 'operator-view.mjs', 'peer-directory.mjs', 'upgrade-node.py']);
-    assert.deepEqual(readdirSync(join(bundle, 'docker')).sort(), ['Caddyfile', 'compose.http.yaml', 'compose.testing.yaml', 'config.example.json', 'runtime.env.example']);
+    assert.deepEqual(readdirSync(join(bundle, 'docker')).sort(), ['Caddyfile', 'compose.http.yaml', 'compose.mycelium.yaml', 'compose.testing.yaml', 'config.example.json', 'runtime.env.example']);
     const directoryBytes = readFileSync(join(bundle, 'peers/testnet-directory.json'));
     assert.deepEqual(directoryBytes, readFileSync(join(f.source, 'peers/testnet-directory.json')));
     assert.deepEqual(readdirSync(join(bundle, 'peers')).sort(), ['README.md', 'receive.md', 'send.md', 'testnet-directory.json']);
@@ -181,8 +184,40 @@ mkdir "$3"
 test('runtime image allowlist includes public health dependencies and the Mycelium observer', () => {
     const rules = readFileSync(join(runtime, '.dockerignore'), 'utf8').split('\n');
     for (const path of ['src/defaults.mjs', 'src/public-settings.mjs', 'src/health.mjs', 'src/ledger-log-positions.mjs',
-        'src/mycelium/', 'src/mycelium/check.mjs']) {
+        'src/mycelium/', 'src/mycelium/check.mjs', 'src/mycelium/worker.mjs', 'src/mycelium/days.mjs', 'src/mycelium/journal.mjs', 'peers/testnet-directory.json']) {
         assert.ok(rules.includes(`!${path}`), `${path} must be shipped to the runtime image`);
+    }
+});
+
+test('extracted Mycelium overlay reuses the inbox worker with one private writable bind', t => {
+    if (spawnSync('docker', ['compose', 'version'], { stdio: 'ignore' }).status !== 0) return t.skip('Compose CLI not available');
+    const f = fixture(t);
+    const preview = f.run('', [repository, 'node-v0.1.0', f.output, '--dry-run']);
+    assert.equal(preview.status, 0, preview.stderr);
+    const unpacked = join(f.directory, 'unpacked'), local = join(f.directory, 'private');
+    mkdirSync(unpacked); mkdirSync(local, { mode: 0o700 });
+    execFileSync('tar', ['-xzpf', join(f.output, 'oya-node-v0.1.0.tar.gz'), '-C', unpacked]);
+    rmSync(f.checkout, { recursive: true });
+    const render = (...files) => JSON.parse(execFileSync('docker', ['compose', '-p', 'mycelium-fixture',
+        ...files.flatMap(file => ['-f', file]), 'config', '--format', 'json'], {
+        cwd: join(unpacked, 'node/production'), encoding: 'utf8',
+        env: { PATH: process.env.PATH, HOME: process.env.HOME, DOCKER_CONFIG: process.env.DOCKER_CONFIG,
+            OYA_LOCAL_DIR: local, OYA_NODE_IMAGE: `${repository}@${digest}` },
+    }));
+    const base = 'inbox/compose.worker.yaml', ordinary = render(base), selected = render(base, 'docker/compose.mycelium.yaml');
+    assert.deepEqual(Object.keys(ordinary.services).sort(), Object.keys(selected.services).sort());
+    const worker = ordinary.services.node, enabled = selected.services.node;
+    for (const field of ['entrypoint', 'healthcheck', 'user', 'image', 'cap_drop', 'security_opt', 'read_only']) {
+        assert.deepEqual(enabled[field], worker[field]);
+    }
+    assert.equal(enabled.read_only, true); assert.equal(enabled.user, '1000:1000');
+    assert.deepEqual(enabled.command, [...worker.command, '--mycelium-days', '/var/lib/oya/mycelium', '/run/secrets/mycelium-evidence.json']);
+    for (const mount of worker.volumes) assert.deepEqual(enabled.volumes.find(v => v.target === mount.target), mount);
+    assert.equal(enabled.volumes.length, worker.volumes.length + 2);
+    for (const [file, target, writable] of [['mycelium', enabled.command.at(-2), true], ['mycelium-evidence.json', enabled.command.at(-1), false]]) {
+        const mount = enabled.volumes.find(v => v.target === target);
+        assert.equal(mount.type, 'bind'); assert.equal(mount.source, join(local, file));
+        assert.equal(!mount.read_only, writable); assert.ok(!mount.bind?.create_host_path);
     }
 });
 

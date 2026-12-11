@@ -64,7 +64,7 @@ PUBLIC_FILES = {
         'run-direct.md', 'batch-logging.md', 'host-inbox.md', 'inbox-api.md', 'deploy-with-agent.md',
         'release-image.md', 'testnet-ledger.md', 'upgrade-node.md', 'image.txt',
         'docker/compose.http.yaml', 'docker/Caddyfile', 'docker/compose.testing.yaml',
-        'docker/config.example.json', 'docker/runtime.env.example',
+        'docker/config.example.json', 'docker/runtime.env.example', 'docker/compose.mycelium.yaml',
         'inbox/compose.yaml', 'inbox/compose.postgres.yaml', 'inbox/compose.https.yaml',
         'inbox/compose.worker.yaml', 'inbox/compose.keychain-worker.yaml', 'inbox/compose.peers.yaml',
         'inbox/Caddyfile', 'inbox/inbox.example.json', 'inbox/worker.example.json',
