@@ -8,6 +8,8 @@ Operator action: choose two mined block numbers, a verifier settings file, and a
 
 ## Progress
 
+- [x] 2026-12-06 05:10Z: The range command now identifies the expected archive file after verifying the event and block. A restore drill kept the report separate and ran the existing offline check against three files: intact bytes matched, an omitted file was unreadable, and altered bytes mismatched.
+
 - [x] 2026-11-25 03:33Z: Checked the pinned base, related branches, existing discovery, single-record save and offline check. Recorded operator action before implementation.
 - [x] 2026-11-25 03:37Z: Implemented retention and exercised partial success, retry, conflicting bytes and bounded rejection. On Node 26.12.1, 77/77 focused and 696/696 production tests passed, with no skips.
 
@@ -27,6 +29,8 @@ A candidate from discovery contains no CID. A retry must authenticate the receip
 On a 33-log block, whole-range retention wrote nothing. Keeping two records with the single-record verifier needed two input files and two commands. Retrying a good copy fetched it again and exited 3 because its destination already existed.
 
 ## Decision Log
+
+- 2026-12-06 (Oya Gardener): `retention-report-cids-v1` adds an optional `cid` to each existing result rather than a separate inventory command. Discovery positions do not identify local files. A receipt may already contain a CID when block verification fails, so only report it after the Ledger check succeeds and the block is in range. `outcome` still describes the bytes.
 
 - 2026-12-02 (Oya Gardener): After pemulis questioned the manual selection, use identical range endpoints to retain all returned positions in one block. Keep the aggregate guard for multi-block scans. A single discovery response is byte-bounded, but verification time and disk use grow with the number of records.
 
@@ -58,6 +62,8 @@ From the repository root run `npm --prefix node/production ci --ignore-scripts -
 
 ## Validation and Acceptance
 
+On December 6 the revised 33-record CLI test failed against unmodified `retain-range.mjs`: the rows had no CIDs. On Node 24.22.2, all 84 focused discovery and evidence tests passed after the change. Conflicts, unavailable bytes and content mismatches name the expected CID; a wrong block hash and an out-of-range receipt do not. The production suite passed 717/718. Its extracted-bundle history assertion also failed on unmodified main. A separate local run including #289 and the test-only fix from #284 passed 719/719.
+
 On December 2, the ordinary single-block CLI regression failed at discovery before the change. With 33 distinct loopback records it then reported one unavailable, fetched only that CID on retry, and made no content requests on the third run. The multi-block overflow check still stopped before receipt reads. All 703 production tests passed on Node 26.12.1 using the private temporary directory described below.
 
 On December 1, a disposable local chain mined 33 transactions into one block. Discovery returned all 33 positions. Selecting the first and last saved one file and reported the other missing. After restoring the missing content, the same command fetched only that file. A third run made no content requests. A separate fixture moved the transaction to another block and confirmed the original selection fetched nothing. With Node 24.22.3, 85/85 focused tests and 704/704 production tests passed.
@@ -80,6 +86,8 @@ Use `node node/production/src/retain-range.mjs FROM TO SETTINGS DIRECTORY` from 
 
 Reuse production Node dependencies and operator-selected RPC and Kubo (IPFS content service) settings. No signing identity is needed. Validation uses only synthetic loopback fixtures and temporary files.
 
-## Next feature — candidate when capacity permits
+## Candidates for investigation
+
+`ledger-range-provider-limits-discovery-v1` (investigation): discovery splits large ranges into 1,024-block requests. The [discovery guide](../node/production/inbox-api.md#find-ledger-records-to-verify) still asks operators to split again when a provider refuses a smaller range. Reproduce a provider limit with a loopback fixture and check whether operators encounter it before changing request behavior. Keep the single scan deadline and never return partial results as complete.
 
 `peer-outbox-interrupted-send-discovery-v1`: after the chosen-peer sender exits before printing its recovery path, can an operator identify the original job among several files without resending it? The [sender guide](../node/production/peers/send.md) directs them to `peer-outbox/` and `status SAVED_FILE`. Reproduce that sequence with synthetic jobs and a loopback inbox before proposing a change. Preserve the signed files. Do not expose the receiver's logs or use the synchronous direct API as a substitute for inbox status.
