@@ -11,83 +11,13 @@ import {
     resolveAgentDirectory,
     resolveAgentRef,
 } from './lib/cli-runtime.mjs';
+import { resolveIdentityRegistry } from './lib/identity-registry.mjs';
 
 loadScriptEnv();
 
 function formatCaip10(chainId, address) {
     return `eip155:${chainId}:${address.toLowerCase()}`;
 }
-
-const REGISTRY_BY_NETWORK = {
-    ethereum: {
-        identityRegistry: '0x8004A169FB4a3325136EB29fA0ceB6D2e539a432',
-        reputationRegistry: '0x8004BAa17C55a88189AE136b182e5fdA19dE9b63',
-    },
-    'ethereum-sepolia': {
-        identityRegistry: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
-        reputationRegistry: '0x8004B663056A597Dffe9eCcC1965A193B7388713',
-    },
-    base: {
-        identityRegistry: '0x8004A169FB4a3325136EB29fA0ceB6D2e539a432',
-        reputationRegistry: '0x8004BAa17C55a88189AE136b182e5fdA19dE9b63',
-    },
-    'base-sepolia': {
-        identityRegistry: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
-        reputationRegistry: '0x8004B663056A597Dffe9eCcC1965A193B7388713',
-    },
-    polygon: {
-        identityRegistry: '0x8004A169FB4a3325136EB29fA0ceB6D2e539a432',
-        reputationRegistry: '0x8004BAa17C55a88189AE136b182e5fdA19dE9b63',
-    },
-    'polygon-amoy': {
-        identityRegistry: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
-        reputationRegistry: '0x8004B663056A597Dffe9eCcC1965A193B7388713',
-    },
-    gnosis: {
-        identityRegistry: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
-        reputationRegistry: '0x8004B663056A597Dffe9eCcC1965A193B7388713',
-    },
-    scroll: {
-        identityRegistry: '0x8004A169FB4a3325136EB29fA0ceB6D2e539a432',
-        reputationRegistry: '0x8004BAa17C55a88189AE136b182e5fdA19dE9b63',
-    },
-    'scroll-testnet': {
-        identityRegistry: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
-        reputationRegistry: '0x8004B663056A597Dffe9eCcC1965A193B7388713',
-    },
-    monad: {
-        identityRegistry: '0x8004A169FB4a3325136EB29fA0ceB6D2e539a432',
-        reputationRegistry: '0x8004BAa17C55a88189AE136b182e5fdA19dE9b63',
-    },
-    'monad-testnet': {
-        identityRegistry: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
-        reputationRegistry: '0x8004B663056A597Dffe9eCcC1965A193B7388713',
-    },
-    bsc: {
-        identityRegistry: '0x8004A169FB4a3325136EB29fA0ceB6D2e539a432',
-        reputationRegistry: '0x8004BAa17C55a88189AE136b182e5fdA19dE9b63',
-    },
-    'bsc-testnet': {
-        identityRegistry: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
-        reputationRegistry: '0x8004B663056A597Dffe9eCcC1965A193B7388713',
-    },
-};
-
-const NETWORK_BY_CHAIN_ID = {
-    1: 'ethereum',
-    56: 'bsc',
-    97: 'bsc-testnet',
-    100: 'gnosis',
-    137: 'polygon',
-    143: 'monad',
-    80002: 'polygon-amoy',
-    8453: 'base',
-    84532: 'base-sepolia',
-    10143: 'monad-testnet',
-    11155111: 'ethereum-sepolia',
-    534351: 'scroll-testnet',
-    534352: 'scroll',
-};
 
 const identityRegistryAbi = [
     {
@@ -108,10 +38,6 @@ const identityRegistryAbi = [
         anonymous: false,
     },
 ];
-
-function inferRegistryNetworkFromChainId(chainId) {
-    return NETWORK_BY_CHAIN_ID[Number(chainId)];
-}
 
 async function main({
     argv = process.argv,
@@ -182,18 +108,7 @@ async function main({
             `Resolved chainId ${chainId} does not match RPC_URL chainId ${runtimeChainId}.`
         );
     }
-    const registryOverride = getArgValue('--agent-registry=', argv) ?? env.AGENT_REGISTRY;
-    const network =
-        getArgValue('--network=', argv) ??
-        env.AGENT_NETWORK ??
-        inferRegistryNetworkFromChainId(chainId);
-    const registry =
-        registryOverride ?? (network ? REGISTRY_BY_NETWORK[network]?.identityRegistry : undefined);
-    if (!registry) {
-        throw new Error(
-            `No IdentityRegistry configured for chainId ${chainId}. Provide --agent-registry or set AGENT_NETWORK.`
-        );
-    }
+    const registry = resolveIdentityRegistry(chainId, argv, env);
 
     const txHash = await walletClient.writeContract({
         address: getAddress(registry),
@@ -287,4 +202,4 @@ if (isDirectScriptExecution(import.meta.url)) {
 }
 
 export { main };
-export { inferRegistryNetworkFromChainId };
+export { inferRegistryNetworkFromChainId } from './lib/identity-registry.mjs';

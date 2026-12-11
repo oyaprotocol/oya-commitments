@@ -1111,6 +1111,8 @@ AGENT_ID=1 AGENT_WALLET=0x... \
 node agent/scripts/update-agent-metadata.mjs --agent=default
 ```
 
+The updater uses the same network and registry settings as registration. If you registered with a custom address, pass it again with `--agent-registry=<address>` or `AGENT_REGISTRY`. For an unmapped chain, the updater stops before writing `agent.json` unless you specify the registry or a known network.
+
 Register an agent on Sepolia (and update metadata in-place):
 
 ```bash
