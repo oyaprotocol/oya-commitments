@@ -36,5 +36,8 @@ src/**
 !src/peers/test-loop.mjs
 !src/mycelium/
 !src/mycelium/check.mjs
+!src/mycelium/days.mjs
+!src/mycelium/journal.mjs
+!src/mycelium/worker.mjs
 !peers/
 !peers/testnet-directory.json

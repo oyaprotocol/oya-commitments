@@ -1,0 +1,126 @@
+// The database owns the day clock, receiver slots and frozen bytes. The job directories
+// are independent one-way claims: even an older observation row cannot authorize a second send.
+import { DatabaseSync } from 'node:sqlite';
+import { closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync,
+    readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { join, resolve } from 'node:path';
+import { digest } from '../inbox/protocol.mjs';
+
+function syncDir(path) {
+    const fd = openSync(path, 'r');
+    try { fsyncSync(fd); } finally { closeSync(fd); }
+}
+function privatePath(path, directory) {
+    const st = lstatSync(path);
+    if (!(directory ? st.isDirectory() : st.isFile() && st.nlink === 1) || st.uid !== process.getuid() || (st.mode & 0o077)) {
+        throw new Error('Expected a private, owned Mycelium journal.');
+    }
+}
+function makeDir(path) {
+    try { mkdirSync(path, { mode: 0o700 }); }
+    catch (e) { if (e.code !== 'EEXIST') throw e; }
+    privatePath(path, true);
+}
+const encode = (key, data) => JSON.stringify({ data, checksum: digest([key, data]) });
+function decode(key, text) {
+    const { data, checksum } = JSON.parse(text);
+    if (digest([key, data]) !== checksum) throw new Error('Damaged Mycelium checkpoint.');
+    return data;
+}
+
+export function openDayJournal(directory, identity) {
+    directory = resolve(directory);
+    privatePath(directory, true);
+    const path = join(directory, 'days.sqlite'), jobs = join(directory, 'jobs'), reports = join(directory, 'reports');
+    try { privatePath(path, false); }
+    catch (e) {
+        if (e.code !== 'ENOENT') throw e;
+        if (readdirSync(directory).length) throw new Error('Missing Mycelium journal in a nonempty directory.');
+        closeSync(openSync(path, 'wx', 0o600));
+    }
+    const db = new DatabaseSync(path);
+    const stmt = sql => db.prepare(sql);
+    try {
+        // This connection keeps the OS lock across commits. Process death releases it without stealing a lease.
+        db.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA synchronous=EXTRA; PRAGMA fullfsync=ON; BEGIN EXCLUSIVE');
+        if (!stmt("SELECT 1 FROM sqlite_master WHERE name='owner'").get()) {
+            if (readdirSync(directory).some(n => !['days.sqlite', 'days.sqlite-journal'].includes(n))) {
+                throw new Error('Refusing to initialize over an existing Mycelium journal.');
+            }
+            db.exec(`CREATE TABLE owner(identity TEXT NOT NULL);
+                CREATE TABLE days(day TEXT PRIMARY KEY, plan TEXT NOT NULL, frozen TEXT, exported INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE slots(day TEXT NOT NULL, node TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(day,node));`);
+            stmt('INSERT INTO owner VALUES (?)').run(encode('owner', identity));
+        }
+        const owner = decode('owner', stmt('SELECT identity FROM owner').get().identity);
+        if (digest(owner) !== digest(identity)) throw new Error('Mycelium journal identity changed.');
+        db.exec('COMMIT');
+        if (stmt('SELECT 1 FROM days LIMIT 1').get()) {
+            privatePath(jobs, true); privatePath(reports, true);
+        } else {
+            makeDir(jobs); makeDir(reports); syncDir(directory);
+        }
+        return {
+            close: () => db.close(),
+            select(today) {
+                const row = stmt('SELECT * FROM days WHERE exported=0 OR day=? ORDER BY day LIMIT 1').get(today);
+                if (!row) return null;
+                return { plan: decode(row.day, row.plan), frozen: row.frozen === null ? null : decode(row.day, row.frozen) };
+            },
+            create(plan) {
+                const { day } = plan;
+                if (stmt('SELECT day FROM days WHERE day>=?').get(day) ||
+                    readdirSync(jobs).some(n => n.startsWith(`${day}-`)) || lstatSync(join(reports, `${day}.json`), { throwIfNoEntry: false })) {
+                    throw new Error('Refusing to recreate a Mycelium day.');
+                }
+                db.exec('BEGIN');
+                stmt('INSERT INTO days(day,plan) VALUES (?,?)').run(day, encode(day, plan));
+                const insert = stmt('INSERT INTO slots VALUES (?,?,?)');
+                for (const { nodeAddress: node } of plan.roster) {
+                    insert.run(day, node, encode([day, node], { phase: 'ready', last: 'not_attempted', nextPollAt: plan.start }));
+                }
+                db.exec('COMMIT');
+            },
+            slots(day) {
+                return new Map(stmt('SELECT node,state FROM slots WHERE day=?').all(day)
+                    .map(({ node, state }) => [node, decode([day, node], state)]));
+            },
+            update(day, node, state) {
+                if (stmt('UPDATE slots SET state=? WHERE day=? AND node=?').run(encode([day, node], state), day, node).changes !== 1) {
+                    throw new Error('Missing Mycelium receiver slot.');
+                }
+            },
+            claim(day, node) {
+                const slot = join(jobs, `${day}-${node}`);
+                try { mkdirSync(slot, { mode: 0o700 }); }
+                catch (e) { if (e.code === 'EEXIST') return false; throw e; }
+                syncDir(jobs);
+                return true;
+            },
+            file(day, node) { return join(jobs, `${day}-${node}`, 'job.json'); },
+            freeze(day, bytes) {
+                if (stmt('UPDATE days SET frozen=? WHERE day=? AND frozen IS NULL').run(encode(day, bytes), day).changes !== 1) {
+                    throw new Error('Mycelium report already frozen.');
+                }
+            },
+            export(day, bytes) {
+                const file = join(reports, `${day}.json`);
+                if (!lstatSync(file, { throwIfNoEntry: false })) {
+                    const tmp = join(reports, `.${randomUUID()}.tmp`), fd = openSync(tmp, 'wx', 0o600);
+                    try { writeFileSync(fd, bytes); fsyncSync(fd); } finally { closeSync(fd); }
+                    linkSync(tmp, file); unlinkSync(tmp);
+                }
+                const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+                try {
+                    const st = fstatSync(fd);
+                    if (!st.isFile() || st.size !== Buffer.byteLength(bytes) || !readFileSync(fd).equals(Buffer.from(bytes))) {
+                        throw new Error('Frozen report differs.');
+                    }
+                } finally { closeSync(fd); }
+                syncDir(reports);
+                stmt('UPDATE days SET exported=1 WHERE day=? AND exported=0').run(day);
+            },
+        };
+    } catch (error) { db.close(); throw error; }
+}

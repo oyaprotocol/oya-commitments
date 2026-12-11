@@ -10,6 +10,7 @@ export function createLocalSigner(privateKey) {
     }
     return Object.freeze({
         address: wallet.address,
+        signMessage: value => wallet.signMessage(value),
         async signTransaction(transaction, signal) {
             signal?.throwIfAborted();
             const rawTransaction = await wallet.signTransaction({ ...transaction, accessList: [] });
