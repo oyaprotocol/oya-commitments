@@ -56,6 +56,16 @@ While enabled, the worker attempts at most one ordinary signed signal per listed
 
 `GET /healthz` continues to describe the ordinary worker. The optional `mycelium` field is `running` while the day loop is active; `interrupted` means the check stopped but the worker can still process jobs. Inspect `$OYA_LOCAL_DIR/mycelium/reports/YYYY-MM-DD.json` for the frozen UTC day's verified hashes and unconfirmed nodes. After an interruption, stop cleanly and resume with the same identity and complete journal. Recovery uses the original requests and one-hour cutoff. Do not resubmit, delete partial files, restore a stale backup, or start another observer against a different journal. If journal ownership or history is uncertain, leave the check disabled and reconcile first.
 
+If the report was frozen but its file is missing, stop the worker. You can restore that file even after the sender loses its designation. From the existing worker environment, set `DAY` to the UTC date and `SENDER` to its public node address, then run:
+
+```sh
+docker run --rm --pull=never --network none --read-only --user "$OYA_CONTAINER_USER" \
+  --mount "type=bind,src=$OYA_LOCAL_DIR/mycelium,dst=/journal" --entrypoint node "$OYA_NODE_IMAGE" \
+  /app/src/mycelium/journal.mjs restore /journal "$DAY" "$SENDER"
+```
+
+This copies the exact frozen bytes from the matching journal to `reports/YYYY-MM-DD.json` without a key. A missing or unfinished day and a conflicting file are refused.
+
 To disable, cleanly stop the worker, restore its original Compose selection and recreate only `node`, preserving the journal. The automated upgrader does not support an active writable-journal overlay; follow [the upgrade guide](../upgrade-node.md) with the ordinary worker configuration before opting in again.
 
 ## Fetch the updated list

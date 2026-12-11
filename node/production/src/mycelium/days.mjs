@@ -9,6 +9,8 @@ import { createMyceliumCheck } from './check.mjs';
 import { openDayJournal } from './journal.mjs';
 
 const HOUR = 3600_000, POLL = 30_000;
+// Leave clock-skew headroom below the inbox’s seven-day maximum. Persist the exact expiry.
+const SIGNAL_LIFETIME = MAX_JOB_LIFETIME_MS - 24 * HOUR;
 const utcDay = ms => new Date(ms).toISOString().slice(0, 10);
 const wait = (ms, signal) => delay(ms, undefined, { signal });
 const terminal = new Set(['failed', 'expired', 'invalid_saved_job', 'evidence_mismatch', 'unverified']);
@@ -36,7 +38,7 @@ function newPlan({ sender, chainId, ledgerContract }, roster, start) {
         return { nodeAddress, url: `${origin}/v1/jobs`, target, mycelium: isMyceliumNode(record), requestId: randomUUID() };
     });
     return { version: 1, day, sender, chainId, ledgerContract, start, cutoff: start + HOUR, interval: POLL,
-        expiresAt: start + MAX_JOB_LIFETIME_MS, roster: routes };
+        expiresAt: start + SIGNAL_LIFETIME, roster: routes };
 }
 
 async function runDay({ journal, plan, roster, signer, settings, now, sleep, transport, parent }) {
@@ -46,7 +48,7 @@ async function runDay({ journal, plan, roster, signer, settings, now, sleep, tra
     const currentRoutes = new Map(roster.map(peerDestination).map(route => [route.nodeAddress, route]));
     const designated = myceliumAddresses(roster).some(a => a.toLowerCase() === sender);
     if (plan.version !== 1 || day !== utcDay(start) || cutoff !== start + HOUR || interval !== POLL ||
-        expiresAt !== start + MAX_JOB_LIFETIME_MS || slots.size !== check.signals.length ||
+        expiresAt !== start + SIGNAL_LIFETIME || slots.size !== check.signals.length ||
         !plan.roster.every(r => validId(r.requestId) && slots.has(r.nodeAddress))) throw new Error('Invalid Mycelium day journal.');
     const deadline = new Error('Mycelium observation cutoff reached.');
     const revoked = new Error('Mycelium submission no longer authorized.');

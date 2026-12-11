@@ -43,7 +43,7 @@ In the extracted-overlay rehearsal, a disposable designated worker was recreated
 
 ## Idempotence and Recovery
 
-`src/mycelium/journal.mjs` stores the UTC run in a private SQLite database. The exclusive lock is released when the process exits. A receiver's durable claim, signed job and dispatch checkpoint precede its single submission. Restart reads status instead of retrying submission. A crash before the POST can therefore leave a receiver unconfirmed. Status carries the signed job too: a removed or changed route must not receive it. Preserve the entire journal on a local filesystem. Never recreate or roll back the journal to resolve an ambiguous send.
+`src/mycelium/journal.mjs` stores the UTC run in a private SQLite database. The exclusive lock is released when the process exits. The original job expiry is six days from start, leaving room for receiver clock skew below the ordinary seven-day limit. A receiver's durable claim, signed job and dispatch checkpoint precede its single submission. Restart reads status instead of retrying submission. A crash before the POST can therefore leave a receiver unconfirmed. Status carries the signed job too: a removed or changed route must not receive it. Preserve the entire journal on a local filesystem. Never recreate or roll back the journal to resolve an ambiguous send. An offline restore can export an already-frozen day from the matching journal even after registry designation changes.
 
 ## Interfaces and Dependencies
 
