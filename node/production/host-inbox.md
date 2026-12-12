@@ -187,7 +187,7 @@ Set `dump` to the copied `.dump` file and `pg_image` to the full digest-pinned P
 ```sh
 job_sql="SELECT target, request_id, status, cid, transaction_data->>'transactionHash'
          FROM oya_inbox_jobs WHERE target = :'target' AND request_id = :'id';"
-docker run --rm -i --network none --log-driver none --user postgres "${pg_image:?}" sh -ec '
+docker run --rm -i --name oya-inbox-restore-drill --network none --log-driver none --user postgres "${pg_image:?}" sh -ec '
   initdb --auth-local=peer --auth-host=reject >/dev/null
   pg_ctl -l /dev/null -o "-c listen_addresses=" -w start >/dev/null
   createuser oya
@@ -199,7 +199,9 @@ docker run --rm -i --network none --log-driver none --user postgres "${pg_image:
 ' restore "$job_sql" "${target:?}" "${request_id:?}" < "${dump:?}"
 ```
 
-The output is one CSV row: target, request ID, status, CID and transaction hash. An empty checkpoint field means none was saved. Mark the drill successful only if the command succeeds and the row matches your record. Docker removes the temporary container and its anonymous database volume on exit.
+The output is one CSV row: target, request ID, status, CID and transaction hash. An empty checkpoint field means none was saved. Mark the drill successful only if the command succeeds and the row matches your record. On normal exit, Docker removes the drill container and its anonymous database volume.
+
+If the drill is interrupted, check `docker ps -a --filter name=oya-inbox-restore-drill --format '{{.ID}} {{.Names}} {{.Status}}'` once Docker is available. If your drill container remains, stop it by ID if running. If it still exists after stopping, use `docker rm -v <container-id>` on that container only.
 
 ### Upgrade or migrate the live database
 
