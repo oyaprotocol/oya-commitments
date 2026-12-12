@@ -147,6 +147,7 @@ npm --prefix agent ci --ignore-scripts
 Run the tests for the daemon you are changing. They use local fixtures and mocks, so you do not need a configured signer, an RPC endpoint or a running daemon.
 
 ```bash
+node node/scripts/test-shared-agent-import.mjs
 node node/scripts/test-message-publication-api.mjs
 node node/scripts/test-message-publication-store.mjs
 node node/scripts/test-message-publish-runtime.mjs
