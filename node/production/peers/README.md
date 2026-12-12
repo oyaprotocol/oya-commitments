@@ -51,17 +51,17 @@ To save a refreshed copy without losing an existing copy on a failed download, r
 ```sh
 # Set this to your checkout or extracted bundle root.
 OYA_SOURCE=/path/to/oya-source
-candidate=$(mktemp ./testnet-directory.XXXXXX) && {
-  if node "$OYA_SOURCE/node/production/scripts/peer-directory.mjs" fetch > "$candidate"; then
-    mv "$candidate" ./testnet-directory.json
-  else
-    rm -f "$candidate"
-    false
-  fi
-}
+(
+  umask 077
+  stage=$(mktemp -d ./testnet-directory.XXXXXX) || exit 1
+  candidate="$stage/testnet-directory.json"
+  trap 'rm -f "$candidate"; rmdir "$stage"' EXIT
+  node "$OYA_SOURCE/node/production/scripts/peer-directory.mjs" fetch > "$candidate" &&
+    mv -f "$candidate" .
+)
 ```
 
-The command itself writes no files; the shell saves and replaces the public list. Retry a failed fetch later or continue using the previous copy.
+The shell replaces `./testnet-directory.json` only after a successful fetch. If that name is a directory, the save fails and leaves it untouched. If it is a symlink, the move replaces the link itself.
 
 ## Send to one chosen node
 
