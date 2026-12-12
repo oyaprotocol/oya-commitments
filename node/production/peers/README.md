@@ -36,6 +36,52 @@ No dependency installation is needed. Release bundles include the registry, this
 
 From the repository root, run `node node/production/scripts/peer-directory.mjs mycelium` to list the Mycelium sender addresses in the bundled registry. To accept signals from a sender, add its address to `allowedSigners` on both the inbox and the worker. This permits publication and, in Ledger mode, spending gas.
 
+## Run the local Mycelium day check on a designated worker
+
+Use the **existing inbox worker** from [Run locally](../run-locally.md), with the matching image and extracted bundle. `mycelium` above must list the worker's node signer. An empty list means this release has no designated sender. The worker checks the official registry **in its image**, not `worker.peers.registryFile`. Its inbox origin and target must match its entry. Use the deployed Sepolia Ledger and one worker per signer. Direct, IPFS-only and batch runtimes do not support this option.
+
+While enabled, the worker attempts at most one ordinary signed signal per listed node per UTC day, including its own inbox. Obtain approval for the signals and the receivers' normal gas expenditure. To accept a sender, grant only that address on both inbox and worker. The overlay adds no grants. The check writes a **local report**, not a report transaction.
+
+1. Source the installation's saved `compose.env`. Keep its project, image pin, platform, private files and existing overlays. On **first** setup only, create `$OYA_LOCAL_DIR/mycelium` with `mkdir -m 700`. This persistent journal must be owned by the non-root container UID. On restart, use the same directory.
+2. In a private editor create `$OYA_LOCAL_DIR/mycelium-evidence.json` (worker-owned, mode 0600). For example, `{"rpcUrl":"https://rpc.example.invalid","ipfsUrl":"https://kubo-reader.example.invalid"}`. Replace both placeholders with trusted read endpoints: Sepolia JSON-RPC and a Kubo API that permits `POST /api/v0/cat`. Optional `rpcAuthorization` and `ipfsAuthorization` are separate read credentials; worker credentials are not copied. Use HTTPS or HTTP **loopback inside the worker's network namespace**. The worker's ordinary `http://ipfs:5001` writer URL is not an evidence reader. Do not expose Kubo's administration API to enable this check.
+3. With the existing worker's Compose environment loaded, select the additional file and recreate **only `node`**, using its normal stop/start procedure. For a file-backed worker:
+
+   ```sh
+   export COMPOSE_FILE="$COMPOSE_FILE:$OYA_BUNDLE_DIR/node/production/docker/compose.mycelium.yaml"
+   docker compose config --quiet
+   docker compose up -d --no-deps --force-recreate node
+   ```
+
+   For a Keychain-backed worker use its documented helper for stop/start with the same selection. Retain the selected files for future starts. Do not launch a second Compose project. Configuration, signer and evidence files stay read-only in the container; only the journal bind is writable by the worker.
+
+`GET /healthz` continues to describe the ordinary worker. The optional `mycelium` field is `running` while the day loop is active; `interrupted` means the check stopped but the worker can still process jobs. Use the Node 24 worker image or Node 24 for source-based journal recovery. Inspect `$OYA_LOCAL_DIR/mycelium/reports/YYYY-MM-DD.json` for the frozen UTC day's verified hashes and unconfirmed nodes. After an interruption, stop cleanly and resume with the same identity and complete journal. Recovery uses the original requests and one-hour cutoff. Do not resubmit, delete partial files, restore a stale backup, or start another observer against a different journal. If journal ownership or history is uncertain, leave the check disabled and reconcile first.
+
+In the report’s `unconfirmed` list, `refused` means the receiver explicitly rejected the single jobs POST (HTTP 400, 403, 413 or 415). For example, check the receiver’s sender allowlist after a 403. No status request follows a refusal. `timeout` means the one-hour cutoff arrived without a final result. Check `lastStatus` for the last observation. An ambiguous reply is not proof of rejection and does not trigger another submission.
+
+For a recognized interruption, `myceliumReason` in health and `reason` on the `mycelium_interrupted` log event identify the next check. An interruption without a reason is unclassified (including SQLite or filesystem errors); check storage access, disk space and whether another worker holds the journal before retrying.
+
+| Reason | What to do with the worker stopped |
+| --- | --- |
+| `saved_job_mismatch` | Compare the signed job with the original request and receiver. Reinstate only the exact original bytes from verified evidence; if unavailable, leave the check disabled. Do not delete the file to skip the receiver. |
+| `frozen_report_mismatch` | Preserve the conflicting report separately for investigation. After verifying the journal is authoritative, move the conflicting file aside and use the restore command below. |
+| `clock_before_start` | Verify the host UTC clock against a trusted source. Resume when the clock is correct and has reached the recorded start; do not change the checkpoint time. |
+| `checkpoint_damaged` | Preserve the complete journal and reconcile the affected day with its original jobs and receiver records. Do not hand-edit rows or restart from an older copy. |
+| `identity_mismatch` | Verify the original sender, chain, contract and journal mount. Resume only with the matching configuration. |
+| `journal_conflict` | Verify the mount and the day history across the database, claims and reports. Do not initialize a replacement database or recreate the day. |
+| `journal_permissions` | Verify the mounted paths, file types, hard links, owner and private modes before restoring access for the worker. |
+
+If the report was frozen but its file is missing, stop the worker. You can restore that file even after the sender loses its designation. From the existing worker environment, set `DAY` to the UTC date and `SENDER` to its public node address, then run:
+
+```sh
+docker run --rm --pull=never --network none --read-only --user "$OYA_CONTAINER_USER" \
+  --mount "type=bind,src=$OYA_LOCAL_DIR/mycelium,dst=/journal" --entrypoint node "$OYA_NODE_IMAGE" \
+  /app/src/mycelium/journal.mjs restore /journal "$DAY" "$SENDER"
+```
+
+This copies the exact frozen bytes from the matching journal to `reports/YYYY-MM-DD.json` without a key. A missing or unfinished day and a conflicting file are refused. If restore prints a `Reason`, use the matching row in the table above.
+
+To disable, cleanly stop the worker, restore its original Compose selection and recreate only `node`, preserving the journal. The automated upgrader does not support an active writable-journal overlay; follow [the upgrade guide](../upgrade-node.md) with the ordinary worker configuration before opting in again.
+
 ## Fetch the updated list
 
 Once this feature is merged into upstream `main`, new or existing operators can retrieve the current list with:
