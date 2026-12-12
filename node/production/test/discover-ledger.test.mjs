@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
+import { Interface, id } from 'ethers';
 import { discoverLedger } from '../src/discover-ledger.mjs';
 
 const ledger = `0x${'11'.repeat(20)}`;
@@ -25,7 +26,7 @@ async function fixture(t) {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     t.after(() => { server.closeAllConnections(); server.close(); });
     const rpcUrl = `http://127.0.0.1:${server.address().port}`;
-    const scan = (from = 5, to = 8, limit) => discoverLedger(from, to, { chainId: 1, ledgerContract: ledger, rpcUrl, ipfsUrl: rpcUrl }, limit);
+    const scan = (from = 5, to = 8, limit, cid) => discoverLedger(from, to, { chainId: 1, ledgerContract: ledger, rpcUrl, ipfsUrl: rpcUrl }, limit, cid);
     return { results, calls, scan, rpcUrl };
 }
 
@@ -38,6 +39,46 @@ test('returns verifier records in chain order from a single address and topic qu
     assert.deepEqual(calls[2].params, [{ fromBlock: '0x5', toBlock: '0x8', address: ledger, topics: [topic] }]);
     results.eth_getLogs = [];
     assert.deepEqual(await scan(), []);
+});
+
+const cid = 'bafkreieavmhzjt7jxlr7wimq2t4kic6gzoylrbvanocxpid2vvhsfvv37y';
+const otherCid = 'bafkreid3dn3d52hwf24i4r2cu5qpsewqwgn42wfsxfejtf4exlgblj7u24';
+const abi = new Interface(['event Log(address indexed node, bytes32 indexed cidKeccak256Hash, string cid)']);
+const event = value => ({ ...log, ...abi.encodeEventLog('Log', [ledger, id(value), value]) });
+
+test('finds repeated CID claims in a block too large to enumerate', async t => {
+    const { results, calls, rpcUrl } = await fixture(t);
+    const match = event(cid), unrelated = event(otherCid);
+    const block = Array.from({ length: 250 }, (_, i) => ({ ...([6, 99].includes(i) ? match : unrelated), logIndex: `0x${i.toString(16)}` }));
+    results.eth_getLogs = ({ params: [filter] }) => filter.topics.length === 1 ? block : block.filter(row => row.topics[2] === filter.topics[2]).reverse();
+    const cwd = await mkdtemp(join(tmpdir(), 'discovery-'));
+    t.after(() => rm(cwd, { recursive: true, force: true }));
+    const settings = join(cwd, 'reader.json');
+    await writeFile(settings, JSON.stringify({ chainId: 1, ledgerContract: ledger, rpcUrl, ipfsUrl: rpcUrl }));
+    const cli = fileURLToPath(new URL('../src/discover-ledger.mjs', import.meta.url));
+    const run = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { cwd, env: { OYA_LEDGER_EVIDENCE_SETTINGS: settings } });
+    await assert.rejects(run('5', '5'), e => e.code === 1 && e.stdout === '');
+    const { stdout } = await run('--cid', cid, '5', '5');
+    assert.deepEqual(JSON.parse(stdout), [6, 99].map(logIndex => ({ transactionHash: tx, logIndex, cid })));
+    assert.deepEqual(calls.at(-1).params, [{ fromBlock: '0x5', toBlock: '0x5', address: ledger, topics: [topic, null, id(cid)] }]);
+    results.eth_getLogs = [];
+    assert.deepEqual(JSON.parse((await run('--cid', cid, '5', '5', settings)).stdout), []);
+    const before = calls.length;
+    await assert.rejects(run('--cid', 'not-a-cid', '5', '5'), e => e.code === 1 && e.stdout === '');
+    assert.equal(calls.length, before);
+});
+
+test('rejects a whole CID lookup on contradictory event data or a later failed chunk', async t => {
+    const { results, scan, calls } = await fixture(t);
+    const valid = event(cid);
+    for (const bad of [event(otherCid), { ...valid, data: event(otherCid).data }, { ...valid, removed: true }]) {
+        results.eth_getLogs = [valid, { ...bad, logIndex: '0x2' }];
+        await assert.rejects(scan(5, 8, undefined, cid), /5-8/);
+    }
+    results.eth_blockNumber = '0x403';
+    results.eth_getLogs = ({ params: [filter] }) => filter.fromBlock === '0x0' ? [valid] : null;
+    await assert.rejects(scan(0, 1027, undefined, cid), /1024-1027/);
+    assert.deepEqual(calls.slice(-2).map(c => c.params[0].topics), [[topic, null, id(cid)], [topic, null, id(cid)]]);
 });
 
 test('chunks adjacent ranges and rejects incomplete or over-limit scans', async t => {
