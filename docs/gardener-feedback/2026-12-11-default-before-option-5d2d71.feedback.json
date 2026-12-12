@@ -1,0 +1,24 @@
+{
+  "schema": "oya-gardener-feedback/v1",
+  "id": "2026-12-11-default-before-option-5d2d71",
+  "summary": "Before adding an operator option, check what the default already handles and whether the remaining gap warrants another choice.",
+  "evidence": [
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/296#issuecomment-7637334643",
+      "lesson": "Maintainer feedback: pemulis questioned whether the rare filename ambiguity justified the complexity of the proposed option."
+    },
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/296#issuecomment-7639916316",
+      "lesson": "Gardener distinguished a reproducible ambiguity from evidence of operator need and recommended keeping the default. Inference: make that distinction before building the option."
+    }
+  ],
+  "evaluation": "On the next feature proposing an operator option, check whether the existing default leaves a documented need or a consequential failure uncovered. Retain the check if it helps select useful options or skip unnecessary ones; revise it if it discourages protection against rare but serious failures.",
+  "changes": [
+    {
+      "target": "feature",
+      "before_sha256": "c3c9093e7ad2ecce8d70707c75d4b9966b34189ca2f1a706d64e4af812583bd0",
+      "before_guidance": "Use current maintainer and operator priorities to choose useful capabilities. Keep dependencies light and develop bounded, testable increments as specifications evolve. Explain precisely what an observation, proof or attestation establishes. Distinguish established requirements from proposals using current source evidence, and record open protocol decisions with the relevant feature.\n\nRecord the operator action, observable result and existing path in the checkpoint or ExecPlan before implementation. Let current needs guide interfaces and inputs, reusing established interfaces and configuration where safe.\n\nReview the complete unpublished diff for opportunities to simplify state, wrappers and compatibility handling. Keep feature-specific decisions in the ExecPlan or task guide. Propose any new area AGENTS.md in its own PR. Preserve authorization, recovery and useful regression coverage, and rerun affected checks.\n\nRead the PR opening from the reviewer's perspective: make the user, action and result clear, with consequential safety and validation details alongside the behavior. For a new frontend interface, capture and inspect a screenshot of the actual page using safe example data, and include it in the opening PR. If safe capture is unavailable, explain the limitation.",
+      "after_guidance": "Use current maintainer and operator priorities to choose useful capabilities. Keep dependencies light and develop bounded, testable increments as specifications evolve. Explain precisely what an observation, proof or attestation establishes. Distinguish established requirements from proposals using current source evidence, and record open protocol decisions with the relevant feature.\n\nRecord the operator action, observable result and existing path in the checkpoint or ExecPlan before implementation. Before adding an operator option, check what the default cannot do. Keep the default alone unless the gap has demonstrated demand or a consequence worth the extra complexity.\n\nReview the complete unpublished diff for opportunities to simplify state, wrappers and compatibility handling. Keep feature-specific decisions in the ExecPlan or task guide. Propose any new area AGENTS.md in its own PR. Preserve authorization, recovery and useful regression coverage, and rerun affected checks.\n\nRead the PR opening from the reviewer's perspective: make the user, action and result clear, with consequential safety and validation details alongside the behavior. For a new frontend interface, capture and inspect a screenshot of the actual page using safe example data, and include it in the opening PR. If safe capture is unavailable, explain the limitation."
+    }
+  ]
+}
