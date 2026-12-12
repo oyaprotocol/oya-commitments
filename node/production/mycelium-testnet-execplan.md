@@ -9,6 +9,7 @@ A designated operator can restart the normal inbox worker after losing a signal 
 - [x] 2026-12-07: Added a bundled registry lookup and an observer for original signed signals. A fixture retrieved a report through its Ledger entry.
 - [x] 2026-12-11: Added opt-in scheduling, private recovery state and a frozen local report. Exercised a lost reply, a changed route, a wrong-message log and the original one-hour cutoff.
 - [x] 2026-12-11: Ran the existing worker from an extracted bundle overlay with disposable services. The worker served health, processed its own signal and resumed without sending it again.
+- [x] 2026-12-12 UTC: Exposed fixed restore reasons and documented refused versus timed-out receivers. CLI tests distinguish a wrong sender and conflicting frozen bytes from an unclassified missing journal. All 37 Mycelium tests and all 764 production-node tests passed.
 - [ ] Publish and retrieve the frozen report through the same transaction writer as ordinary self-delivery.
 - [ ] Designate the first live host through registry review after its operator agrees to the testnet routes and spending budget.
 

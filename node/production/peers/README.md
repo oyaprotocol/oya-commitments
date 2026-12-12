@@ -56,6 +56,8 @@ While enabled, the worker attempts at most one ordinary signed signal per listed
 
 `GET /healthz` continues to describe the ordinary worker. The optional `mycelium` field is `running` while the day loop is active; `interrupted` means the check stopped but the worker can still process jobs. Use the Node 24 worker image or Node 24 for source-based journal recovery. Inspect `$OYA_LOCAL_DIR/mycelium/reports/YYYY-MM-DD.json` for the frozen UTC day's verified hashes and unconfirmed nodes. After an interruption, stop cleanly and resume with the same identity and complete journal. Recovery uses the original requests and one-hour cutoff. Do not resubmit, delete partial files, restore a stale backup, or start another observer against a different journal. If journal ownership or history is uncertain, leave the check disabled and reconcile first.
 
+In the report’s `unconfirmed` list, `refused` means the receiver explicitly rejected the single jobs POST (HTTP 400, 403, 413 or 415). For example, check the receiver’s sender allowlist after a 403. No status request follows a refusal. `timeout` means the one-hour cutoff arrived without a final result. Check `lastStatus` for the last observation. An ambiguous reply is not proof of rejection and does not trigger another submission.
+
 For a recognized interruption, `myceliumReason` in health and `reason` on the `mycelium_interrupted` log event identify the next check. An interruption without a reason is unclassified (including SQLite or filesystem errors); check storage access, disk space and whether another worker holds the journal before retrying.
 
 | Reason | What to do with the worker stopped |
@@ -76,7 +78,7 @@ docker run --rm --pull=never --network none --read-only --user "$OYA_CONTAINER_U
   /app/src/mycelium/journal.mjs restore /journal "$DAY" "$SENDER"
 ```
 
-This copies the exact frozen bytes from the matching journal to `reports/YYYY-MM-DD.json` without a key. A missing or unfinished day and a conflicting file are refused.
+This copies the exact frozen bytes from the matching journal to `reports/YYYY-MM-DD.json` without a key. A missing or unfinished day and a conflicting file are refused. If restore prints a `Reason`, use the matching row in the table above.
 
 To disable, cleanly stop the worker, restore its original Compose selection and recreate only `node`, preserving the journal. The automated upgrader does not support an active writable-journal overlay; follow [the upgrade guide](../upgrade-node.md) with the ordinary worker configuration before opting in again.
 
