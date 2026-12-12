@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -153,6 +153,7 @@ test('deadline also covers response body reading', t => {
 test('documented refresh preserves the saved list on failure and replaces it on success', t => {
     const f = fixture(t), saved = join(f.dir, 'testnet-directory.json');
     writeFileSync(saved, JSON.stringify(nodes));
+    const originalEntries = readdirSync(f.dir).sort();
     const guide = readFileSync(new URL('../peers/README.md', import.meta.url), 'utf8');
     const shell = guide.match(/```sh\n(# Set this[\s\S]*?)```/)[1]
         .replace('OYA_SOURCE=/path/to/oya-source', 'OYA_SOURCE="$TEST_SOURCE"');
@@ -168,7 +169,14 @@ test('documented refresh preserves the saved list on failure and replaces it on 
     const success = run();
     assert.equal(success.status, 0, success.stderr);
     assert.deepEqual(JSON.parse(readFileSync(saved)), []);
-    assert.deepEqual(readdirSync(f.dir).sort(), ['fetch.mjs', 'testnet-directory.json']);
+    assert.deepEqual(readdirSync(f.dir).sort(), originalEntries);
+
+    rmSync(saved);
+    mkdirSync(saved);
+    const blocked = run();
+    assert.ok(blocked.status > 0, 'a directory is not a saved registry');
+    assert.deepEqual(readdirSync(saved), []);
+    assert.deepEqual(readdirSync(f.dir).sort(), originalEntries);
 });
 
 test('invalid arguments fail without accessing the network', t => {
