@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { SEPOLIA_DEFAULTS } from '../src/defaults.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -25,6 +28,29 @@ test('only known typed reasons reach interrupted health and logs; shutdown has n
         assert.deepEqual(state, { status: 'idle', mycelium: status, ...(reason && { myceliumReason: reason }) });
         assert.deepEqual(logs, [{ event: 'mycelium_started' }, { event: 'mycelium_' + status, ...(reason && { reason }) }]);
     }
+});
+
+test('restore CLI reports fixed reasons for known failures and no details for unknown ones', async t => {
+    const { openDayJournal } = await import('../src/mycelium/journal.mjs');
+    const dir = directory(t), day = '2026-01-01', sender = '0x' + '1'.repeat(40);
+    const script = fileURLToPath(new URL('../src/mycelium/journal.mjs', import.meta.url));
+    function checkFailure(directory, address, reason) {
+        const result = spawnSync(process.execPath, ['--no-warnings', script, 'restore', directory, day, address], { encoding: 'utf8' });
+        assert.equal(result.status, 1);
+        assert.equal(result.stdout, '');
+        assert.equal(result.stderr.trimEnd(), 'Cannot restore frozen report. Stop the worker and check the existing journal, UTC day and public sender address.' +
+            (reason ? ` Reason: ${reason}.` : ''));
+    }
+    checkFailure(join(dir, 'absent'), sender);
+    const journal = openDayJournal(dir, { sender, chainId: SEPOLIA_DEFAULTS.chainId,
+        ledgerContract: SEPOLIA_DEFAULTS.ledgerContract.toLowerCase() });
+    try {
+        journal.create({ day, roster: [] });
+        journal.freeze(day, '{}');
+    } finally { journal.close(); }
+    writeFileSync(join(dir, 'reports', `${day}.json`), 'private contents');
+    checkFailure(dir, '0x' + '2'.repeat(40), 'identity_mismatch');
+    checkFailure(dir, sender, 'frozen_report_mismatch');
 });
 
 test('malformed JSON, missing payload and wrong checksum have the same bounded diagnostic', async t => {

@@ -1,6 +1,6 @@
 // The database owns the day clock, receiver slots and frozen bytes. The job directories
 // are independent one-way claims: even an older observation row cannot authorize a second send.
-import { MyceliumRuntimeError } from './runtime-error.mjs';
+import { MyceliumRuntimeError, runtimeReason } from './runtime-error.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync,
     readdirSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -153,8 +153,10 @@ if (import.meta.main) {
         restoreFrozenReport(directory, day, { sender: publicAddress(address), chainId: SEPOLIA_DEFAULTS.chainId,
             ledgerContract: SEPOLIA_DEFAULTS.ledgerContract.toLowerCase() });
         console.log(`reports/${day}.json`);
-    } catch {
-        console.error('Cannot restore frozen report. Stop the worker and check the existing journal, UTC day and public sender address.');
+    } catch (error) {
+        const reason = runtimeReason(error);
+        console.error('Cannot restore frozen report. Stop the worker and check the existing journal, UTC day and public sender address.' +
+            (reason ? ` Reason: ${reason}.` : ''));
         process.exitCode = 1;
     }
 }
