@@ -43,7 +43,8 @@ test('registry publication with real PostgreSQL, process restart and ordinary CL
         connectionTimeoutMillis: 1000, statement_timeout: 10000, idle_in_transaction_session_timeout: 15000 };
     const ready = async () => {
         database.port = Number((await docker(['port', name, '5432'])).split(':').at(-1));
-        const pool = new Pool(database);
+        // The server's statement timeout does not bound the wait for a reply.
+        const pool = new Pool({ ...database, query_timeout: database.statement_timeout });
         pool.on('error', () => {});
         try { await waitForPostgres(pool, { signal: t.signal }); } finally { await pool.end(); }
     };
