@@ -64,8 +64,13 @@ test('finds repeated CID claims in a block too large to enumerate', async t => {
     results.eth_getLogs = [];
     assert.deepEqual(JSON.parse((await run('--cid', cid, '5', '5', settings)).stdout), []);
     const before = calls.length;
-    await assert.rejects(run('--cid', 'not-a-cid', '5', '5'), e => e.code === 1 && e.stdout === '');
+    await assert.rejects(run('--cid', 'not-a-cid', '5', '5'), e => e.code === 1 && e.stdout === '' && /lowercase Base32 CIDv1/.test(e.stderr));
     assert.equal(calls.length, before);
+    for (const bad of [unrelated, { ...match, data: unrelated.data }]) {
+        results.eth_getLogs = [match, bad];
+        await assert.rejects(run('--cid', cid, '5', '5'), e => e.code === 1 && e.stdout === '' &&
+            e.stderr.trim() === 'Cannot verify returned Ledger event against the requested CID for blocks 5-5. Check the RPC provider.');
+    }
 });
 
 test('rejects a whole CID lookup on contradictory event data or a later failed chunk', async t => {

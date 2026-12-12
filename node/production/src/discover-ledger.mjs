@@ -4,12 +4,21 @@ import { decodeLedgerEvent, hashLedgerCid } from '@oyaprotocol/ethereum';
 import { blockQuantity, logPositions, topic } from './ledger-log-positions.mjs';
 import { evidenceJson, ledgerEvidenceSettings, readEvidenceBytes, readEvidenceJson } from './ledger-evidence.mjs';
 
+class CidDiagnostic extends Error {}
+
 const hex = n => `0x${n.toString(16)}`;
 export async function discoverLedger(from, to, input, maxRecords = Infinity, cid) {
     if (![from, to].every(n => Number.isSafeInteger(n) && n >= 0) || to < from) {
         throw new Error('Choose an inclusive range of mined blocks');
     }
-    const topics = cid === undefined ? [topic] : [topic, null, hashLedgerCid(cid)];
+    const topics = [topic];
+    if (cid !== undefined) {
+        try {
+            topics.push(null, hashLedgerCid(cid));
+        } catch {
+            throw new CidDiagnostic('Pass a lowercase Base32 CIDv1 with a SHA-256 digest to --cid.');
+        }
+    }
     const config = ledgerEvidenceSettings(input);
     const signal = AbortSignal.timeout(config.timeoutMs);
     let seq = 0;
@@ -27,13 +36,18 @@ export async function discoverLedger(from, to, input, maxRecords = Infinity, cid
         let batch;
         try {
             const logs = await rpc('eth_getLogs', [{ fromBlock: hex(start), toBlock: hex(end), address: config.ledgerContract, topics }]);
-            if (cid !== undefined && logs.some(log => decodeLedgerEvent(log, config.ledgerContract)?.cid !== cid)) {
-                throw new Error('Unexpected CID in Ledger response');
+            if (cid !== undefined && Array.isArray(logs)) {
+                for (const log of logs) {
+                    let decoded;
+                    try { decoded = decodeLedgerEvent(log, config.ledgerContract); } catch { /* unverifiable event */ }
+                    if (decoded?.cid !== cid) throw new CidDiagnostic(`Cannot verify returned Ledger event against the requested CID for blocks ${start}-${end}. Check the RPC provider.`);
+                }
             }
             batch = logPositions(logs, start, end, config.ledgerContract)
                 .map(({ transactionHash, logIndex }) => cid === undefined ? { transactionHash, logIndex } : { transactionHash, logIndex, cid });
             signal.throwIfAborted();
-        } catch {
+        } catch (error) {
+            if (error instanceof CidDiagnostic) throw error;
             throw new ChunkError(`Discovery failed for blocks ${start}-${end}`);
         }
         if (records.length + batch.length > maxRecords) throw new Error('Too many records');
@@ -55,8 +69,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         if (extra.length || !settings || ![from, to].every(v => /^(0|[1-9][0-9]*)$/.test(v))) throw new Error();
         console.log(JSON.stringify(await discoverLedger(Number(from), Number(to), await readEvidenceJson(settings), Infinity, cid), null, 2));
     } catch (error) {
-        if (error instanceof ChunkError) console.error(error.message);
-        console.error('Discovery failed. Pass [--cid CID] FROM TO SETTINGS or set OYA_LEDGER_EVIDENCE_SETTINGS to an absolute settings path. Check the range and RPC availability. Retry a smaller range if needed.');
+        if (error instanceof ChunkError || error instanceof CidDiagnostic) console.error(error.message);
+        if (!(error instanceof CidDiagnostic)) console.error('Discovery failed. Pass [--cid CID] FROM TO SETTINGS or set OYA_LEDGER_EVIDENCE_SETTINGS to an absolute settings path. Check the range and RPC availability. Retry a smaller range if needed.');
         process.exitCode = 1;
     }
 }
