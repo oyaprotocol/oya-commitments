@@ -61,7 +61,7 @@ OYA_SOURCE=/path/to/oya-source
 )
 ```
 
-The shell replaces `./testnet-directory.json` only after a successful fetch. If that name is a directory, the save fails and leaves it untouched. If it is a symlink, the move replaces the link itself.
+The shell replaces `./testnet-directory.json` only after a successful fetch. If that name is a directory, the save fails and leaves it untouched. If it is a symlink, the move replaces the link itself. If the fetch fails, keep using your previous copy or retry later.
 
 ## Send to one chosen node
 

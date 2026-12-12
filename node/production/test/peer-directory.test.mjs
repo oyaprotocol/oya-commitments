@@ -177,6 +177,15 @@ test('documented refresh preserves the saved list on failure and replaces it on 
     assert.ok(blocked.status > 0, 'a directory is not a saved registry');
     assert.deepEqual(readdirSync(saved), []);
     assert.deepEqual(readdirSync(f.dir).sort(), originalEntries);
+
+    const target = join(f.dir, 'target');
+    rmSync(saved, { recursive: true });
+    mkdirSync(target);
+    symlinkSync(target, saved);
+    const replaced = run();
+    assert.equal(replaced.status, 0, replaced.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(saved)), []);
+    assert.deepEqual(readdirSync(target), []);
 });
 
 test('invalid arguments fail without accessing the network', t => {
