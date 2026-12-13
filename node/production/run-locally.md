@@ -1,12 +1,12 @@
 # Run a live node locally
 
-Check an existing node with [key-free host status](operator-status.md), using a private profile and Node.js 24+.
+**Human-first** · Follow this guide to run the commands yourself. [Start with the worker](#1-prepare-the-image-and-private-local-directory), then connect the inbox in step 3.
 
-For opt-in signed publication requests between registered nodes, see [peer reception](peers/receive.md). Enabling an installed registry grants all its members ordinary publication authority.
+**[Agent-first](deploy-with-agent.md#task-to-give-your-agent)** · Give a coding agent the setup prompt. It can help choose hosting, configure both devices and test delivery.
 
 Run Oya and Kubo on your own computer, mini PC, or other local device. Agents send signed messages to an HTTPS inbox backed by PostgreSQL. Your node polls using outbound requests, so it needs no public IP address, router forwarding, tunnel, or inbound message endpoint. The inbox and PostgreSQL can be hosted wherever you choose, together or separately.
 
-For agent-managed setup, secure credential handoff, and optional macOS Keychain-backed worker startup, see [Deploy with an agent](deploy-with-agent.md). The commands below use persistent protected runtime files; the Keychain helper replaces the worker token's storage and startup lifecycle.
+In step 3, choose a persistent worker token file or [macOS Keychain](deploy-with-agent.md#keychain-and-runtime-secrets-are-different). That choice determines how you start and stop the worker.
 
 Messages remain queued while the local device is asleep or offline. `202` means the inbox saved the job; check its status for publication. New nodes default to verifying signed messages, publishing to IPFS, then logging CIDs to the [deployed Sepolia Ledger](README.md#deployed-sepolia-ledger). This guide uses the published [current image and deployment bundle](https://github.com/oyaprotocol/oya-commitments/releases/latest), which include the Sepolia defaults and templates and support both modes below. Released v0.2.0 images do not contain the inbox or worker. For an existing v0.2.0 installation or local-only clients, use the [advanced direct HTTP guide](run-direct.md).
 
@@ -23,11 +23,20 @@ Use Docker Desktop on macOS or Docker Engine on Linux, Linux containers, Compose
 
 These are first-install commands. Choose new bundle and private directories outside shared/cloud-synced folders. Stop if a command fails. If the directories already exist, use their saved settings and the [resume procedure](#monitor-stop-and-resume); do not overwrite configuration or regenerate keys. On the same device, the inbox and worker may share an already extracted public bundle while keeping separate private directories.
 
-If you already installed the inbox, set `OYA_NODE_RELEASE` to its tag in this shell without exporting it. For a first install, use the download commands below.
+If you already installed the inbox, use its exact release on this device. Check Docker first.
 
 ```sh
 docker version
 docker compose version
+```
+
+**Already verified and extracted the archive?** In the folder containing `node/production/image.txt`, run `export OYA_BUNDLE_DIR="$(pwd -P)"` and [continue with the image](#pull-the-worker-image).
+
+### Download and verify the archive
+
+For an existing inbox, set `OYA_NODE_RELEASE` to its tag in this shell without exporting it.
+
+```sh
 OYA_NODE_RELEASE="${OYA_NODE_RELEASE:-$(curl -fsSL https://github.com/oyaprotocol/oya-commitments/releases/latest/download/release.txt | sed -n 's/^Git tag: //p')}"
 : "${OYA_NODE_RELEASE:?Could not resolve a release tag}"
 export OYA_BUNDLE_DIR="$HOME/oya-bundles/$OYA_NODE_RELEASE"
@@ -43,6 +52,12 @@ Before extracting, run `shasum -a 256 "$OYA_BUNDLE_DIR/oya-$OYA_NODE_RELEASE.tar
 
 ```sh
 tar -xzpf "$OYA_BUNDLE_DIR/oya-$OYA_NODE_RELEASE.tar.gz" -C "$OYA_BUNDLE_DIR"
+```
+
+### Pull the worker image
+
+```sh
+umask 077
 export OYA_NODE_IMAGE="$(cat "$OYA_BUNDLE_DIR/node/production/image.txt")"
 export OYA_NODE_PLATFORM=linux/amd64
 docker pull --platform "$OYA_NODE_PLATFORM" "$OYA_NODE_IMAGE"
@@ -129,7 +144,12 @@ chmod 600 "$OYA_LOCAL_DIR/node.json" "$OYA_LOCAL_DIR/node.env"
 
 Follow [Host the PostgreSQL inbox](host-inbox.md) in a separate terminal on your chosen host, then return to this local-worker terminal. Keep separate terminals even if both roles run on one device, because they select different Compose projects and private directories. The inbox supports bundled PostgreSQL or an existing managed/private database. It needs the same target, agent allowlist, and mode. For default Ledger mode, explicitly configure the same Sepolia chain and Ledger plus the dedicated node's real **public** address. Replace the new inbox template's `REPLACE_WITH_PUBLIC_NODE_ADDRESS` placeholder before starting. Never copy `node-key` or `node.env` to the inbox. The database binds the target to these execution settings.
 
-Copy only the generated `worker-secrets.json` from that setup into `$OYA_LOCAL_DIR` over a trusted channel. This is a shared worker token; the local node does not need the database password. Create `$OYA_LOCAL_DIR/worker.json`:
+Choose **one** way to transfer the worker token. Keep the database password on the inbox host.
+
+- **Persistent file** — Copy `worker-secrets.json` into `$OYA_LOCAL_DIR` over a trusted channel. Run `chmod 600 "$OYA_LOCAL_DIR/worker-secrets.json"`.
+- **macOS Keychain** — Follow the [Keychain storage instructions](deploy-with-agent.md#store-the-worker-token-in-keychain) to stream the token directly to the helper. Return here before starting the worker.
+
+For either choice, create `$OYA_LOCAL_DIR/worker.json` with your inbox URL and target.
 
 ```json
 {
@@ -144,7 +164,7 @@ Use your actual HTTPS inbox origin and target. HTTP is allowed only at loopback 
 To choose different host ports, set `OYA_HTTP_PORT` for worker health (default 8787) or `OYA_IPFS_PORT` for Kubo peers (default 4001, TCP and UDP) in this shell before saving the settings.
 
 ```sh
-chmod 600 "$OYA_LOCAL_DIR/worker.json" "$OYA_LOCAL_DIR/worker-secrets.json"
+chmod 600 "$OYA_LOCAL_DIR/worker.json"
 {
   printf 'export OYA_BUNDLE_DIR=%q\n' "$OYA_BUNDLE_DIR"
   printf 'export OYA_NODE_IMAGE=%q\n' "$OYA_NODE_IMAGE"
@@ -158,6 +178,13 @@ chmod 600 "$OYA_LOCAL_DIR/worker.json" "$OYA_LOCAL_DIR/worker-secrets.json"
 } > "$OYA_LOCAL_DIR/compose.env"
 chmod 600 "$OYA_LOCAL_DIR/compose.env"
 source "$OYA_LOCAL_DIR/compose.env"
+```
+
+**macOS Keychain** — Use the [helper's start command](deploy-with-agent.md#start-or-stop-a-keychain-worker) from the bundle root, then continue to [step 4](#4-submit-and-track-a-message).
+
+**Persistent file only** — Start the worker in this terminal.
+
+```sh
 docker compose config --quiet
 docker compose pull
 docker compose up -d --wait --wait-timeout 120
@@ -187,26 +214,29 @@ Default Ledger completion requires `logged` status. Check the successful receipt
 
 For a shorter deadline, append `--expires-in 3600` to `oya_client prepare` for one hour. The permitted range is 1–604800 integer seconds. Preparation prints the absolute signed deadline in Unix milliseconds. Keep the sender and inbox clocks synchronized; a sender ahead of the inbox can exceed its seven-day maximum. Existing job files retain their deadlines.
 
-To verify offline delivery, run `docker compose stop node`, prepare a different job file, submit it, and observe `queued`. Run `docker compose start node`; that job becomes `published` or `logged`. Unstarted jobs become `expired` on a worker claim after their deadline. Started jobs continue recovery after the deadline. The old hourly agent uses the synchronous API; use it only with the [direct profile](run-direct.md). New senders use this client or the [inbox API](inbox-api.md).
+To verify offline delivery, [stop the worker](#monitor-stop-and-resume), prepare a different job file, submit it and observe `queued`. Resume the worker and check for `published` or `logged`. Unstarted jobs become `expired` on a worker claim after their deadline. Started jobs continue recovery after the deadline. The old hourly agent uses the synchronous API with the [direct profile](run-direct.md). New senders use this client or the [inbox API](inbox-api.md).
 
 ## Monitor, stop, and resume
+
+Check an existing node with [key-free host status](operator-status.md), using a private profile and Node.js 24+. For opt-in signed publication requests between registered nodes, see [peer reception](peers/receive.md). Enabling an installed registry grants all its members ordinary publication authority.
 
 In a new terminal, load the saved settings first (adjust the path if you chose a different directory). Define the `oya_client` function from step 1 again when sending messages.
 
 ```sh
 source "$HOME/oya-private/local-inbox-node/compose.env"
-docker compose logs -f --tail 100 node
-docker stats
+docker compose logs --tail 100 node
+docker stats --no-stream
 curl -fsS "http://127.0.0.1:${OYA_HTTP_PORT:-8787}/healthz"
-docker compose stop
-docker compose start
 ```
 
-Stop the foreground log or stats viewer with Ctrl-C to run the next command.
+To pause or resume processing, use the same method you chose in step 3.
+
+- **macOS Keychain** — Use the [helper's stop or start command](deploy-with-agent.md#start-or-stop-a-keychain-worker). Start the worker again after a reboot or failure.
+- **Persistent file** — Run `docker compose stop node` to pause the worker and `docker compose start node` to resume it. For the whole stack, including Kubo, use `docker compose stop` or `docker compose start`.
 
 Logs show idle, claim, IPFS publication, pending Ledger transaction, result, and retry events with request IDs and public results. They omit message bodies, tokens, keys, RPC credentials, and raw transaction bytes. Health reports role, mode, activity, last inbox poll, and completions since startup. Port 8787 is monitoring-only in worker mode. `docker stats` shows CPU, memory, network, and disk I/O. Closing the log viewer does not stop the node.
 
-The worker and Kubo restart with Docker unless deliberately stopped. Sleep suspends processing while the independently hosted inbox keeps receiving jobs. Preserve the IPFS volume: `down --volumes` deletes it. Back up IPFS data, settings, keys, and PostgreSQL separately.
+Kubo and workers using persistent token files restart with Docker unless deliberately stopped. Sleep suspends processing while the independently hosted inbox keeps receiving jobs. Preserve the IPFS volume. `down --volumes` deletes it. Back up IPFS data, settings, keys, and PostgreSQL separately.
 
 One target executes one job at a time. Transient failures retry; ten attempts before a transaction checkpoint produce `failed`. Once a transaction is saved, unknown outcomes remain `processing` with `awaiting_reconciliation` and block later jobs. Recovery checks its receipt and can resend the same signed bytes. It never selects a new nonce or replaces fees automatically. Investigate the saved hash, RPC, funding, and fees; do not delete the row or submit another ID to clear it. A mined revert is terminal. Missing/malformed Ledger events remain unresolved. Results use receipt verification without additional finality confirmations.
 

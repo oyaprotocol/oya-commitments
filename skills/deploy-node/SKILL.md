@@ -5,9 +5,14 @@ description: Deploy, verify, resume, or operate a local Oya node with a separate
 
 # Deploy an Oya node
 
-Read the root `AGENTS.md`, applicable area instructions, and `PLANS.md`. Use a living ExecPlan for deployment across hosts. Read [Deploy with an agent](../../node/production/deploy-with-agent.md), [Run locally](../../node/production/run-locally.md), [Host the inbox](../../node/production/host-inbox.md), and the [release guide](../../node/production/release-image.md) before acting.
+**[Agent-first](../../node/production/deploy-with-agent.md#task-to-give-your-agent)** gives the operator a prompt. **[Human-first](../../node/production/run-locally.md)** walks through the commands. Before acting, read the [technical reference](../../node/production/deploy-with-agent.md#technical-reference-for-coding-agents), [worker](../../node/production/run-locally.md), [inbox](../../node/production/host-inbox.md) and [release](../../node/production/release-image.md) guides.
+
+- **Extracted release** — Work from the folder containing `node/production/image.txt` and `skills/`. Use the release identified in its root README, the pinned image and the included instructions on both hosts. Keep a private plan outside the bundle with the scope, decisions, progress, verification results, recovery steps and remaining work for each host. A repository checkout is unnecessary.
+- **Repository checkout** — Read the root `AGENTS.md`, applicable area instructions and `PLANS.md`. Maintain a living ExecPlan for deployment across hosts. Honor the operator's selected release or resolve the current release once for a new installation.
 
 ## Establish the scope
+
+Explain the two modes, ongoing hosting costs and which data becomes public. Confirm authorization for provisioning, costs, signing key generation and test publication to IPFS in either mode. Respect a plan-only request. Keep unapproved actions pending and continue with authorized work.
 
 Use the operator's existing choices and authorization. Determine the execution mode, selected local installation, host or provider, budget, DNS hostname, and credential references. For a new installation, default to the [deployed Sepolia Ledger](../../node/production/README.md#deployed-sepolia-ledger): verify authorized signed messages, publish to IPFS, then log CIDs onchain. Honor explicit IPFS-only choices and preserve existing installations and saved identities. Ask only for missing access or decisions outside established scope; do not repeatedly request permission for authorized provisioning and routine setup. Never treat possession of a provider token or a default RPC/contract as spending authorization. Ledger mode needs approved RPC access, a separate dedicated node signer funded with Sepolia ETH, and explicit broadcast scope in addition to the client's signing key, allowlist, and Kubo.
 
@@ -23,7 +28,9 @@ Use the operator's existing choices and authorization. Determine the execution m
 
 Follow the human guides' existing commands and schemas. Use matching, checksum-verified release assets and an immutable image digest on both hosts. Preserve archive permissions with `tar -xzpf`, match private-file ownership to the container user, and inspect the Docker daemon architecture before choosing a platform override. Keep local and remote Compose environments separate.
 
-Use the matching image and bundle from the [current release](../../node/production/release-image.md#published-deployment-release) for the Sepolia defaults. Older `node-v0.3.1` assets require explicit canonical mode/chain/contract/RPC values. Use an operator-approved Sepolia RPC. Another chain needs explicit contract/RPC settings. Match inbox execution to the worker and replace sample client allowlists. The inbox template's `REPLACE_WITH_PUBLIC_NODE_ADDRESS` must be replaced with the dedicated node's actual public address. Keep the node key local, not on the inbox host. Preserve existing targets; reconcile pending work and create a new target for a deliberate execution-identity change.
+Reuse the verified folder if present. On the other host, verify the same archive before extraction. Follow the [release instructions](../../node/production/release-image.md#published-deployment-release) for the selected version. Match execution modes and approved sender addresses on both hosts. Preserve existing targets. Reconcile pending work before creating a new target for a deliberate execution-identity change.
+
+For Ledger mode use an operator-approved Sepolia RPC, confirm funding and replace `REPLACE_WITH_PUBLIC_NODE_ADDRESS` with the dedicated node's public address. Keep the private key local. Older `node-v0.3.1` assets require explicit mode, chain, contract and RPC settings. Another chain needs explicit contract and RPC settings. For IPFS-only, follow the `ipfs` configuration in both guides and omit Ledger settings.
 
 For new hosting, verify current price, capacity, and scope before creation; avoid unrequested paid add-ons. Configure public HTTPS, restricted administration, and private database/health ports. Save a resumable record before starting the stack. Do not bypass TLS or SSH verification to make checks pass.
 
@@ -37,6 +44,8 @@ Follow [Verified release upgrades](../../node/production/upgrade-node.md) and us
 
 ## Finish the handoff
 
-Leave private commands for monitoring, submitting messages, restarting, backing up, and recovering. State whether backups and pruning are actually scheduled, the latest verified backup, sleep/offline behavior, provider cost, and remaining limitations. Retain credential references rather than values in the record. Update the ExecPlan with evidence and unresolved checks.
+Leave private commands for monitoring, submitting messages, restarting, backing up, and recovering. State whether backups and pruning are actually scheduled, the latest verified backup, sleep/offline behavior, provider cost, and remaining limitations. Retain credential references rather than values in the record. Update the deployment plan with evidence and unresolved checks.
 
-Keep public documentation provider-portable and free of operator-specific hosts, addresses, paths, or resource IDs. If changing the workflow, update human guides, this skill, relevant entry points, and release packaging together. Run focused validation and review the full proposed change under the repository's Before Human Review rules. Report incomplete deployment or verification honestly; do not call a running container a validated installation.
+Report incomplete verification explicitly. A running container alone does not establish delivery.
+
+For repository changes, keep public documentation provider-portable and free of operator-specific hosts, addresses, paths, or resource IDs. If changing the workflow, update human guides, this skill, relevant entry points, and release packaging together. Run focused validation and review the full proposed change under the repository's Before Human Review rules.

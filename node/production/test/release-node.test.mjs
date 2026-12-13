@@ -227,6 +227,8 @@ test('asset validation rejects inconsistent records and generated notes include 
     assert.ok(notes.includes(sha));
     assert.ok(notes.includes(pin));
     assert.ok(notes.includes('Back up the database before upgrading.'));
+    assert.ok(notes.includes('agent-first or human-first setup'));
+    assert.ok(notes.includes('node/production/image.txt'));
     assert.ok(notes.includes(`[verified inbox and worker upgrade guide](https://github.com/${repository}/blob/${release.tag}/node/production/upgrade-node.md)`));
     assert.ok(notes.includes(`/blob/${release.tag}/node/production/host-inbox.md#retention-recovery-and-migration`));
     assert.ok(!notes.includes('run-locally.md#monitor-stop-and-resume'));

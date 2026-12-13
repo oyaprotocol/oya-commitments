@@ -926,7 +926,8 @@ class PureTests(unittest.TestCase):
         members = []
         for name, kind in [('../escape', tarfile.REGTYPE), ('/escape', tarfile.REGTYPE),
                            ('node/production/evil', tarfile.SYMTYPE), ('node/production/evil', tarfile.LNKTYPE),
-                           ('node/production/evil', tarfile.CHRTYPE), ('node/production/evil.py', tarfile.REGTYPE)]:
+                           ('node/production/evil', tarfile.CHRTYPE), ('node/production/evil.py', tarfile.REGTYPE),
+                           ('skills/deploy-node/extra.md', tarfile.REGTYPE), ('skills/other/SKILL.md', tarfile.REGTYPE)]:
             member = tarfile.TarInfo(name);member.type = kind;members.append(member)
         duplicate = tarfile.TarInfo('node/production/image.txt');members.append(duplicate)
         for member in members:

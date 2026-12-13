@@ -101,6 +101,8 @@ ${changes.trim() || 'Rebuild of the selected source.'}
 
 ## Deployment
 
+For a new node, open the extracted folder's README to choose agent-first or human-first setup. For upgrades, use the helper from a trusted checkout of this tag. Older helpers may reject new bundle files.
+
 Use the matching image and bundle. Review configuration and migration changes before upgrading. Preserve existing keys, execution identities, database/IPFS volumes, and targets. Follow the [verified inbox and worker upgrade guide](https://github.com/${repository}/blob/${release.tag}/node/production/upgrade-node.md) for supported Compose installations, and the [database recovery](https://github.com/${repository}/blob/${release.tag}/node/production/host-inbox.md#retention-recovery-and-migration) guide. ARM hosts require the documented amd64 platform override and emulation.
 
 \`\`\`text
@@ -115,7 +117,7 @@ Archive SHA-256 (\`${release.archive}\`):
 ${records.checksum}
 \`\`\`
 
-Verify the checksum before extracting with \`tar -xzpf\`. Deploy using the immutable reference in \`image.txt\`.
+Verify the checksum before extracting with \`tar -xzpf\`. Deploy using the immutable reference in \`node/production/image.txt\`.
 ${release.previous ? `\n[Full changes](https://github.com/${repository}/compare/${release.previous}...${release.tag})\n` : ''}`;
 }
 
