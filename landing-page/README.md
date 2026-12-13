@@ -7,7 +7,7 @@ node --test landing-page/release.test.mjs
 python3 -m http.server 8000 --bind 127.0.0.1 --directory landing-page/public
 ```
 
-Open [the local preview](http://127.0.0.1:8000/) and check both download buttons. On each visit, the page requests GitHub’s latest release. A stable `node-vMAJOR.MINOR.PATCH` tag and its uploaded `oya-node-vMAJOR.MINOR.PATCH.tar.gz` archive enable direct downloads. The checksum link follows the same tag. Without JavaScript or a matching response, the links open the latest release on GitHub.
+Open [the local preview](http://127.0.0.1:8000/) and check both download buttons. On each visit, the page requests GitHub’s latest release. A stable `node-vMAJOR.MINOR.PATCH` tag and its uploaded `oya-node-vMAJOR.MINOR.PATCH.tar.gz` archive enable direct downloads. The checksum and setup links follow the same tag. Without JavaScript or a matching response, the download and checksum links open GitHub’s latest release and the setup links use `main`.
 
 ## Publish
 

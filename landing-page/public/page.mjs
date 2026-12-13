@@ -1,4 +1,4 @@
-import { latestBundle } from './release.mjs'
+import { latestBundle, setupGuideUrl } from './release.mjs'
 
 const theme = document.querySelector('.theme')
 const choices = ['Auto', 'Light', 'Dark']
@@ -34,6 +34,9 @@ if (bundle) {
     button.textContent = `Download Oya Node ${bundle.version}`
   }
   document.querySelector('#notes').href = bundle.notes
+  for (const link of document.querySelectorAll('a[data-guide]')) {
+    link.href = setupGuideUrl(link.href, bundle.tag)
+  }
   const date = new Date(bundle.published)
   const details = [`Version ${bundle.version.slice(1)}`]
   if (bundle.published && Number.isFinite(date.getTime())) {

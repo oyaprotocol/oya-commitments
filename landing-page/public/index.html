@@ -27,9 +27,9 @@
       <p class="tag">Simply <span>run your own.</span></p>
       <p class="lead">Oya Node runs on your own computer. It checks signed messages, publishes them to IPFS, and keeps proof that it did.</p>
       <a class="button" href="https://github.com/oyaprotocol/oya-commitments/releases/latest">Download Oya Node</a>
-      <p class="meta"><span id="release">Latest release</span> · Runs in Docker · Free to download</p>
+      <p class="meta"><span id="release">Latest release</span> · Docker (Linux AMD64) · Free to download</p>
       <p class="sublinks">
-        <a href="https://github.com/oyaprotocol/oya-commitments/blob/main/node/production/deploy-with-agent.md">Read the setup guide</a>
+        <a data-guide href="https://github.com/oyaprotocol/oya-commitments/blob/main/node/production/deploy-with-agent.md">Read the setup guide</a>
         <a id="notes" href="https://github.com/oyaprotocol/oya-commitments/releases/latest">Release notes &amp; checksum</a>
       </p>
     </div>
@@ -59,15 +59,17 @@
           <span class="num" aria-hidden="true">1</span>
           <div>
             <strong>Download Oya Node</strong>
-            <p>Start Docker with Compose 2.30 or newer on macOS or Linux. Download the node archive and check its SHA-256 checksum against the release notes before extracting it.</p>
+            <p>Start Docker with Compose 2.30 or newer on macOS or Linux. Apple Silicon and other ARM devices need AMD64 emulation and the guide’s <code>linux/amd64</code> platform setting.
+              Download the archive and check its SHA-256 checksum against the release notes before extracting it.</p>
           </div>
         </li>
         <li>
           <span class="num" aria-hidden="true">2</span>
           <div>
             <strong>Connect your inbox</strong>
-            <p>Follow the <a href="https://github.com/oyaprotocol/oya-commitments/blob/main/node/production/run-locally.md">local setup guide</a> or
-              <a href="https://github.com/oyaprotocol/oya-commitments/blob/main/node/production/deploy-with-agent.md#task-to-give-your-agent">work with a coding agent</a>.
+            <p>Follow the <a data-guide href="https://github.com/oyaprotocol/oya-commitments/blob/main/node/production/run-locally.md">local setup guide</a> or
+              <a data-guide href="https://github.com/oyaprotocol/oya-commitments/blob/main/node/production/deploy-with-agent.md#task-to-give-your-agent">work with a coding agent</a>.
+              Use the guides in your extracted archive for that version’s commands.
               Choose a host and hostname for your HTTPS inbox, approve your senders and keep your private keys on your device.</p>
           </div>
         </li>
@@ -77,7 +79,7 @@
             <strong>Start your node and send a message</strong>
             <p>After setup, run this in the terminal you used to configure the worker.</p>
             <code class="command">docker compose up -d --wait --wait-timeout 120</code>
-            <p><a href="https://github.com/oyaprotocol/oya-commitments/blob/main/node/production/run-locally.md#4-submit-and-track-a-message">Send a signed test message</a>
+            <p><a data-guide href="https://github.com/oyaprotocol/oya-commitments/blob/main/node/production/run-locally.md#4-submit-and-track-a-message">Send a signed test message</a>
               and look for <code>logged</code> on Sepolia or <code>published</code> in IPFS-only mode.</p>
           </div>
         </li>

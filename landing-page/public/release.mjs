@@ -16,9 +16,13 @@ export async function latestBundle(request = fetch) {
       asset?.name === name && asset.state === 'uploaded' && asset.browser_download_url === download
     )) return null
 
-    return { version: tag.slice('node-'.length), download, notes: `${releases}/tag/${tag}`, published: published_at }
+    return { tag, version: tag.slice('node-'.length), download, notes: `${releases}/tag/${tag}`, published: published_at }
   } catch {
     // The static links still lead to GitHub when the API is unavailable.
     return null
   }
+}
+
+export function setupGuideUrl(url, tag) {
+  return url.replace('/blob/main/', `/blob/${tag}/`)
 }
