@@ -103,7 +103,7 @@ The current released runtime reads application secrets from files:
 
 Use mode 0700 for private directories and 0600 for secret files, outside Git and shared or cloud-synced folders. The worker mounts only its required files read-only. These permissions restrict other users; they do **not** provide Keychain encryption or approval prompts. Programs running as the owning account, host administrators, Docker administrators, and the authorized container can access the relevant files. Read-only mounting prevents container writes; it does not conceal the secret from the application. Disk encryption, when enabled, protects a locked device but not a running application with access.
 
-For macOS operators who prefer Keychain, the current bundle includes [keychain-worker.py](scripts/keychain-worker.py) and its [Compose overlay](inbox/compose.keychain-worker.yaml). Run the commands below from the extracted bundle root containing `node/production/`, or from a current repository checkout. The helper also works with the v0.3.0 runtime, but that older bundle lacks these two files; copy both from the current release while preserving their sibling `scripts/` and `inbox/` directories if keeping an existing v0.3.0 installation. Python 3 is required on the host. The helper stores only the worker token in Keychain; sender/SSH keys and any Ledger runtime secrets retain their existing storage.
+For macOS operators who prefer Keychain, the current bundle includes [keychain-worker.py](scripts/keychain-worker.py) and its [Compose overlay](inbox/compose.keychain-worker.yaml). Run the commands below from the extracted bundle root containing `node/production/`, or from a current repository checkout. The helper also works with the v0.3.0 runtime, but that older bundle lacks these two files; copy both from the current release while preserving their sibling `scripts/` and `inbox/` directories if keeping an existing v0.3.0 installation. Python 3 is required on the host. The helper stores the worker token in Keychain and, optionally, the Ledger node key; sender/SSH keys and other runtime secrets retain their existing storage.
 
 The helper's `store` command accepts `worker-secrets.json` through standard input and refuses to overwrite an existing Keychain item. An agent can capture the file over authenticated SSH and pipe its bytes directly to the helper, without a local plaintext copy. The helper uses [Apple's security tool stdin interface](https://github.com/apple-oss-distributions/Security/blob/main/SecurityTool/macOS/security.1), captures its output, and disables default application trust for the new item. Never put the token itself in the shell command. For example, with an existing trusted `inbox-host` SSH alias and the actual remote private path substituted:
 
@@ -122,6 +122,17 @@ python3 node/production/scripts/keychain-worker.py start \
 python3 node/production/scripts/keychain-worker.py stop \
   --account oya-deploy --service oya-deploy-worker
 ```
+
+**Optional: keep the Ledger node key in Keychain too.** If `node.env` contains only `OYA_NODE_PRIVATE_KEY`, store it in its own item and add `--node-key-service` to every `start` and `stop`:
+
+```sh
+python3 node/production/scripts/keychain-worker.py store-node-key \
+  --account oya-deploy --service oya-deploy-node-key < "$OYA_LOCAL_DIR/node.env"
+python3 node/production/scripts/keychain-worker.py start \
+  --account oya-deploy --service oya-deploy-worker --node-key-service oya-deploy-node-key
+```
+
+`store-node-key` rejects a `node.env` with any other entry (for example `OYA_RPC_AUTHORIZATION`); keep the file-backed `node.env` in that case. At startup the helper writes a temporary mode-0600 `.keychain-runtime/node.env` beside the worker token and removes it with the token. Only after a successful Keychain start, and after keeping a protected offline backup of the key, remove the persistent `node.env`. Without `--node-key-service`, the worker keeps reading the persistent `node.env` exactly as before.
 
 At startup, macOS may request permission or unlocking. The helper creates a mode-0600 temporary file under the private installation's `.keychain-runtime` directory, mounts it read-only, and removes the host file after the worker is healthy. Docker and the worker may retain the mounted content/in-memory token until the container is removed. `stop` stops and removes only the worker container, preserving Kubo and volumes. The overlay disables automatic worker restart; use the helper after reboot or failure. Repeated `start` on a running helper-managed worker does not reread Keychain. If migrating an already running worker, stop it first; remove any obsolete persistent token file only after verifying the Keychain copy and preserving required recovery access.
 

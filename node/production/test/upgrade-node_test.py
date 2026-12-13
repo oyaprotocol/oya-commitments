@@ -167,7 +167,7 @@ class Fixture(unittest.TestCase):
         path.write_bytes(content.encode() if isinstance(content, str) else content)
         path.chmod(0o600)
 
-    def configure(self, role, keychain=False):
+    def configure(self, role, keychain=False, node_key=False):
         self.role = role
         for rel in upgrade.PUBLIC_FILES:
             self.put(self.bundle / rel, '# fixture public asset\n')
@@ -211,6 +211,8 @@ class Fixture(unittest.TestCase):
             runtime.mkdir(mode=0o700, exist_ok=True)
             service['restart'] = 'no'
             volumes[-1]['source'] = str(runtime / 'worker.json')
+            if node_key:
+                volumes[1]['source'] = str(runtime / 'node.env')
         self.env_file = self.private / 'compose.env'
         saved = {'OYA_BUNDLE_DIR': str(self.bundle), 'OYA_NODE_IMAGE': OLD,
                  'OYA_LOCAL_DIR' if role == 'worker' else 'OYA_INBOX_DIR': str(self.private),
@@ -256,7 +258,8 @@ class Fixture(unittest.TestCase):
                                   release=None if action == 'quiesce' else RELEASE,
                                   workers_stopped=kwargs.get('workers_stopped', False),
                                   inbox_ready=kwargs.get('inbox_ready'),
-                                  keychain_account=kwargs.get('keychain_account'), keychain_service=kwargs.get('keychain_service'))
+                                  keychain_account=kwargs.get('keychain_account'), keychain_service=kwargs.get('keychain_service'),
+                                  keychain_node_key_service=kwargs.get('keychain_node_key_service'))
 
     def run_upgrade(self, action='preview', **kwargs):
         upgrade.run(self.args(action, **kwargs))
@@ -807,6 +810,33 @@ class Fixture(unittest.TestCase):
         self.assertEqual(self.read_state()['containers']['node']['HostConfig']['RestartPolicy']['Name'], 'no')
         self.assertTrue(self.read_state()['containers']['ipfs']['State']['Running'])
         self.assertNotIn('compose.keychain-worker.yaml', self.env_file.read_text())
+
+    def test_keychain_node_key_requires_reference_and_apply_unlinks_both_secrets(self):
+        self.configure('worker', keychain=True, node_key=True)
+        with self.macos_keychain_user(), self.assertRaisesRegex(upgrade.UpgradeError, 'node key detected'):
+            self.run_upgrade(keychain_account='fixture', keychain_service='fixture.worker')
+        original_command = upgrade.command
+        security_calls = []
+        def execute(args, env, **kwargs):
+            if args[0] == '/usr/bin/security':
+                security_calls.append(args)
+                value = '0x' + 'b' * 64 if args[args.index('-s') + 1] == 'fixture.node' else 'x' * 43
+                return (value + '\n').encode()
+            return original_command(args, env, **kwargs)
+        with self.macos_keychain_user(), patch.object(upgrade, 'command', side_effect=execute):
+            self.run_upgrade('apply', inbox_ready=RELEASE, keychain_account='fixture',
+                             keychain_service='fixture.worker', keychain_node_key_service='fixture.node')
+        self.assertEqual(len(security_calls), 2)
+        self.assertNotIn('b' * 64, str(security_calls) + self.output.getvalue())
+        self.assertFalse((self.private / '.keychain-runtime/worker.json').exists())
+        self.assertFalse((self.private / '.keychain-runtime/node.env').exists())
+        self.assertNotIn('OYA_NODE_SECRET_FILE', self.env_file.read_text())
+
+    def test_keychain_node_key_reference_without_worker_references_is_rejected(self):
+        self.configure('worker')
+        with self.assertRaisesRegex(upgrade.UpgradeError, 'requires the Keychain worker references'):
+            self.run_upgrade(keychain_node_key_service='fixture.node')
+        self.assertEqual(self.mutations(), [])
 
     def test_keychain_uncertain_start_failure_stops_and_removes_plaintext(self):
         self.configure('worker', keychain=True)
