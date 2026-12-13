@@ -11,18 +11,23 @@ Visitors on phones and desktops should be able to find the current node archive 
 - [x] 2026-12-13 18:01Z Reviewed the supplied HTML, setup guides, current release and Pages settings.
 - [x] 2026-12-13 18:03Z Adapted the page, added the Pages workflow and passed three offline tests.
 - [x] 2026-12-13 18:15Z Checked the site in Chrome at five widths and prepared it for pull request review.
+- [x] 2026-12-13 18:42Z Added ARM setup guidance and verified all four setup links against the selected release and fallback pages.
 
 ## Surprises & Discoveries
 
 The HTML already looks up the latest release, but accepts any archive with a similar name. The release workflow publishes a versioned archive and two text files. GitHub reports Pages is disabled.
 
+The source guides can look up the latest release at install time. The archive contains guides with version-specific commands prepared by `node/production/scripts/publish-image.sh`.
+
 ## Decision Log
 
 2026-12-13, Codex. Keep the browser lookup and use ordinary links to the latest release as a fallback. This keeps the page independent of the publication workflow. Isolate the static assets in `landing-page/public` so Pages publishes only the website.
 
+2026-12-13, Codex. Use the same validated tag for the archive, checksum and setup guides so changes on main cannot get ahead of the selected download. Keep links to main in the static HTML.
+
 ## Outcomes & Retrospective
 
-The static page follows the current node download and includes three setup steps. The browser check confirmed the live link targets and fallback behavior. The first Pages deployment and public URL check remain for after review.
+The static page follows the current node download and includes three setup steps. All four offline tests passed. Chrome confirmed the guide links and section anchors at `node-v0.6.0` and the fallbacks with either the API or scripts blocked. The first Pages deployment and public URL check remain for after review.
 
 ## Context and Orientation
 

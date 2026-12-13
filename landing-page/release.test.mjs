@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
-import { latestBundle } from './public/release.mjs'
+import { latestBundle, setupGuideUrl } from './public/release.mjs'
 
 const releases = 'https://github.com/oyaprotocol/oya-commitments/releases'
 
@@ -24,10 +24,25 @@ test('each visit follows the current stable node release and its checksum', asyn
       return Response.json(fixture(tag))
     })
     assert.deepEqual(bundle, {
-      version, download: `${releases}/download/${tag}/oya-${tag}.tar.gz`,
+      tag, version, download: `${releases}/download/${tag}/oya-${tag}.tar.gz`,
       notes: `${releases}/tag/${tag}`, published: '2026-03-01T18:00:00Z',
     })
   }
+})
+
+test('all setup links follow the selected tag and keep their section anchors', async () => {
+  const html = await readFile(new URL('./public/index.html', import.meta.url), 'utf8')
+  const links = Array.from(html.matchAll(/<a data-guide href="([^"]+)"/g), match => match[1])
+  const guides = ref => [
+    'deploy-with-agent.md',
+    'run-locally.md',
+    'deploy-with-agent.md#task-to-give-your-agent',
+    'run-locally.md#4-submit-and-track-a-message',
+  ].map(path => `https://github.com/oyaprotocol/oya-commitments/blob/${ref}/node/production/${path}`)
+
+  assert.deepEqual(links, guides('main'))
+  const bundle = await latestBundle(async () => Response.json(fixture('node-v12.10.3')))
+  assert.deepEqual(links.map(url => setupGuideUrl(url, bundle.tag)), guides('node-v12.10.3'))
 })
 
 test('rejects drafts, prereleases, unrelated tags and incomplete or mismatched assets', async () => {
