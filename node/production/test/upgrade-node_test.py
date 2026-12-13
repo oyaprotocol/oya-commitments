@@ -24,10 +24,17 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location('upgrade_node', ROOT / 'scripts/upgrade-node.py')
-assert SPEC is not None and SPEC.loader is not None
-upgrade = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(upgrade)
+
+
+def load_script(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / 'scripts' / (name + '.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+upgrade = load_script('upgrade-node')
+verifier = load_script('verify-release')
 OLD = upgrade.IMAGE_REPOSITORY + '@sha256:' + '1' * 64
 NEW = upgrade.IMAGE_REPOSITORY + '@sha256:' + '2' * 64
 CONFIG = 'sha256:' + '3' * 64
@@ -940,10 +947,10 @@ class PureTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE((Path(directory) / 'node/production/image.txt').stat().st_mode), 0o644)
             self.assertEqual(stat.S_IMODE((Path(directory) / 'node/production').stat().st_mode), 0o755)
 
-    def release_fixture(self, reference=None, tag_objects=None):
-        data = {'image.txt': (NEW + '\n').encode(),
-                'release.txt': f'Git tag: {RELEASE}\nGit commit: {COMMIT}\nImage: {NEW}\n'.encode(),
-                'oya-node-v0.4.0.tar.gz': archive()}
+    def release_fixture(self, reference=None, tag_objects=None, *, image=NEW, files=None):
+        data = {'image.txt': (image + '\n').encode(),
+                'release.txt': f'Git tag: {RELEASE}\nGit commit: {COMMIT}\nImage: {image}\n'.encode(),
+                'oya-node-v0.4.0.tar.gz': archive(files)}
         metadata = {'tag_name': RELEASE, 'draft': False, 'prerelease': False,
                     'body': data['release.txt'].decode().strip() + '\nArchive SHA-256: ' + upgrade.sha(data['oya-node-v0.4.0.tar.gz']),
                     'assets': [{'name': name, 'browser_download_url': upgrade.SOURCE + '/releases/download/' + RELEASE + '/' + name,
@@ -958,6 +965,74 @@ class PureTests(unittest.TestCase):
                 return json.dumps((tag_objects or {})[url.rsplit('/', 1)[1]]).encode()
             return json.dumps(metadata).encode() if '/releases/tags/' in url else data[url.rsplit('/', 1)[1]]
         return data, metadata, fetch
+
+    def test_public_release_check_uses_only_public_data_and_removes_downloads(self):
+        config = json.dumps({'os': 'linux', 'architecture': 'amd64', 'config': {'Labels': LABELS}}).encode()
+        config_digest = 'sha256:' + upgrade.sha(config)
+        manifest = json.dumps({'config': {'digest': config_digest}}).encode()
+        image = upgrade.IMAGE_REPOSITORY + '@sha256:' + upgrade.sha(manifest)
+        files = dict.fromkeys(upgrade.PUBLIC_FILES, b'fixture')
+        files['node/production/image.txt'] = image.encode()
+        _, metadata, github = self.release_fixture(image=image, files=files)
+        metadata['body'] = 'Highlights\nSecond line\n\n' + metadata['body']
+
+        def fetch(url, limit, headers=None):
+            if url.endswith('/releases/latest'):
+                return json.dumps(metadata).encode()
+            if url.startswith('https://ghcr.io/token?'):
+                return b'{"token":"fixture"}'
+            if '/manifests/' in url:
+                return manifest
+            if '/blobs/' in url:
+                return config
+            return github(url, limit, headers)
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(tempfile, 'tempdir', directory), \
+                patch.object(verifier.upgrade, 'fetch', side_effect=fetch), \
+                patch.object(subprocess, 'run', side_effect=AssertionError('unexpected subprocess')), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            notes = Path(directory) / 'notes.md'
+            notes.write_bytes(b'Highlights\r\nSecond line\r\n')
+            self.assertEqual(verifier.main(['--release', RELEASE, '--commit', COMMIT, '--notes-file', str(notes)]), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result['config'], config_digest)
+            self.assertEqual(result['image'], image)
+            self.assertEqual(result['bundle_files'], len(files))
+            self.assertEqual(list(Path(directory).iterdir()), [notes])
+
+    def test_public_release_check_rejects_inconsistent_publication(self):
+        for fault, reason in [('commit', 'commit'), ('missing', 'file list'), ('latest', 'latest'),
+                              ('preview', 'preview'), ('notes', 'missing or changed'), ('registry', 'platform')]:
+            files = dict.fromkeys(upgrade.PUBLIC_FILES, b'fixture')
+            files['node/production/image.txt'] = NEW.encode()
+            if fault == 'missing':
+                del files['node/production/scripts/operator-view.mjs']
+            _, metadata, github = self.release_fixture(files=files)
+            latest = dict(metadata)
+            if fault == 'latest':
+                latest['tag_name'] = 'node-v0.3.1'
+            if fault == 'preview':
+                latest['body'] = 'Preview only — no release was published.\n\n' + latest['body']
+
+            def fetch(url, limit, headers=None):
+                return json.dumps(latest).encode() if url.endswith('/releases/latest') else github(url, limit, headers)
+
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory, \
+                    patch.object(tempfile, 'tempdir', directory), patch.object(verifier.upgrade, 'fetch', side_effect=fetch), \
+                    patch.object(verifier.upgrade, 'registry_identity', return_value=CONFIG) as registry, \
+                    contextlib.redirect_stderr(io.StringIO()) as errors, contextlib.redirect_stdout(io.StringIO()) as output:
+                args = ['--release', RELEASE, '--commit', '9' * 40 if fault == 'commit' else COMMIT]
+                if fault == 'registry':
+                    registry.side_effect = verifier.upgrade.UpgradeError('Image platform mismatch.')
+                if fault == 'notes':
+                    notes = Path(directory) / 'notes.md'
+                    notes.write_text('Changed highlights')
+                    args.extend(['--notes-file', str(notes)])
+                self.assertEqual(verifier.main(args), 1)
+                self.assertIn(reason, errors.getvalue())
+                self.assertNotIn('Changed highlights', errors.getvalue())
+                self.assertEqual(output.getvalue(), '')
+                self.assertFalse(list(Path(directory).glob('oya-verify-release-*')))
 
     def test_release_tag_commit_must_match_manifest_before_extraction(self):
         for annotated in [False, True]:
