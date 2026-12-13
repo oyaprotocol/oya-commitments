@@ -6,8 +6,6 @@ The helper is for the released Compose **worker + Kubo** and **inbox + bundled P
 
 Use this guide and helper from a trusted, reviewed checkout or a subsequent release that packages them. The already-published **node-v0.4.0 archive does not contain this new helper**; it can be selected as an upgrade target without republishing that immutable release. Run commands below from the checkout/bundle root containing `node/production/`.
 
-**Upgrading to a release with the setup skill?** Older helpers, including the one in v0.6.0, reject the new root README and `skills/deploy-node/SKILL.md` as unknown files. Use the helper from a trusted checkout of the target tag on both hosts for preview and apply. Keep using your existing private settings.
-
 ## 1. Review the release and preview both hosts
 
 Choose an exact tag, for example `node-v0.4.0`, and read its compatibility, migration and rollback notes on the project's GitHub Releases page. The helper does not infer that an arbitrary release is schema-compatible. Resolve any migration requirements before using the application-only procedure.

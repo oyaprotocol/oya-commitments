@@ -4,8 +4,6 @@ Use the **Release node** GitHub Actions workflow to publish a Linux amd64 image,
 
 ## Published deployment release
 
-Open the extracted folder's `README.md` for [agent-first](deploy-with-agent.md#task-to-give-your-agent) or [human-first](run-locally.md) setup. New bundles include [the deployment skill](../../skills/deploy-node/SKILL.md). For older installations, check [upgrade helper compatibility](upgrade-node.md) first.
-
 Download the image pin and versioned `oya-node-vVERSION.tar.gz` archive from the [current release](https://github.com/oyaprotocol/oya-commitments/releases/latest). `release.txt` identifies the Git tag, full source commit, and immutable image reference. The bundle repeats that pin in `node/production/image.txt` and its guides select their own release version.
 
 Before extraction, compute the archive SHA-256 with `sha256sum` on Linux or `shasum -a 256` on macOS and compare it with the checksum in that release's notes. Extract into a new directory with `tar -xzpf ARCHIVE -C BUNDLE_DIRECTORY` to preserve public read/traversal permissions under `umask 077`. Keep private settings separate from the bundle.
