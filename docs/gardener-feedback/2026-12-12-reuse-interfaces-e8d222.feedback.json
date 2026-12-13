@@ -1,0 +1,24 @@
+{
+  "schema": "oya-gardener-feedback/v1",
+  "id": "2026-12-12-reuse-interfaces-e8d222",
+  "summary": "Restore the interface-reuse advice displaced by the default-before-option check. Keep both: one guides how to deliver a capability, the other whether to add a choice.",
+  "evidence": [
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/310#issuecomment-7657824326",
+      "lesson": "The AI reviewer compared the two versions and identified the missing advice about existing interfaces and configuration."
+    },
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/310#issuecomment-7658253514",
+      "lesson": "The Gardener agreed that the filename example supported testing the default, not dropping interface reuse. Inference: the two checks address different decisions."
+    }
+  ],
+  "evaluation": "In the next feature that changes operator inputs, check whether an existing interface fits safely and whether any added option solves a concrete gap. Shorten or revise the advice if it duplicates analysis or encourages an unsafe fit.",
+  "changes": [
+    {
+      "target": "feature",
+      "before_sha256": "17fcd18b07769dc491d292bf6633d58fc7f5c5bc0e5bf1be872147baa2a16c6e",
+      "before_guidance": "Use current maintainer and operator priorities to choose useful capabilities. Keep dependencies light and develop bounded, testable increments as specifications evolve. Explain precisely what an observation, proof or attestation establishes. Distinguish established requirements from proposals using current source evidence, and record open protocol decisions with the relevant feature.\n\nRecord the operator action, observable result and existing path in the checkpoint or ExecPlan before implementation. Before adding an operator option, check what the default cannot do. Keep the default alone unless the gap has demonstrated demand or a consequence worth the extra complexity.\n\nReview the complete unpublished diff for opportunities to simplify state, wrappers and compatibility handling. Keep feature-specific decisions in the ExecPlan or task guide. Propose any new area AGENTS.md in its own PR. Preserve authorization, recovery and useful regression coverage, and rerun affected checks.\n\nRead the PR opening from the reviewer's perspective: make the user, action and result clear, with consequential safety and validation details alongside the behavior. For a new frontend interface, capture and inspect a screenshot of the actual page using safe example data, and include it in the opening PR. If safe capture is unavailable, explain the limitation.",
+      "after_guidance": "Use current maintainer and operator priorities to choose useful capabilities. Keep dependencies light and develop bounded, testable increments as specifications evolve. Explain precisely what an observation, proof or attestation establishes. Distinguish established requirements from proposals using current source evidence, and record open protocol decisions with the relevant feature.\n\nRecord the operator action, observable result and existing path in the checkpoint or ExecPlan before implementation. Reuse established interfaces and configuration when they meet the current need safely. Before adding an operator option, check what the default cannot do. Keep the default alone unless the gap has demonstrated demand or a consequence worth the extra complexity.\n\nReview the complete unpublished diff for opportunities to simplify state, wrappers and compatibility handling. Keep feature-specific decisions in the ExecPlan or task guide. Propose any new area AGENTS.md in its own PR. Preserve authorization, recovery and useful regression coverage, and rerun affected checks.\n\nRead the PR opening from the reviewer's perspective: make the user, action and result clear, with consequential safety and validation details alongside the behavior. For a new frontend interface, capture and inspect a screenshot of the actual page using safe example data, and include it in the opening PR. If safe capture is unavailable, explain the limitation."
+    }
+  ]
+}
