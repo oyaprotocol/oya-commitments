@@ -128,6 +128,7 @@ def operate(action, account, service, environment, node_key_service=None):
                 if details['restart'] != 'no':
                     raise OperationError('Stop the existing worker before switching to Keychain startup.')
                 remove_secret(secret)
+                remove_secret(node_secret)
                 print('Worker already running; Keychain was not accessed.')
                 return
         compose('stop', 'node')

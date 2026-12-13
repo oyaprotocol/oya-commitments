@@ -173,6 +173,21 @@ class KeychainWorkerTest(unittest.TestCase):
         self.assertFalse(node_secret.exists())
         self.assertTrue(all(command[0] == 'docker' for command, _ in self.calls))
 
+    def test_running_worker_start_removes_stale_node_secret_without_keychain(self):
+        node_secret = self.directory / '.keychain-runtime/node.env'
+        node_secret.parent.mkdir(mode=0o700)
+        node_secret.write_text('stale')
+        def running(command, **options):
+            if command[:3] == ['docker', 'compose', 'ps']:
+                return 'fixture-container'
+            if command[:2] == ['docker', 'inspect']:
+                return '{"running":true,"restart":"no"}'
+            return self.node_key_execute(command, **options)
+        with patch.object(worker, 'execute', running):
+            worker.operate('start', 'operator', 'worker-token', self.env, 'node-key')
+        self.assertFalse(node_secret.exists())
+        self.assertFalse(any(command[0] == '/usr/bin/security' for command, _ in self.calls))
+
     def test_secret_in_failed_subprocess_output_is_not_reported(self):
         result = type('Result', (), {'returncode': 1, 'stdout': TOKEN, 'stderr': TOKEN})()
         with patch.object(worker.subprocess, 'run', return_value=result):
