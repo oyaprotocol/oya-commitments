@@ -7,7 +7,7 @@
 
 Your computer runs a **worker** that checks signed messages from senders you approve. It uses Kubo to publish each message to IPFS, a file-sharing network. You can retrieve the message using its content identifier (CID).
 
-A separate **inbox** receives messages over HTTPS and stores them in PostgreSQL. It keeps accepting messages while your computer sleeps. The worker picks up queued messages when it resumes.
+A separate **inbox** receives messages over HTTPS and stores them in PostgreSQL. It keeps accepting messages while your computer sleeps. When your computer wakes and the worker is running again, it picks up queued messages that haven't expired.
 
 Start Docker with Compose 2.30 or newer on your Mac or Linux computer. For the inbox, you can use an existing Linux server and hostname or ask the agent for options within your monthly budget.
 
