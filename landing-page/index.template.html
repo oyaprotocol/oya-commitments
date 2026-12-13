@@ -105,7 +105,10 @@
           <span class="num" aria-hidden="true">3</span>
           <div>
             <strong>Start your node and send a message</strong>
-            <p>After setup, run this in the terminal you used to configure the worker.</p>
+            <p>If your worker token is in macOS Keychain, skip the command below.
+              Use the <a href="{{guides}}/deploy-with-agent.md#keychain-and-runtime-secrets-are-different">Keychain helper</a>
+              or the startup command your agent provided.</p>
+            <p>Run this command in your worker setup terminal only if you use a persistent local <code>worker-secrets.json</code> file.</p>
             <code class="command">docker compose up -d --wait --wait-timeout 120</code>
             <p><a href="{{guides}}/run-locally.md#4-submit-and-track-a-message">Send a signed test message</a>
               and look for <code>logged</code> on Sepolia or <code>published</code> in IPFS-only mode.</p>

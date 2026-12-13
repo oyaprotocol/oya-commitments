@@ -46,8 +46,14 @@ test('each build writes both downloads, the UTC date, checksum and tagged guide 
       'deploy-with-agent.md',
       'run-locally.md',
       'deploy-with-agent.md#task-to-give-your-agent',
+      'deploy-with-agent.md#keychain-and-runtime-secrets-are-different',
       'run-locally.md#4-submit-and-track-a-message',
     ].map(path => `${repo}/blob/${tag}/node/production/${path}`))
+
+    const startup = content.split('docker compose up -d --wait --wait-timeout 120')
+    assert.equal(startup.length, 2)
+    assert.match(startup[0], /macOS Keychain.*skip the command below.*Keychain helper/is)
+    assert.match(startup[0], /only if.*persistent local .*worker-secrets\.json/is)
   }
 })
 

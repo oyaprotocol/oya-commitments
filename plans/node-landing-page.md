@@ -14,6 +14,7 @@ Visitors should get direct downloads, a release date, matching guides and a chec
 - [x] 2026-12-13 19:09Z Tested offline and against the public release and inspected the rendered site.
 - [x] 2026-12-13 19:10Z Connected publication to Pages and documented the independent site rebuild.
 - [x] 2026-12-13 19:12Z Reviewed the workflow permissions, verified the packaged site and prepared the changes for PR #322.
+- [x] 2026-12-13 19:35Z Separated Keychain and persistent-file startup instructions in step three. Verified both paths and the versioned helper link in Chrome with and without JavaScript.
 
 ## Surprises & Discoveries
 
@@ -45,7 +46,7 @@ Run `node landing-page/build.mjs` with public GitHub access and expect the curre
 
 ## Validation and Acceptance
 
-Test two versions, an unexpected tag, drafts, missing or mismatched archives and failed lookups. Check the generated page without scripting, verify the four guide links and section anchors, and inspect font requests. With scripting enabled, check that a saved preference overrides the device before first paint. Review the workflow conditions and permissions and run `git diff --check origin/main` from the repository root.
+Test two versions, an unexpected tag, drafts, missing or mismatched archives and failed lookups. Check the generated page without scripting, verify all five guide links and section anchors, and inspect font requests. Confirm step three directs Keychain users to the helper before showing the Compose command for workers with a persistent token file. With scripting enabled, check that a saved preference overrides the device before first paint. Review the workflow conditions and permissions and run `git diff --check origin/main` from the repository root.
 
 ## Idempotence and Recovery
 
