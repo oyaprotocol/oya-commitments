@@ -103,6 +103,8 @@ main { max-width: 960px; margin: 0 auto; padding: 64px 20px 72px; }
 .hero { text-align: center; }
 h1 {
   margin: 0;
+  /* Keep the tail of the y inside the gradient. */
+  padding-bottom: 0.1em;
   font-family: Avenir, "Avenir Next", Lato, sans-serif;
   font-weight: 900;
   font-size: clamp(42px, 14vw, 132px);

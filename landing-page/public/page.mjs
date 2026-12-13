@@ -31,7 +31,7 @@ const bundle = await latestBundle()
 if (bundle) {
   for (const button of document.querySelectorAll('a.button')) {
     button.href = bundle.download
-    button.textContent = `Download OYA Node ${bundle.version}`
+    button.textContent = `Download Oya Node ${bundle.version}`
   }
   document.querySelector('#notes').href = bundle.notes
   const date = new Date(bundle.published)
