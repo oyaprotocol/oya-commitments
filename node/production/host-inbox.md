@@ -201,7 +201,7 @@ docker run --rm -i --name oya-inbox-restore-drill --network none --log-driver no
 
 The output is one CSV row: target, request ID, status, CID and transaction hash. An empty checkpoint field means none was saved. Mark the drill successful only if the command succeeds and the row matches your record. On normal exit, Docker removes the drill container and its anonymous database volume.
 
-If the drill is interrupted, check `docker ps -a --filter name=oya-inbox-restore-drill --format '{{.ID}} {{.Names}} {{.Status}}'` once Docker is available. If your drill container remains, stop it by ID if running. If it still exists after stopping, use `docker rm -v <container-id>` on that container only.
+If the drill is interrupted or Docker reports that the name is already in use, check `docker ps -a --filter name=oya-inbox-restore-drill --format '{{.ID}} {{.Names}} {{.Status}}'` once Docker is available. If you recognize the container as your interrupted drill, stop it by ID if running. If that container is stopped but still present, use `docker rm -v <container-id>` on it only.
 
 ### Upgrade or migrate the live database
 
