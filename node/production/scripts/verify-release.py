@@ -16,7 +16,7 @@ upgrade = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(upgrade)
 
 
-def verify(tag, commit, notes_file=None):
+def verify(tag, commit, notes_file=None, *, exact_notes_file=None):
     platform = 'linux/amd64'
     with tempfile.TemporaryDirectory(prefix='oya-verify-release-') as directory:
         release = upgrade.release_assets(tag, Path(directory))
@@ -31,9 +31,13 @@ def verify(tag, commit, notes_file=None):
     upgrade.require(latest.get('tag_name') == tag, 'GitHub latest does not point to the expected release.')
     body = latest['body'].replace('\r\n', '\n').strip()
     upgrade.require(body and not body.startswith('Preview only'), 'Latest release notes are empty or marked as a preview.')
-    if notes_file is not None:
-        expected = upgrade.regular(notes_file).decode('utf-8').replace('\r\n', '\n').strip()
-        upgrade.require(expected and f'\n{expected}\n' in f'\n{body}\n', 'Expected release notes are missing or changed.')
+    expected_path = exact_notes_file or notes_file
+    if expected_path is not None:
+        expected = upgrade.regular(expected_path).decode('utf-8').replace('\r\n', '\n').strip()
+        if exact_notes_file is not None:
+            upgrade.require(expected == body, 'Published text differs from the complete release notes.')
+        else:
+            upgrade.require(expected and f'\n{expected}\n' in f'\n{body}\n', 'Expected release notes are missing or changed.')
 
     return {'latest': tag, 'sha': commit, 'image': release['image'], 'platform': platform,
             'config': config, 'archive_sha256': release['archive_sha256'], 'bundle_files': len(files),
@@ -44,12 +48,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--release', required=True, help='Expected stable tag, e.g. node-v0.6.0')
     parser.add_argument('--commit', required=True, help='Expected full Git commit SHA')
-    parser.add_argument('--notes-file', type=Path, help='UTF-8 file with the expected release notes or highlights')
+    notes = parser.add_mutually_exclusive_group()
+    notes.add_argument('--notes-file', type=Path, help='Check a block of highlights from a UTF-8 file')
+    notes.add_argument('--exact-notes-file', type=Path, help='Match the complete published notes to a UTF-8 file')
     args = parser.parse_args(argv)
     if not re.fullmatch(upgrade.TAG, args.release) or not re.fullmatch(r'[0-9a-f]{40}', args.commit):
         parser.error('Expected node-vMAJOR.MINOR.PATCH and a full lowercase Git commit SHA.')
     try:
-        result = verify(args.release, args.commit, args.notes_file)
+        result = verify(args.release, args.commit, args.notes_file, exact_notes_file=args.exact_notes_file)
     except upgrade.UpgradeError as error:
         print(error, file=sys.stderr)
         return 1

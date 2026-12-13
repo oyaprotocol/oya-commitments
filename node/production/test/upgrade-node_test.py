@@ -1000,6 +1000,36 @@ class PureTests(unittest.TestCase):
             self.assertEqual(result['bundle_files'], len(files))
             self.assertEqual(list(Path(directory).iterdir()), [notes])
 
+    def test_public_release_check_distinguishes_complete_notes_from_highlights(self):
+        files = dict.fromkeys(upgrade.PUBLIC_FILES, b'fixture')
+        files['node/production/image.txt'] = NEW.encode()
+        _, metadata, github = self.release_fixture(files=files)
+        generated = 'Highlights\n\n' + metadata['body']
+
+        def fetch(url, limit, headers=None):
+            if url.endswith('/releases/latest'):
+                return json.dumps(metadata).encode()
+            return github(url, limit, headers)
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(verifier.upgrade, 'fetch', side_effect=fetch), \
+                patch.object(verifier.upgrade, 'registry_identity', return_value=CONFIG):
+            notes = Path(directory) / 'notes.md'
+            notes.write_text(generated + '\n', encoding='utf-8')
+            args = ['--release', RELEASE, '--commit', COMMIT]
+            for case, published, exact_status in [
+                ('same', generated, 0),
+                ('before', 'Extra paragraph\n\n' + generated, 1),
+                ('after', generated + '\n\nExtra paragraph', 1),
+            ]:
+                metadata['body'] = '\r\n' + published.replace('\n', '\r\n') + '\r\n'
+                for flag, status in [('--notes-file', 0), ('--exact-notes-file', exact_status)]:
+                    with self.subTest(flag=flag, case=case), contextlib.redirect_stdout(io.StringIO()), \
+                            contextlib.redirect_stderr(io.StringIO()) as errors:
+                        result = verifier.main([*args, flag, str(notes)])
+                        self.assertEqual(result, status, errors.getvalue())
+                        if status:
+                            self.assertIn('complete release notes', errors.getvalue())
+
     def test_public_release_check_rejects_inconsistent_publication(self):
         for fault, reason in [('commit', 'commit'), ('missing', 'file list'), ('latest', 'latest'),
                               ('preview', 'preview'), ('notes', 'missing or changed'), ('registry', 'platform')]:

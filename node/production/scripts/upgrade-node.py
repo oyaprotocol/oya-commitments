@@ -389,7 +389,7 @@ def release_assets(tag, destination):
     require(match is not None, 'Invalid release.txt manifest.')
     # Named line parsing avoids depending on capture groups in the tag grammar.
     fields = dict(line.split(': ', 1) for line in manifest.strip().splitlines())
-    require(fields['Git tag'] == tag and fields['Image'] == image and manifest.strip() in body,
+    require(fields['Git tag'] == tag and fields['Image'] == image and manifest.strip() in body.replace('\r\n', '\n'),
             'Release manifest identity does not match the selected tag, image, or published notes.')
     require(release_tag_commit(tag) == fields['Git commit'],
             'Git tag commit does not match the release manifest commit.')
