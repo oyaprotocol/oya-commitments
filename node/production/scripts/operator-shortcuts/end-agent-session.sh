@@ -14,9 +14,9 @@ printf 'Type YES to continue: '; read -r ANSWER
 [ "$ANSWER" = "YES" ] || { echo "Cancelled."; exit 1; }
 APP_DATA="$HOME/Library/Application Support/Claude"
 osascript -e 'quit app "Claude"' >/dev/null 2>&1; sleep 3
-pkill -x Claude 2>/dev/null; sleep 1
+pkill -x -u "$(id -u)" Claude 2>/dev/null; sleep 1
 rm -rf "$APP_DATA"
-if pgrep -x Claude >/dev/null || [ -d "$APP_DATA" ]; then
+if pgrep -x -u "$(id -u)" Claude >/dev/null || [ -d "$APP_DATA" ]; then
   echo "❌ Claude is still open or its data remains. Quit it and run this again."; exit 1
 fi
 echo "✅ Claude closed and signed out."
@@ -24,5 +24,7 @@ osascript -e 'quit app "Safari"' >/dev/null 2>&1 && echo "✅ Safari closed."
 echo "Login items (review; remove anything unexpected in System Settings > General > Login Items):"
 ITEMS="$(osascript -e 'tell application "System Events" to get the name of every login item' 2>/dev/null)"
 echo "  ${ITEMS:-none}"
-if [ -n "${OYA_CHECK:-}" ] && [ -x "$OYA_CHECK" ]; then "$OYA_CHECK"; fi
+CHECK_STATUS=0
+if [ -n "${OYA_CHECK:-}" ] && [ -x "$OYA_CHECK" ]; then "$OYA_CHECK" || CHECK_STATUS=$?; fi
 echo "Next: switch users from the Apple menu (do not log out), then remove this account's session in the agent app."
+exit "$CHECK_STATUS"
