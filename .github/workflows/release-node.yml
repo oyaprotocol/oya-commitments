@@ -109,3 +109,16 @@ jobs:
       - name: Clear registry credentials
         if: ${{ always() && !inputs.dry_run }}
         run: docker logout ghcr.io
+
+  landing-page:
+    needs: publish
+    if: >-
+      ${{ !cancelled() && needs.publish.result == 'success' && !inputs.dry_run &&
+          github.ref == 'refs/heads/main' && github.event.repository.has_pages }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/node-landing-page.yml
+    with:
+      expected_tag: node-v${{ inputs.version }}
