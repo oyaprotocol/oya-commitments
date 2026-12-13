@@ -97,7 +97,7 @@ jobs:
         run: |
           python3 -B node/production/scripts/verify-release.py \
             --release "node-v$RELEASE_VERSION" --commit "$GITHUB_SHA" \
-            --notes-file "$RUNNER_TEMP/node-release/notes.md"
+            --exact-notes-file "$RUNNER_TEMP/node-release/notes.md"
       - name: Retain release output for verification or recovery
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
