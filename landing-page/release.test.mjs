@@ -1,67 +1,111 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
-import { latestBundle, setupGuideUrl } from './public/release.mjs'
+import { runInNewContext } from 'node:vm'
+import { buildSite } from './build.mjs'
 
-const releases = 'https://github.com/oyaprotocol/oya-commitments/releases'
+const repo = 'https://github.com/oyaprotocol/oya-commitments'
 
-function fixture(tag) {
+function fixture(tag = 'node-v1.2.3') {
   const name = `oya-${tag}.tar.gz`
   return {
-    tag_name: tag, draft: false, prerelease: false, published_at: '2026-03-01T18:00:00Z',
+    tag_name: tag, draft: false, prerelease: false, published_at: '2026-03-01T00:05:00Z',
     assets: [
       { name: 'release.txt' },
-      { name, state: 'uploaded', browser_download_url: `${releases}/download/${tag}/${name}` },
+      { name, state: 'uploaded', browser_download_url: `${repo}/releases/download/${tag}/${name}` },
     ],
   }
 }
 
-test('each visit follows the current stable node release and its checksum', async () => {
-  for (const version of ['v0.6.0', 'v12.10.3']) {
-    const tag = `node-${version}`
-    const bundle = await latestBundle(async url => {
-      assert.equal(url, 'https://api.github.com/repos/oyaprotocol/oya-commitments/releases/latest')
-      return Response.json(fixture(tag))
-    })
-    assert.deepEqual(bundle, {
-      tag, version, download: `${releases}/download/${tag}/oya-${tag}.tar.gz`,
-      notes: `${releases}/tag/${tag}`, published: '2026-03-01T18:00:00Z',
-    })
+async function temporarySite(t) {
+  const output = await mkdtemp(join(tmpdir(), 'oya-site-'))
+  t.after(() => rm(output, { recursive: true, force: true }))
+  return output
+}
+
+test('each build writes both downloads, the UTC date, checksum and tagged guide sections into HTML', async t => {
+  const output = await temporarySite(t)
+  for (const version of ['0.6.0', '12.10.3']) {
+    const tag = `node-v${version}`
+    const api = async path => {
+      assert.equal(path, 'releases/latest')
+      return fixture(tag)
+    }
+    await buildSite({ api, output, expectedTag: tag })
+    const html = await readFile(join(output, 'index.html'), 'utf8')
+    assert.doesNotMatch(html, /{{|api\.github\.com|fetch\(|<script[^>]*src=/)
+    const content = html.replace(/<script>[^]*?<\/script>/g, '')
+    const download = `${repo}/releases/download/${tag}/oya-${tag}.tar.gz`
+    assert.equal(content.split(`href="${download}">Download Oya Node v${version}</a>`).length - 1, 2)
+    assert.ok(content.includes(`Version ${version} · released Mar 1, 2026`))
+    assert.ok(content.includes(`href="${repo}/releases/tag/${tag}">Release notes &amp; checksum`))
+    const guides = Array.from(content.matchAll(/href="([^"]+\/node\/production\/[^"]+)"/g), m => m[1])
+    assert.deepEqual(guides, [
+      'deploy-with-agent.md',
+      'run-locally.md',
+      'deploy-with-agent.md#task-to-give-your-agent',
+      'run-locally.md#4-submit-and-track-a-message',
+    ].map(path => `${repo}/blob/${tag}/node/production/${path}`))
   }
 })
 
-test('all setup links follow the selected tag and keep their section anchors', async () => {
-  const html = await readFile(new URL('./public/index.html', import.meta.url), 'utf8')
-  const links = Array.from(html.matchAll(/<a data-guide href="([^"]+)"/g), match => match[1])
-  const guides = ref => [
-    'deploy-with-agent.md',
-    'run-locally.md',
-    'deploy-with-agent.md#task-to-give-your-agent',
-    'run-locally.md#4-submit-and-track-a-message',
-  ].map(path => `https://github.com/oyaprotocol/oya-commitments/blob/${ref}/node/production/${path}`)
-
-  assert.deepEqual(links, guides('main'))
-  const bundle = await latestBundle(async () => Response.json(fixture('node-v12.10.3')))
-  assert.deepEqual(links.map(url => setupGuideUrl(url, bundle.tag)), guides('node-v12.10.3'))
+test('an unavailable or unexpected latest release leaves the previous page intact', async t => {
+  const output = await temporarySite(t)
+  const api = async () => fixture()
+  await buildSite({ api, output })
+  const previous = await readFile(join(output, 'index.html'), 'utf8')
+  await assert.rejects(buildSite({ api, output, expectedTag: 'node-v1.2.4' }), /verified release/)
+  const offline = async () => { throw new Error('offline') }
+  await assert.rejects(buildSite({ api: offline, output }), /offline/)
+  assert.equal(await readFile(join(output, 'index.html'), 'utf8'), previous)
 })
 
-test('rejects drafts, prereleases, unrelated tags and incomplete or mismatched assets', async () => {
-  const release = fixture('node-v1.2.3')
+test('rejects invalid dates, drafts, prereleases, unrelated tags and incomplete or mismatched assets', async t => {
+  const output = await temporarySite(t)
+  const release = fixture()
   const archive = release.assets[1]
   for (const change of [
-    { draft: true }, { prerelease: true }, fixture('node-v1.2.3-rc1'), fixture('other-v1.2.3'),
+    { published_at: null }, { published_at: 'invalid' }, { draft: true }, { prerelease: true },
+    fixture('node-v1.2.3-rc1'), fixture('other-v1.2.3'), fixture('node-v1.2.3"><script>'),
     { assets: [] }, { assets: null }, { assets: fixture('node-v1.2.2').assets },
     { assets: [{ ...archive, state: 'starter' }] },
     { assets: [{ ...archive, browser_download_url: 'https://example.org/bundle.tar.gz' }] },
   ]) {
-    assert.equal(await latestBundle(async () => Response.json({ ...release, ...change })), null)
+    await assert.rejects(buildSite({ api: async () => ({ ...release, ...change }), output }))
   }
+  assert.deepEqual(await readdir(output), [])
 })
 
-test('both buttons keep a working HTML fallback without a successful lookup', async () => {
-  const html = await readFile(new URL('./public/index.html', import.meta.url), 'utf8')
-  assert.equal(html.split(`class="button" href="${releases}/latest"`).length - 1, 2)
-  assert.equal(await latestBundle(async () => new Response(null, { status: 403 })), null)
-  assert.equal(await latestBundle(async () => new Response('unavailable')), null)
-  assert.equal(await latestBundle(async () => { throw new Error('offline') }), null)
+test('the site ships local Lato fonts and their license', async t => {
+  const output = await temporarySite(t)
+  await buildSite({ api: async () => fixture(), output })
+  const html = await readFile(join(output, 'index.html'), 'utf8')
+  const css = await readFile(join(output, 'style.css'), 'utf8')
+  assert.doesNotMatch(html + css, /fonts\.(googleapis|gstatic)\.com/)
+  for (const weight of [400, 700, 900]) {
+    const font = `fonts/lato-latin-${weight}-normal.woff2`
+    assert.ok(css.includes(`url("./${font}")`))
+    assert.equal((await readFile(join(output, font))).toString('ascii', 0, 4), 'wOF2')
+  }
+  assert.match(await readFile(join(output, 'fonts/OFL.txt'), 'utf8'), /SIL OPEN FONT LICENSE/)
+})
+
+test('the saved theme applies before styles load and falls back to Auto if storage is blocked', async t => {
+  const output = await temporarySite(t)
+  await buildSite({ api: async () => fixture(), output })
+  const html = await readFile(join(output, 'index.html'), 'utf8')
+  const script = html.match(/<script>([^]*?)<\/script>/)
+  assert.ok(script.index < html.indexOf('<link rel="stylesheet"'))
+  assert.match(html, /<button class="theme"[^>]+hidden/)
+  for (const [saved, theme] of [['Light', 'light'], ['Dark', 'dark'], ['unknown', 'auto'], [null, 'auto']]) {
+    const document = { documentElement: { dataset: {} }, addEventListener() {} }
+    const localStorage = { getItem(key) {
+      if (saved === null) throw new Error('Storage disabled')
+      return key === 'oya-theme' ? saved : null
+    } }
+    runInNewContext(script[1], { document, localStorage })
+    assert.equal(document.documentElement.dataset.theme, theme)
+  }
 })

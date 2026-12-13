@@ -6,9 +6,37 @@
   <title>Oya Node | Download and run your own node</title>
   <meta name="description" content="Download Oya Node and run it on your own computer. Verify signed messages, publish them to IPFS and record proof on the Oya Ledger.">
   <link rel="icon" href="./oya.svg" type="image/svg+xml">
+  <script>
+    // Apply the saved choice before styles load. Auto follows the device.
+    {
+      const choices = ['Auto', 'Light', 'Dark']
+      let current = 'Auto'
+      try {
+        const saved = localStorage.getItem('oya-theme')
+        if (choices.includes(saved)) current = saved
+      } catch {
+        // Storage may be disabled.
+      }
+      document.documentElement.dataset.theme = current.toLowerCase()
+
+      document.addEventListener('DOMContentLoaded', () => {
+        const button = document.querySelector('.theme')
+        button.textContent = `Theme: ${current}`
+        button.hidden = false
+        button.addEventListener('click', () => {
+          current = choices[(choices.indexOf(current) + 1) % choices.length]
+          document.documentElement.dataset.theme = current.toLowerCase()
+          button.textContent = `Theme: ${current}`
+          try {
+            localStorage.setItem('oya-theme', current)
+          } catch {
+            // The selection still applies to this visit.
+          }
+        })
+      })
+    }
+  </script>
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&amp;display=swap">
-  <script type="module" src="./page.mjs"></script>
 </head>
 <body id="top">
   <header class="bar">
@@ -26,11 +54,11 @@
       <h1>Oya<sup>&trade;</sup> Node</h1>
       <p class="tag">Simply <span>run your own.</span></p>
       <p class="lead">Oya Node runs on your own computer. It checks signed messages, publishes them to IPFS, and keeps proof that it did.</p>
-      <a class="button" href="https://github.com/oyaprotocol/oya-commitments/releases/latest">Download Oya Node</a>
-      <p class="meta"><span id="release">Latest release</span> · Docker (Linux AMD64) · Free to download</p>
+      <a class="button" href="{{download}}">Download Oya Node v{{version}}</a>
+      <p class="meta">Version {{version}} · released {{date}} · Docker (Linux AMD64) · Free to download</p>
       <p class="sublinks">
-        <a data-guide href="https://github.com/oyaprotocol/oya-commitments/blob/main/node/production/deploy-with-agent.md">Read the setup guide</a>
-        <a id="notes" href="https://github.com/oyaprotocol/oya-commitments/releases/latest">Release notes &amp; checksum</a>
+        <a href="{{guides}}/deploy-with-agent.md">Read the setup guide</a>
+        <a id="notes" href="{{notes}}">Release notes &amp; checksum</a>
       </p>
     </div>
 
@@ -67,8 +95,8 @@
           <span class="num" aria-hidden="true">2</span>
           <div>
             <strong>Connect your inbox</strong>
-            <p>Follow the <a data-guide href="https://github.com/oyaprotocol/oya-commitments/blob/main/node/production/run-locally.md">local setup guide</a> or
-              <a data-guide href="https://github.com/oyaprotocol/oya-commitments/blob/main/node/production/deploy-with-agent.md#task-to-give-your-agent">work with a coding agent</a>.
+            <p>Follow the <a href="{{guides}}/run-locally.md">local setup guide</a> or
+              <a href="{{guides}}/deploy-with-agent.md#task-to-give-your-agent">work with a coding agent</a>.
               Use the guides in your extracted archive for that version’s commands.
               Choose a host and hostname for your HTTPS inbox, approve your senders and keep your private keys on your device.</p>
           </div>
@@ -79,12 +107,12 @@
             <strong>Start your node and send a message</strong>
             <p>After setup, run this in the terminal you used to configure the worker.</p>
             <code class="command">docker compose up -d --wait --wait-timeout 120</code>
-            <p><a data-guide href="https://github.com/oyaprotocol/oya-commitments/blob/main/node/production/run-locally.md#4-submit-and-track-a-message">Send a signed test message</a>
+            <p><a href="{{guides}}/run-locally.md#4-submit-and-track-a-message">Send a signed test message</a>
               and look for <code>logged</code> on Sepolia or <code>published</code> in IPFS-only mode.</p>
           </div>
         </li>
       </ol>
-      <p class="center"><a class="button" href="https://github.com/oyaprotocol/oya-commitments/releases/latest">Download Oya Node</a></p>
+      <p class="center"><a class="button" href="{{download}}">Download Oya Node v{{version}}</a></p>
     </section>
 
     <aside class="note">

@@ -1,3 +1,22 @@
+@font-face {
+  font-family: Lato;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/lato-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: Lato;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/lato-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: Lato;
+  font-weight: 900;
+  font-display: swap;
+  src: url("./fonts/lato-latin-900-normal.woff2") format("woff2");
+}
+
 /* OyaChat palette and gradients */
 :root {
   --mark: #000000;
