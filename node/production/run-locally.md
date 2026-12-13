@@ -214,6 +214,15 @@ For upgrades, use [Verified release upgrades](upgrade-node.md): preview both rol
 
 To migrate from direct HTTP, stop senders, drain active work, reconcile uncertain transactions, and stop the old node. Requests are not automatically imported. Preserve its IPFS volume: explicitly map the worker's `ipfs-data` to the existing volume or copy the repository before switching. Create a new inbox target; never let the old HTTP signer and new worker run concurrently with the same key.
 
+## Keep a macOS node online
+
+The worker runs only while Docker Desktop runs. These habits keep a Mac node available:
+
+- **Use one account for Docker.** Docker Desktop runs in one macOS user session at a time. If it is open in another account, startup reports "Lingering processes detected." Quit Docker Desktop in the other account, then open it in the node account.
+- **Switch users instead of logging out.** With a dedicated node account, use the Apple menu to switch to your main account. Logging out of the node account stops Docker and the worker.
+- **Prevent sleep while plugged in.** In System Settings → Battery → Options, turn on "Prevent automatic sleeping on power adapter when the display is off," or run `caffeinate -i` in a terminal. Sleep pauses processing; the inbox keeps queuing jobs until their deadlines.
+- **Restart after a reboot.** Log in to the node account so Docker starts, then check health with `curl -fsS "http://127.0.0.1:${OYA_HTTP_PORT:-8787}/healthz"`.
+
 ## Optional source build
 
 For a native build or an unreleased reviewed revision, replace the download/pull block in step 1 with the following commands from the repository root. Then continue with the private-directory setup and remaining steps. The same preparation can be used on the inbox host before its private-directory setup. The release bundle contains deployment assets rather than build inputs, so this option requires a source checkout.
