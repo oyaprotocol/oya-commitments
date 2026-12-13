@@ -77,7 +77,7 @@ PUBLIC_FILES = {
         'scripts/gas-policy.mjs', 'src/gas-policy.mjs', 'gas-policy.md',
         'peers/testnet-directory.json', 'peers/README.md', 'peers/receive.md', 'peers/send.md', 'scripts/peer-directory.mjs',
     )
-} | {'README.md', 'skills/deploy-node/SKILL.md', 'agent-library/agents/hourly-message-test/agent.mjs'}
+} | {'agent-library/agents/hourly-message-test/agent.mjs'}
 ROLE_FILES = {
     'worker': {'node/production/inbox/compose.worker.yaml',
                'node/production/inbox/compose.keychain-worker.yaml'},

@@ -16,16 +16,11 @@ The download selects a release once. On the other host, set `OYA_NODE_RELEASE` t
 
 Use Linux Docker/Compose 2.30+, Bash or zsh, `curl`, and `tar` as a non-root operator. The published Oya image is Linux amd64; an ARM host needs amd64 emulation or an [optional native source build](run-locally.md#optional-source-build). You need a DNS hostname pointing to the inbox host and inbound TCP 80/443 for Caddy. Restrict administrative access through your normal host controls. Do not expose PostgreSQL port 5432 publicly. Only the local node runs Kubo or holds a funded signing key.
 
-Use a separate terminal from the local worker, including when both roles share a device. For a first install, choose new directories and stop if a command fails. Check Docker first.
+Use a separate terminal from the local worker, including when both roles share a device. Download and extract the public bundle on this host; no source checkout or build tools are required. These are first-install commands: choose new directories and stop if a command fails. If this host already has the matching bundle from the local-worker setup, set the bundle/image/platform exports below to those existing values instead of downloading it again.
 
 ```sh
 docker version
 docker compose version
-```
-
-If this host already has the verified, extracted release matching the worker, run `export OYA_BUNDLE_DIR="$(pwd -P)"` in the folder containing `node/production/image.txt` and [continue with the image](#pull-the-inbox-image). Otherwise, download and verify the archive on this host.
-
-```sh
 OYA_NODE_RELEASE="${OYA_NODE_RELEASE:-$(curl -fsSL https://github.com/oyaprotocol/oya-commitments/releases/latest/download/release.txt | sed -n 's/^Git tag: //p')}"
 : "${OYA_NODE_RELEASE:?Could not resolve a release tag}"
 export OYA_BUNDLE_DIR="$HOME/oya-bundles/$OYA_NODE_RELEASE"
@@ -41,12 +36,6 @@ Before extracting, run `shasum -a 256 "$OYA_BUNDLE_DIR/oya-$OYA_NODE_RELEASE.tar
 
 ```sh
 tar -xzpf "$OYA_BUNDLE_DIR/oya-$OYA_NODE_RELEASE.tar.gz" -C "$OYA_BUNDLE_DIR"
-```
-
-### Pull the inbox image
-
-```sh
-umask 077
 export OYA_NODE_IMAGE="$(cat "$OYA_BUNDLE_DIR/node/production/image.txt")"
 export OYA_NODE_PLATFORM=linux/amd64
 docker pull --platform "$OYA_NODE_PLATFORM" "$OYA_NODE_IMAGE"
@@ -111,7 +100,7 @@ save("worker-secrets.json", JSON.stringify({workerToken}) + "\n");
 chmod 600 "$OYA_INBOX_DIR/inbox.json"
 ```
 
-The worker token authorizes claiming jobs and reporting results. Follow [worker setup](run-locally.md#3-host-and-connect-the-inbox) to transfer only that token over a trusted channel. For macOS Keychain, stream it directly to the helper. Keep database credentials exclusively on the inbox host. The initialization command refuses existing files. Inspect partial output after a failure before retrying.
+Copy only `worker-secrets.json` to the operator's local node using a trusted channel. Protect it like a credential: it authorizes claiming jobs and reporting results. Keep database credentials exclusively on the inbox host. The initialization command refuses existing files; inspect partial output after a failure instead of overwriting existing credentials.
 
 For **your own PostgreSQL service**, omit the bundled database overlay:
 

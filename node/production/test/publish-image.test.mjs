@@ -5,13 +5,12 @@ import { createServer } from 'node:http';
 import { promisify } from 'node:util';
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { imageRepository, readAssets, releaseNotes, releaseVersion } from '../scripts/release-node.mjs';
 
 const runtime = fileURLToPath(new URL('../', import.meta.url));
-const deploymentSkill = 'skills/deploy-node/SKILL.md';
 const digest = `sha256:${'b'.repeat(64)}`;
 const repository = 'ghcr.io/example/oya-node';
 
@@ -34,7 +33,6 @@ function fixture(t) {
     const agent = 'agent-library/agents/hourly-message-test/agent.mjs';
     mkdirSync(join(checkout, 'agent-library/agents/hourly-message-test'), { recursive: true });
     cpSync(join(runtime, '../..', agent), join(checkout, agent));
-    cpSync(join(runtime, '../..', deploymentSkill), join(checkout, deploymentSkill));
     writeFileSync(join(checkout, '.gitignore'), 'node.env\nnode.json\n');
     const git = (...args) => execFileSync('git', ['-C', checkout, ...args], { encoding: 'utf8' }).trim();
     git('init', '--quiet');
@@ -178,47 +176,6 @@ mkdir "$3"
     }
     assert.equal((result.stdout + result.stderr).includes('private-fixture-marker'), false);
     assert.notEqual(f.run().status, 0, 'must not overwrite previous release output');
-});
-
-test('a release folder supports agent-first and human-first setup without a checkout', (t) => {
-    const f = fixture(t);
-    const result = f.run('', [repository, 'node-v0.1.0', f.output, '--dry-run']);
-    assert.equal(result.status, 0, result.stderr);
-    const unpacked = join(f.directory, 'standalone');
-    mkdirSync(unpacked);
-    execFileSync('tar', ['-xzpf', join(f.output, 'oya-node-v0.1.0.tar.gz'), '-C', unpacked]);
-    rmSync(f.checkout, { recursive: true, force: true });
-    const read = name => readFileSync(join(unpacked, name), 'utf8');
-    const start = read('README.md');
-    assert.ok(start.includes('node-v0.1.0'));
-    assert.ok(start.includes('(node/production/deploy-with-agent.md#task-to-give-your-agent)'));
-    assert.ok(start.includes('(node/production/run-locally.md)'));
-    const skill = read(deploymentSkill);
-    assert.equal(skill, readFileSync(join(runtime, '../..', deploymentSkill), 'utf8'));
-    assert.equal(statSync(join(unpacked, deploymentSkill)).mode & 0o777, 0o644);
-    const guide = read('node/production/deploy-with-agent.md');
-    assert.ok(guide.includes('/releases/tag/node-v0.1.0)'));
-    assert.ok(!guide.includes('/releases/latest'));
-    const prompts = [...guide.matchAll(/```text\n([\s\S]*?)\n```/g)].map(match => match[1]);
-    assert.equal(prompts.length, 2);
-    for (const prompt of prompts) assert.ok(prompt.includes(deploymentSkill));
-    assert.doesNotMatch(prompts[0], /\[/, 'The first prompt should work without editing placeholders.');
-    const commands = [...guide.matchAll(/```sh\n([\s\S]*?)\n```/g)].map(match => match[1]);
-    const lifecycle = commands.filter(cmd => /keychain-worker\.py (start|stop)/.test(cmd));
-    assert.equal(lifecycle.length, 2);
-    assert.match(lifecycle[0], /keychain-worker\.py start/);
-    assert.doesNotMatch(lifecycle[0], /keychain-worker\.py stop/);
-    assert.match(lifecycle[1], /keychain-worker\.py stop/);
-    // The download page also links directly to these headings on the release tag.
-    assert.match(guide, /^## Task to give your agent$/m);
-    assert.match(guide, /^#+ Keychain and runtime secrets are different$/m);
-    for (const name of ['README.md', deploymentSkill, 'node/production/deploy-with-agent.md',
-        'node/production/run-locally.md', 'node/production/host-inbox.md']) {
-        for (const [, path] of read(name).matchAll(/\]\(([^)#]+)(?:#[^)]*)?\)/g)) {
-            if (path.startsWith('https://')) continue;
-            assert.ok(existsSync(join(unpacked, dirname(name), path)), `${name} links to missing ${path}`);
-        }
-    }
 });
 
 test('runtime image allowlist includes public health dependencies and the Mycelium observer', () => {

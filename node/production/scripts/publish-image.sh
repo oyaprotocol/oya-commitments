@@ -31,17 +31,6 @@ mkdir "$staging/source"
 # Stage the archive so a tar reader closing at EOF cannot SIGPIPE git on macOS.
 git -C "$root" -c tar.umask=0022 archive --output="$staging/source.tar" "$revision:node/production"
 tar -xpf "$staging/source.tar" -C "$staging/source"
-mkdir -p "$staging/bundle/skills/deploy-node"
-git -C "$root" show "$revision:skills/deploy-node/SKILL.md" > "$staging/bundle/skills/deploy-node/SKILL.md"
-cat > "$staging/bundle/README.md" <<EOF
-# Oya Node · $release
-
-**[Agent-first](node/production/deploy-with-agent.md#task-to-give-your-agent)** — Open this folder in your coding agent and paste the setup prompt. The [deployment skill](skills/deploy-node/SKILL.md) is included.
-
-**[Human-first](node/production/run-locally.md)** — [Compare the two modes](node/production/deploy-with-agent.md#what-youre-setting-up), then follow the worker and inbox instructions yourself.
-
-Already have a node? Follow the [upgrade guide](node/production/upgrade-node.md) to preserve your settings.
-EOF
 version=${release#node-}
 echo "Building $repository:$version from $revision for Linux amd64 ($build_mode)."
 docker buildx build --platform linux/amd64 "$build_mode" --tag "$repository:$version" \
