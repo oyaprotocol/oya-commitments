@@ -1,5 +1,6 @@
 import datetime
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -36,7 +37,9 @@ class OyaCheckTest(unittest.TestCase):
     def test_long_processing_with_old_poll_passes(self):
         result = self.run_check(200, f'{{"status":"processing","lastPollAt":"{iso(150)}","completed":1}}')
         self.assertEqual(result.returncode, 0)
-        self.assertIn('15', result.stdout)
+        age = re.search(r'Last inbox check: (\d+) seconds ago', result.stdout)
+        self.assertIsNotNone(age)
+        self.assertTrue(145 <= int(age.group(1)) <= 160, result.stdout)
         self.assertIn('State: processing', result.stdout)
 
     def test_malformed_replies_give_one_line_without_traceback(self):
