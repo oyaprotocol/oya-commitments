@@ -11,7 +11,7 @@ The default deployment runs Oya and Kubo on your local device, with a portable P
 | Set up a node manually | [Run locally](run-locally.md) — start here, then follow its [inbox hosting](host-inbox.md) step. |
 | Check direct or worker health without a key | [Host status](operator-status.md) — private profile, public identity and bounded loopback health. |
 | Monitor or resume an existing worker | [Local operation](run-locally.md#monitor-stop-and-resume), or [Keychain startup](deploy-with-agent.md#keychain-and-runtime-secrets-are-different) if configured. |
-| Upgrade an existing inbox and worker | [Verified release upgrades](upgrade-node.md) — preview, coordination, Keychain workers and recovery records. |
+| Upgrade an existing inbox and worker | [Verified release upgrades](upgrade-node.md) or [ask an agent to upgrade and switch to Sepolia](deploy-with-agent.md#upgrade-and-switch-to-sepolia). |
 | Maintain or recover the inbox | [Retention, recovery, and migration](host-inbox.md#retention-recovery-and-migration). |
 | Write a message sender | [Submit and track a message](run-locally.md#4-submit-and-track-a-message) and the [inbox API](inbox-api.md). |
 | Use a synchronous API without an inbox | [Advanced direct HTTP setup](run-direct.md). |

@@ -79,7 +79,7 @@ Replace `REPLACE_WITH_PUBLIC_NODE_ADDRESS` with the dedicated funded Sepolia nod
 
 To opt out of onchain logging, use `execution: {"mode":"ipfs"}` instead and the matching IPFS-only worker configuration. Remove chain, contract, and node-address fields entirely; IPFS mode rejects Ethereum fields. Configure the client allowlist in both roles.
 
-A target's execution identity is immutable in the database. Preserve saved settings when updating an installation. Reconcile pending jobs before deliberately changing identity and use a new target for the new configuration. The worker rejects mismatched execution identities, signatures, or local allowlists.
+A target's execution identity is immutable in the database. Ordinary upgrades preserve it. For a requested [switch from IPFS-only to Sepolia](upgrade-node.md#switch-from-ipfs-only-to-sepolia), reconcile pending jobs and use a new target on both hosts. The worker rejects mismatched execution identities, signatures, or local allowlists.
 
 ## Choose PostgreSQL hosting
 
