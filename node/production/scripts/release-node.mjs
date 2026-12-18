@@ -14,7 +14,7 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 export function releaseVersion(version) {
     if (typeof version !== 'string' || version.trim() !== version || version.length > 32 ||
         !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
-        throw new Error('Use an unused stable version such as 0.4.1.');
+        throw new Error('Use an unused stable version in MAJOR.MINOR.PATCH format.');
     }
     return { version, tag: `node-v${version}`, imageTag: `v${version}`, archive: `oya-node-v${version}.tar.gz` };
 }

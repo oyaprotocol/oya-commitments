@@ -11,7 +11,7 @@ if [[ ${4:-} == --dry-run ]]; then build_mode=--load; fi
 repository=$1
 release=$2
 [[ $repository =~ ^ghcr\.io/[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9._-]*$ ]] || fail 'Use a lowercase GHCR owner/image repository, without a tag.'
-[[ $release =~ ^node-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail 'Use a release tag such as node-v0.1.0.'
+[[ $release =~ ^node-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail 'Use a node-vMAJOR.MINOR.PATCH release tag.'
 for executable in git docker node tar; do command -v "$executable" >/dev/null || fail "Missing dependency: $executable"; done
 runtime=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 root=$(git -C "$runtime" rev-parse --show-toplevel)

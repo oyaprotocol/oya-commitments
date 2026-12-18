@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Unused stable version, for example 0.4.1'
+        description: 'Unused stable version in MAJOR.MINOR.PATCH format'
         required: true
         type: string
       dry_run:

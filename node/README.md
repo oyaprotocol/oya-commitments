@@ -11,7 +11,7 @@ Start with **Sepolia Ledger mode** for a new deployment. You need a separate cli
 - **[Deploy with an agent](production/deploy-with-agent.md):** supply hosting preferences and secure credential references, then have the agent configure and verify both roles.
 - **[Run locally yourself](production/run-locally.md):** follow the local worker walkthrough, then its linked inbox-hosting steps. Both IPFS-only and full Ledger modes are covered.
 
-The guides use the published [current image and deployment bundle](production/release-image.md#published-deployment-release), including the [Sepolia defaults](production/README.md#deployed-sepolia-ledger). Preserve existing configurations and target identities. v0.2.0 supports the older direct API. See the [production reference](production/README.md) for APIs, advanced direct deployments, and development checks.
+The guides use the published [current image and deployment bundle](production/release-image.md#published-deployment-release), including the [Sepolia defaults](production/README.md#deployed-sepolia-ledger). Preserve existing configurations and target identities. See the [production reference](production/README.md) for APIs, advanced direct deployments, and development checks.
 
 ## Develop the production runtime
 
@@ -155,12 +155,3 @@ node node/scripts/test-proposal-publication-store.mjs
 node agent/scripts/test-proposal-verification.mjs
 node node/scripts/test-start-control-node.mjs
 ```
-
-## Compatibility
-
-The old startup paths under `agent/scripts/` still exist as compatibility wrappers during the migration:
-
-- `agent/scripts/start-message-publish-node.mjs`
-- `agent/scripts/start-proposal-publish-node.mjs`
-
-Use the `node/` paths for new docs, new operator instructions, and future node work.

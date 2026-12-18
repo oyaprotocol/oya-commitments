@@ -46,7 +46,7 @@ def verify(tag, commit, notes_file=None, *, exact_notes_file=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--release', required=True, help='Expected stable tag, e.g. node-v0.6.0')
+    parser.add_argument('--release', required=True, help='Expected stable tag (node-vMAJOR.MINOR.PATCH)')
     parser.add_argument('--commit', required=True, help='Expected full Git commit SHA')
     notes = parser.add_mutually_exclusive_group()
     notes.add_argument('--notes-file', type=Path, help='Check a block of highlights from a UTF-8 file')

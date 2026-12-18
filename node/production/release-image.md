@@ -10,23 +10,21 @@ Before extraction, compute the archive SHA-256 with `sha256sum` on Linux or `sha
 
 The bundle includes the [local-worker](run-locally.md), [inbox-host](host-inbox.md), and [agent-assisted](deploy-with-agent.md) guides; the [Ledger acceptance checklist](testnet-ledger.md); Compose/configuration examples; the Keychain worker helper; and the optional hourly test agent. Both explicit IPFS-only and Ledger modes are supported.
 
-### Compatibility
+### Installation settings
 
-v0.4.0 introduced Sepolia defaults, stronger durable Ledger receipt verification, and inbox/worker reliability fixes. Upgrading from v0.3.x to v0.4.0 requires no database schema migration. Preserve existing private settings, execution identities, keys, volumes, and targets. IPFS-only installations stay in `ipfs` mode unless the operator requests a [switch to Sepolia](upgrade-node.md#switch-from-ipfs-only-to-sepolia). New Ledger templates require the actual public node address and approved client allowlists. Set `rpcUrl` explicitly when RPC authorization is configured. Mixed-case Ethereum addresses must have valid checksums, and messages must be nonempty ASCII without NUL. The direct sender's `OYA_MESSAGE_TIMEOUT_MS` defaults to 210,000 ms. Check publication outcomes before retrying a timeout.
-
-Older [v0.3.1 assets](https://github.com/oyaprotocol/oya-commitments/releases/tag/node-v0.3.1) include the Keychain helper but require explicit Sepolia settings and predate the v0.4.0 fixes. [v0.3.0 assets](https://github.com/oyaprotocol/oya-commitments/releases/tag/node-v0.3.0) also lack the helper. v0.2.0 supports only the direct API; follow its [extraction and migration guidance](run-direct.md). Keep old images and bundles for rollback, and review each newer release's migration notes.
+Preserve private settings, execution identities, keys, volumes and targets. IPFS-only installations stay in `ipfs` mode unless the operator requests a [switch to Sepolia](upgrade-node.md#switch-from-ipfs-only-to-sepolia). Set the dedicated node's public address and approved client allowlist in the Ledger templates. Set `rpcUrl` explicitly when RPC authorization is configured. Use checksummed mixed-case Ethereum addresses and nonempty ASCII messages without NUL. The direct sender's `OYA_MESSAGE_TIMEOUT_MS` defaults to 210,000 ms. Check publication outcomes before retrying a timeout.
 
 ## Release with one workflow
 
-Merge the intended code and operator/migration documentation first. Open **Actions → Release node → Run workflow**, select `main`, and enter an unused version such as `0.4.1`. Add release highlights and required upgrade instructions in the optional `notes` input; the workflow generates the commit summary, source/image identities, and archive checksum automatically.
+Merge the intended code and operator/migration documentation first. Open **Actions → Release node → Run workflow**, select `main`, and enter an unused `MAJOR.MINOR.PATCH` version. Add release highlights and required upgrade instructions in the optional `notes` input; the workflow generates the commit summary, source/image identities, and archive checksum automatically.
 
-The equivalent CLI command, from a checkout with authenticated GitHub CLI access, is:
+For the equivalent CLI command, set `VERSION` to that version without a tag prefix. Use an authenticated GitHub CLI from the repository checkout.
 
 ```sh
-gh workflow run release-node.yml --ref main -f version=0.4.1
+gh workflow run release-node.yml --ref main -f version="${VERSION:?Set VERSION}"
 ```
 
-Replace the example with the version you intend to publish. The version identifies the complete Docker deployment independently of private npm package and kernel versions. Use patch versions for compatible fixes, minor versions for compatible features, and major versions for breaking operator/configuration changes; document migrations during `0.x` development too.
+The version identifies the complete Docker deployment independently of private npm package and kernel versions. Use patch versions for compatible fixes, minor versions for compatible features and major versions for breaking operator or configuration changes. Document migrations in the release notes.
 
 The workflow:
 
@@ -51,18 +49,18 @@ Repository or organization policies must permit Actions to create `node-v*` tags
 Select `dry_run` in the workflow UI, or run:
 
 ```sh
-gh workflow run release-node.yml --ref main -f version=0.4.1 -f dry_run=true
+gh workflow run release-node.yml --ref main -f version="${VERSION:?Set VERSION}" -f dry_run=true
 ```
 
 Use an unused version newer than the latest release. A preview checks CI for the selected commit, creates only a local tag, builds/loads the image locally, generates the same bundle and notes, and checks labels and pins. It uploads the preview files as a workflow artifact. It creates no remote tag, registry image, or GitHub Release. Preview notes are marked accordingly. A branch may be selected for a preview; actual publication requires `main`.
 
 ## Verify the latest public release
 
-Run this from a trusted source checkout with the release's bundle file list. Use Python 3.9+ on Linux or macOS with public access to GitHub and GHCR. Supply the intended tag and the full commit from the successful CI run. For example, while v0.6.0 is latest:
+Run this from a trusted checkout of the release source. Use Python 3.9+ on Linux or macOS with public access to GitHub and GHCR. Set `VERSION` to the published version without the tag prefix and `COMMIT` to the full source commit from the successful CI run.
 
 ```sh
 python3 -B node/production/scripts/verify-release.py \
-  --release node-v0.6.0 --commit ee58d6db69ca109824e6462fd104228749f4d396
+  --release "node-v${VERSION:?Set VERSION}" --commit "${COMMIT:?Set COMMIT}"
 ```
 
 Use `--notes-file FILE` to check that a block of highlights appears on its own lines. To repeat the workflow's full comparison, use `--exact-notes-file FILE` with the generated `notes.md` from the publication artifact. Both modes normalize CRLF to LF and trim surrounding whitespace. Only the full comparison rejects extra paragraphs before or after the expected text.
@@ -89,10 +87,10 @@ Public verification can be repeated from a clean checkout of the release source 
 ```sh
 GITHUB_REPOSITORY=oyaprotocol/oya-commitments \
 GITHUB_SHA="$(git rev-parse HEAD)" \
-  node node/production/scripts/release-node.mjs verify 0.4.1 /path/to/release-output
+  node node/production/scripts/release-node.mjs verify "${VERSION:?Set VERSION}" /path/to/release-output
 ```
 
-Replace the version and path. This reads the registry/release and checks local artifacts; it does not publish. The anonymous pull uses the default Linux Docker socket, matching the hosted workflow runner.
+Set `VERSION` to the release version and replace the output path. This reads the registry/release and checks local artifacts; it does not publish. The anonymous pull uses the default Linux Docker socket, matching the hosted workflow runner.
 
 ## Local publisher
 
@@ -100,11 +98,11 @@ For exceptional manual maintenance, `scripts/publish-image.sh` remains available
 
 ```sh
 bash node/production/scripts/publish-image.sh \
-  ghcr.io/oyaprotocol/oya-node node-v0.4.1 "$HOME/oya-releases/node-v0.4.1"
+  ghcr.io/oyaprotocol/oya-node "node-v${VERSION:?Set VERSION}" "$HOME/oya-releases/node-v$VERSION"
 ```
 
 Add `--dry-run` to build/load locally without pushing. The script requires Git, Bash, Node.js 24, tar, and Docker Buildx. It records the digest from this build's metadata and packages only committed public assets. `build.json` is retained for recovery and is not a GitHub Release asset. The coordinating workflow handles tag creation, checks, notes, and GitHub publication.
 
 ## Upgrade installed nodes
 
-Follow [worker recovery and upgrades](run-locally.md#monitor-stop-and-resume) and [database backup/migration](host-inbox.md#retention-recovery-and-migration). Review changed Compose files, private settings, timeouts, and storage compatibility. An old image cannot reverse incompatible database state. Drain and reconcile direct deployments before migrating them to the inbox protocol, and adapt their hourly sender. Preserve old images and release assets for rollback.
+Follow [Verified release upgrades](upgrade-node.md) and the [database recovery guide](host-inbox.md#retention-recovery-and-migration). Review changes to Compose files, private settings, timeouts and storage before applying the release. Retain the previous image and bundle for recovery. Changing images cannot undo a database migration.
