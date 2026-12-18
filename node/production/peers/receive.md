@@ -4,6 +4,12 @@ An operator can authorize an installed [trusted registry](README.md) on both inb
 
 For full public testnet participation, we recommend [allowing designated Mycelium senders](README.md#identify-mycelium-senders) to submit daily checks. If you only want to add those senders, use `allowedSigners` and skip the registry-wide setup below.
 
+## Receiving address jobs
+
+Keep the same local `target` in `inbox.json` and `worker.json`. In Ledger mode, a peer job’s signed `target` is the lowercase `execution.nodeAddress`, not the local queue name. Both roles still verify signatures and sender grants. Local clients can still sign the queue name. A queue named like an Ethereum address cannot stand in for a different Ledger signer.
+
+IPFS-only nodes check the exact configured target. For a new IPFS-only peer, set both local targets to the lowercase address you control and reserve it for that installation. Do not rename a live queue or reuse its address for a different execution policy. Use the named [inbox client](../inbox-api.md) for existing IPFS-only queues with other names.
+
 ## Enable registry authorization
 
 Use the [current image and matching bundle](../release-image.md#published-deployment-release). Preserve your target, execution settings, explicit `allowedSigners` and worker credentials. Add this optional object to private `inbox.json` and private `worker.json` (not `node.json`):
@@ -12,7 +18,7 @@ Use the [current image and matching bundle](../release-image.md#published-deploy
 "peers": { "registryFile": "peer-registry.json" }
 ```
 
-Install an operator-reviewed registry snapshot next to each configuration file. The [list/fetch helper](README.md) produces the plain `{nodeAddress,url,target}` array. `registryFile` resolves relative to its inbox or worker settings file. Enabling it adds **every listed address** to the effective allowlist while preserving explicit local grants. There is no special self exclusion or receiver/network binding. Keep a nonempty explicit `allowedSigners` list as required by ordinary startup. Registry reads are limited to 1 MiB and 1,000 entries. Missing, malformed or oversized files fail startup.
+Install an operator-reviewed registry snapshot next to each configuration file. The [list/fetch helper](README.md) produces `{nodeAddress,url}` records with an optional `mycelium` flag. `registryFile` resolves relative to its inbox or worker settings file. Enabling it adds **every listed address** to the effective allowlist while preserving explicit local grants. There is no special self exclusion or receiver/network binding. Keep a nonempty explicit `allowedSigners` list as required by ordinary startup. Registry reads are limited to 1 MiB and 1,000 entries. Missing, malformed or oversized files fail startup.
 
 This is a publication and, in Ledger mode, **spending grant**. Review membership before enabling it on both roles. Downloading a directory alone does not enable authorization. The official list may be empty; do not enroll sample identities. **No private node key goes on the inbox.** The worker independently verifies the two ordinary signatures and authorization. Its existing execution identity, node signer, gas/fee limits and transaction checkpoints still govern logging.
 
@@ -27,7 +33,7 @@ For a one-command send selected by registry address, use the [chosen-node sender
 With Node 24 or newer and installed production dependencies, prepare the job offline from the repository root. Choose a new `JOB_FILE`:
 
 ```sh
-node node/production/src/inbox/client.mjs prepare KEY_FILE TARGET TEXT_FILE JOB_FILE
+node node/production/src/inbox/client.mjs prepare KEY_FILE RECIPIENT_ADDRESS_LOWERCASE TEXT_FILE JOB_FILE
 ```
 
 Only after `prepare` succeeds, submit that file to the chosen receiver:
@@ -42,7 +48,7 @@ Check the same job after the submission attempt, even if the response was lost:
 node node/production/src/inbox/client.mjs status https://receiver.example JOB_FILE
 ```
 
-Replace the positional placeholders. Choose the receiver and `TARGET` from the reviewed directory. Directory `url` values end in `/v1/jobs`; pass only the HTTPS origin to the CLI. It rejects origins with credentials, paths, queries or fragments and refuses redirects. Loopback HTTP is permitted for local tests. Discovery never auto-selects a recipient or initiates a send.
+Replace the positional placeholders. For `RECIPIENT_ADDRESS_LOWERCASE`, use the selected entry’s `nodeAddress` in lowercase, including `0x`. Directory `url` values end in `/v1/jobs`; pass only the HTTPS origin to the CLI. It rejects origins with credentials, paths, queries or fragments and refuses redirects. Loopback HTTP is permitted for local tests. Discovery never auto-selects a recipient or initiates a send.
 
 `KEY_FILE` holds the sender's hex private key, protected by owner-only permissions on the sender device. `prepare` works offline, independently signs the exact message and the ordinary job, then exclusively writes a synchronized mode-0600 output. It preserves whitespace and accepts nonempty ASCII up to 8,192 bytes, excluding NUL (or the receiver's lower admission limit). New jobs default to exactly seven days. Append `--expires-in SECONDS` to `prepare` to choose 1–604800 seconds. Keep sender/inbox clocks synchronized, or select a shorter lifetime to stay within the server maximum. Keep the job in a private directory. A failed preparation can leave partial output: inspect it rather than submitting or overwriting it blindly.
 
@@ -52,7 +58,7 @@ For an extracted bundle, use the reviewed digest-pinned image from `image.txt`. 
 docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --user "$(id -u):$(id -g)" --mount "type=bind,src=$PEER_PRIVATE_DIR,dst=/peer" \
   --entrypoint node "$OYA_NODE_IMAGE" /app/src/inbox/client.mjs \
-  prepare /peer/key.txt TARGET /peer/text.txt /peer/job.json
+  prepare /peer/key.txt RECIPIENT_ADDRESS_LOWERCASE /peer/text.txt /peer/job.json
 ```
 
 After preparation succeeds, mount only the saved job for the online commands, not keys or worker secrets:
@@ -68,8 +74,8 @@ Change `submit` to `status` to inspect progress. These are ordinary inbox client
 
 ## Retry, status and compatibility
 
-Keep the original saved job after any error: admission may have committed. Exact retries before expiry reuse the existing job and return its **current execution status**, not a separate receipt. Changed content under the same target/UUID conflicts (409). Expired submissions fail (400); signed status remains available while the job is retained and the sender is currently authorized. Status uses the protocol's 8,192-byte ceiling even if admission `maxTextBytes` is lowered. Invalid signatures, unauthorized senders and wrong targets fail (403). Ordinary `maxJobs`, rate/body/connection limits, pruning and backup rules apply. See the [inbox API](../inbox-api.md) for states, retention and recovery. Missing status is not proof of non-publication.
+Keep the original saved job after any error: admission may have committed. Exact retries before expiry reuse the existing job and return its **current execution status**, not a separate receipt. Changed content under the same queue/UUID conflicts (409). Expired submissions fail (400); signed status remains available while the job is retained and the sender is currently authorized. Status uses the protocol's 8,192-byte ceiling even if admission `maxTextBytes` is lowered. Invalid signatures, unauthorized senders and wrong targets fail (403). Ordinary `maxJobs`, rate/body/connection limits, pruning and backup rules apply. See the [inbox API](../inbox-api.md) for states, retention and recovery. Missing status is not proof of non-publication.
 
 The `peers` object accepts only `registryFile`. To avoid duplicate publication, reconcile queued work before preparing a new request.
 
-A v1 job binds target, request ID, expiry and the independently signed message, not a unique receiver or network. Multiple authorized inboxes with the same target can accept it: select destinations deliberately and do not assume cross-node deduplication. This feature adds no scheduler, automatic reply, forwarding or instruction execution.
+The v1 signature covers the target, request ID, expiry and signed message, not the URL, network or execution policy. Deduplication is local to a queue. Use a dedicated address per installation to prevent the same job from being accepted by multiple queues.

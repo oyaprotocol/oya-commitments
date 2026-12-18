@@ -29,8 +29,8 @@ export async function prepareMyceliumWorker({ config, signer, worker, directory,
         throw new MyceliumSetupError('The worker signer is not designated in the bundled Mycelium registry.');
     }
     const self = routes.find(route => route.nodeAddress === address);
-    if (self.target !== worker.target || self.origin !== inboxUrl(worker.url)) {
-        throw new MyceliumSetupError('The worker inbox origin and target must match its designated registry entry.');
+    if (self.origin !== inboxUrl(worker.url)) {
+        throw new MyceliumSetupError('The worker inbox origin must match its designated registry entry.');
     }
     try {
         if (!isAbsolute(directory)) throw new Error();

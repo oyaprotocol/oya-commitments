@@ -74,7 +74,8 @@ async function fixture(t) {
                 result: { secret: 'response-private-marker' }, error: 'response-private-marker' };
         },
     };
-    const inbox = createInboxServer({ config: { target: 'diagnostic', allowedSigners: [sender.address] }, store });
+    const inbox = createInboxServer({ config: { target: 'diagnostic', allowedSigners: [sender.address],
+        execution: { mode: 'ledger', nodeAddress: recipient.address.toLowerCase() } }, store });
     inbox.prependListener('request', (_req, res) => { state.response = res; });
     const origin = await listen(t, inbox);
     const evidence = createServer(async (req, res) => {
@@ -97,7 +98,7 @@ async function fixture(t) {
     await writeFile(join(directory, 'node.env'), `OYA_NODE_PRIVATE_KEY=${sender.privateKey}\n`, { mode: 0o600 });
     await writeFile(join(directory, 'worker.json'), JSON.stringify({ peers: { registryFile: 'registry.json' } }));
     await writeFile(join(directory, 'registry.json'), JSON.stringify([
-        { nodeAddress: recipient.address, url: origin + '/v1/jobs', target: 'diagnostic' },
+        { nodeAddress: recipient.address, url: origin + '/v1/jobs' },
     ]));
     const env = { OYA_LOCAL_DIR: directory };
     const input = { nodeAddress: recipient.address, textFile, settings, count: 2, timeoutMs: 5000,

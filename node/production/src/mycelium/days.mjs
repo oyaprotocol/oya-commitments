@@ -37,8 +37,8 @@ function newPlan({ sender, chainId, ledgerContract }, roster, start) {
     }
     // Store only public routing fields, never evidence endpoints, credentials or a signer.
     const routes = roster.map(record => {
-        const { nodeAddress, origin, target } = peerDestination(record);
-        return { nodeAddress, url: `${origin}/v1/jobs`, target, mycelium: isMyceliumNode(record), requestId: randomUUID() };
+        const { nodeAddress, origin } = peerDestination(record);
+        return { nodeAddress, url: `${origin}/v1/jobs`, mycelium: isMyceliumNode(record), requestId: randomUUID() };
     });
     return { version: 1, day, sender, chainId, ledgerContract, start, cutoff: start + HOUR, interval: POLL,
         expiresAt: start + SIGNAL_LIFETIME, roster: routes };
@@ -69,14 +69,16 @@ async function runDay({ journal, plan, roster, signer, settings, now, sleep, tra
         journal.update(day, node, value);
         slots.set(node, value);
     }
-    async function advance(expected, requestId) {
+    async function advance(expected, { requestId, target: legacyTarget }) {
         const node = expected.nodeAddress, file = journal.file(day, node);
         const state = slots.get(node);
         if (state.phase === 'done' || state.nextPollAt > now()) return;
         gate();
         // Both inbox operations disclose the signed request. Never send it to a retired or replaced route.
         const route = currentRoutes.get(node);
-        if (!designated || route?.origin !== expected.origin || route.target !== expected.target) throw revoked;
+        // Never reinterpret a day pinned to a retired named route as a new address job.
+        if (!designated || route?.origin !== expected.origin ||
+            (legacyTarget !== undefined && legacyTarget !== node)) throw revoked;
         if (state.phase === 'ready') {
             const admissionGate = () => {
                 gate();
@@ -91,8 +93,8 @@ async function runDay({ journal, plan, roster, signer, settings, now, sleep, tra
                 update(node, { phase: 'done', last: 'dispatch_unconfirmed' });
                 return;
             }
-            const { nodeAddress, origin, target, text } = expected;
-            const saved = await bounded(signal, () => signPeerJob({ nodeAddress, origin, target }, text, signer,
+            const { nodeAddress, origin, text } = expected;
+            const saved = await bounded(signal, () => signPeerJob({ nodeAddress, origin }, text, signer,
                 { signal, check: admissionGate, requestId, expiresAt }));
             admissionGate();
             await saveNewPeerJob(file, saved);
@@ -136,7 +138,7 @@ async function runDay({ journal, plan, roster, signer, settings, now, sleep, tra
         for (;;) {
             gate();
             for (const [i, expected] of check.signals.entries()) {
-                try { await advance(expected, plan.roster[i].requestId); }
+                try { await advance(expected, plan.roster[i]); }
                 catch (error) {
                     if (error !== revoked) throw error;
                     update(expected.nodeAddress, { phase: 'done', last: 'not_authorized' });

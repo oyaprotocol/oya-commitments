@@ -11,11 +11,12 @@ function parseDirectory(text) {
     const nodes = JSON.parse(text);
     // Catch accidental file/response errors; repository review establishes trust.
     if (!Array.isArray(nodes) || !nodes.every(node => node &&
-        ['nodeAddress', 'url', 'target'].every(key => typeof node[key] === 'string' && node[key].length > 0))) {
+        ['nodeAddress', 'url'].every(key => typeof node[key] === 'string' && node[key].length > 0))) {
         throw new Error('Expected node records');
     }
     nodes.forEach(isMyceliumNode);
-    return nodes;
+    // A refreshed snapshot of an older directory must not advertise queue names.
+    return nodes.map(({ target, ...record }) => record);
 }
 
 async function readLocal(file = registry) {

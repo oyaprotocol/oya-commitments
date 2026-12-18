@@ -25,7 +25,7 @@ async function fixture(t) {
     t.after(() => rm(directory, { recursive: true, force: true }));
     const options = { registryFile: join(directory, 'registry.json'), nodeAddress: recipient.address,
         keyFile: join(directory, 'key'), textFile: join(directory, 'text'), outputFile: join(directory, 'saved.json') };
-    const record = { nodeAddress: recipient.address, url: 'https://peer.example/v1/jobs', target: 'test' };
+    const record = { nodeAddress: recipient.address, url: 'https://peer.example/v1/jobs' };
     await writeFile(options.registryFile, JSON.stringify([record]));
     await writeFile(options.keyFile, sender.privateKey + '\n', { mode: 0o600 });
     await writeFile(options.textFile, ' original\r\ntext\t\n');
@@ -70,11 +70,11 @@ test('importable send saves exact ordinary signatures and destination before one
         assert.deepEqual(options.headers, { 'content-type': 'application/json' });
         const saved = await readJson(f.options.outputFile);
         assert.equal((await stat(f.options.outputFile)).mode & 0o777, 0o600);
-        assert.deepEqual(saved.destination, { nodeAddress: recipient.address.toLowerCase(), origin: 'https://peer.example', target: 'test' });
+        assert.deepEqual(saved.destination, { nodeAddress: recipient.address.toLowerCase(), origin: 'https://peer.example', target: recipient.address.toLowerCase() });
         assert.deepEqual(JSON.parse(options.body), saved.job);
         assert.equal(saved.job.message.text, await readFile(f.options.textFile, 'utf8'));
         assert.equal(verifyMessage(saved.job.message.text, saved.job.message.signature), sender.address);
-        await validateJob(saved.job, { target: 'test', allowedSigners: [sender.address] });
+        await validateJob(saved.job, { target: recipient.address.toLowerCase(), allowedSigners: [sender.address] });
         assert.ok(saved.job.expiresAt >= defaultJob.expiresAt &&
             saved.job.expiresAt <= defaultJob.expiresAt + Date.now() - before);
         return queued(url, options);
@@ -92,7 +92,7 @@ test('selection rejects missing, ambiguous, malformed and oversized registry inp
     const transport = () => { calls++; throw new Error(); };
     for (const records of [[], {}, null, [null], [f.record, { ...f.record, nodeAddress: recipient.address.toLowerCase() }],
         [{ ...f.record, nodeAddress: other.address }], [{ ...f.record, nodeAddress: '0x' + '0'.repeat(40) }],
-        [{ ...f.record, nodeAddress: 'not-an-address' }], [{ ...f.record, target: '' }], Array(1001).fill(f.record)]) {
+        [{ ...f.record, nodeAddress: 'not-an-address' }], [{ ...f.record, url: '' }], Array(1001).fill(f.record)]) {
         await writeFile(f.options.registryFile, JSON.stringify(records));
         await assert.rejects(sendToPeer(f.options, { transport }), localError('invalid_input'));
     }
@@ -110,7 +110,7 @@ test('selection rejects missing, ambiguous, malformed and oversized registry inp
     assert.equal(calls, 0);
 });
 
-test('selected routing rejects URL credentials, normalization tricks, paths and invalid targets', async t => {
+test('selected routing rejects URL credentials, normalization tricks and unsafe paths', async t => {
     const f = await fixture(t);
     let calls = 0;
     const transport = () => { calls++; throw new Error(); };
@@ -123,12 +123,25 @@ test('selected routing rejects URL credentials, normalization tricks, paths and 
         await writeFile(f.options.registryFile, JSON.stringify([{ ...f.record, url }]));
         await assert.rejects(sendToPeer(f.options, { transport }), localError('invalid_input'));
     }
-    for (const target of ['', 'UPPER', '../test', 'with space', 'a'.repeat(65), null]) {
-        await writeFile(f.options.registryFile, JSON.stringify([{ ...f.record, target }]));
-        await assert.rejects(sendToPeer(f.options, { transport }), localError('invalid_input'));
-    }
     assert.equal(calls, 0);
     await assert.rejects(stat(f.options.outputFile), { code: 'ENOENT' });
+});
+
+test('a stale registry target cannot override the selected address; named saved jobs retry unchanged', async t => {
+    const f = await fixture(t);
+    await writeFile(f.options.registryFile, JSON.stringify([{ ...f.record, target: other.address.toLowerCase() }]));
+    await sendToPeer(f.options, { transport: queued });
+    const saved = await readJson(f.options.outputFile);
+    assert.equal(saved.job.target, recipient.address.toLowerCase());
+    const job = await signJob(sender, 'legacy-queue', 'already signed');
+    await f.save({ ...saved, destination: { ...saved.destination, target: job.target }, job });
+    await rm(f.options.registryFile);
+    await rm(f.options.keyFile);
+    const requests = [];
+    const transport = (url, options) => { requests.push(JSON.parse(options.body)); return queued(url, options); };
+    await peerJobStatus(f.options.outputFile, { transport });
+    await retryPeerJob(f.options.outputFile, { transport });
+    assert.deepEqual(requests, [job, job]);
 });
 
 test('bounded text/key validation preserves the maximum payload and rejects invalid input before saving', async t => {
@@ -216,6 +229,7 @@ test('saved-file validation rejects corruption, signatures, mismatched target an
         { ...saved, destination: { ...saved.destination, origin: 'https://user:secret@peer.example' } },
         { ...saved, destination: { ...saved.destination, origin: 'https://peer.example/' } },
         { ...saved, destination: { ...saved.destination, target: 'other' } },
+        { ...saved, destination: { ...saved.destination, nodeAddress: other.address.toLowerCase() } },
         { ...saved, job: { ...saved.job, requestSignature: saved.job.message.signature } },
         { ...saved, job: { ...saved.job, message: { ...saved.job.message, text: 'tampered' } } },
         { ...saved, job: { ...saved.job, expiresAt: saved.job.expiresAt + 1 } },
@@ -239,7 +253,7 @@ test('expired jobs remain status-queryable but retries never renew the deadline'
     const f = await fixture(t);
     await sendToPeer(f.options, { transport: queued });
     const saved = await readJson(f.options.outputFile);
-    saved.job = await signJob(sender, 'test', 'expired', { expiresAt: Date.now() - 1 });
+    saved.job = await signJob(sender, saved.destination.target, 'expired', { expiresAt: Date.now() - 1 });
     await f.save(saved);
     let calls = 0;
     const transport = async (_url, options) => {
@@ -339,7 +353,7 @@ test('valid outer signature cannot conceal a forged inner message or out-of-rang
     for (const action of [retryPeerJob, peerJobStatus]) {
         await assert.rejects(action(f.options.outputFile, { transport: () => assert.fail('No HTTP') }), localError('invalid_saved_job'));
     }
-    saved.job = await signJob(sender, 'test', 'future', { expiresAt: Date.now() + 8 * 86400_000 });
+    saved.job = await signJob(sender, saved.destination.target, 'future', { expiresAt: Date.now() + 8 * 86400_000 });
     await f.save(saved);
     await assert.rejects(retryPeerJob(f.options.outputFile, { transport: () => assert.fail('No HTTP') }), localError('invalid_saved_job'));
 });
@@ -397,7 +411,8 @@ test('real CLI reaches ordinary inbox admission and resumes exact request after 
             return { requestId: job.requestId, status: 'processing' };
         },
     };
-    const config = { target: 'test', allowedSigners: [sender.address] };
+    const config = { target: 'local-queue', allowedSigners: [sender.address],
+        execution: { mode: 'ledger', nodeAddress: recipient.address.toLowerCase() } };
     const origin = await listen(t, createInboxServer({ config, workerToken: 'fixture', store }));
     await writeFile(f.options.registryFile, JSON.stringify([{ ...f.record, url: `${origin}/v1/jobs` }]));
     const first = await run(sendArgs(f.options));
@@ -429,7 +444,7 @@ test('real lost acknowledgement retains job and status recovers without replacem
         const chunks = [];
         for await (const chunk of req) chunks.push(chunk);
         const job = JSON.parse(Buffer.concat(chunks));
-        await validateJob(job, { target: 'test', allowedSigners: [sender.address] });
+        await validateJob(job, { target: recipient.address.toLowerCase(), allowedSigners: [sender.address] });
         if (req.url === '/v1/jobs') { posts++; admitted = job; req.socket.destroy(); }
         else { assert.deepEqual(job, admitted); res.end(JSON.stringify({ requestId: job.requestId, status: 'queued' })); }
     }));

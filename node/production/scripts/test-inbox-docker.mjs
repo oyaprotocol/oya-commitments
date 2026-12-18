@@ -237,7 +237,7 @@ test('packaged inbox and local worker publish offline-queued jobs through HTTPS 
             await diagnosticWrite('node.env', `OYA_NODE_PRIVATE_KEY=${agent.privateKey}\n`);
             await diagnosticWrite('worker.json', JSON.stringify({ peers: { registryFile: 'registry.json' } }));
             await diagnosticWrite('registry.json', JSON.stringify([{ nodeAddress: nodeWallet.address,
-                url: `${await endpoint('inbox', 8788)}/v1/jobs`, target }]));
+                url: `${await endpoint('inbox', 8788)}/v1/jobs` }]));
             await diagnosticWrite('text', 'Bounded ordinary diagnostic against disposable services\n');
             await diagnosticWrite('evidence.json', JSON.stringify({ chainId: 31337, ledgerContract,
                 rpcUrl: await endpoint('anvil', 8545), ipfsUrl }));
