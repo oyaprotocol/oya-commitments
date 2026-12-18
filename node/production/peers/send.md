@@ -88,7 +88,7 @@ Both commands use only the saved file. They do not reopen a key, reread the regi
 
 Keep the saved file after any failure. `delivery_unknown` means admission may already have occurred; first query status, then decide explicitly whether to retry the **same** file. A missing status or HTTP rejection does not prove that earlier work was never published. Do not create a fresh request to resolve uncertainty. If local saving or synchronization fails, nothing is sent, but a partial or complete output may remain; inspect and preserve it instead of blindly overwriting it.
 
-Protect the file and its parent directory. The v1 signature binds the target, request ID, deadline and message, but not the URL or network. Status and retry use the original signed job and pinned origin, including named jobs saved before the upgrade. Never edit a saved file to redirect a request.
+Protect the file and its parent directory. The v1 signature binds the target, request ID, deadline and message, but not the URL or network. Status and retry use the original signed job and pinned origin, including named jobs saved before the upgrade. New files use a v2 wrapper that requires the signed target to match the pinned node address. Keep v1 files intact even if the queue name looks like an address. Never edit a saved file to redirect a request.
 
 ### Structured results
 

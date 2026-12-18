@@ -133,15 +133,19 @@ test('a stale registry target cannot override the selected address; named saved 
     await sendToPeer(f.options, { transport: queued });
     const saved = await readJson(f.options.outputFile);
     assert.equal(saved.job.target, recipient.address.toLowerCase());
-    const job = await signJob(sender, 'legacy-queue', 'already signed');
-    await f.save({ ...saved, destination: { ...saved.destination, target: job.target }, job });
     await rm(f.options.registryFile);
     await rm(f.options.keyFile);
-    const requests = [];
-    const transport = (url, options) => { requests.push(JSON.parse(options.body)); return queued(url, options); };
-    await peerJobStatus(f.options.outputFile, { transport });
-    await retryPeerJob(f.options.outputFile, { transport });
-    assert.deepEqual(requests, [job, job]);
+    for (const target of ['legacy-queue', other.address.toLowerCase()]) {
+        const job = await signJob(sender, target, 'already signed');
+        await f.save({ version: 1, destination: { ...saved.destination, target }, job });
+        const original = await readFile(f.options.outputFile);
+        const requests = [];
+        const transport = (url, options) => { requests.push(options.body); return queued(url, options); };
+        await peerJobStatus(f.options.outputFile, { transport });
+        await retryPeerJob(f.options.outputFile, { transport });
+        assert.deepEqual(requests, [JSON.stringify(job), JSON.stringify(job)]);
+        assert.deepEqual(await readFile(f.options.outputFile), original);
+    }
 });
 
 test('bounded text/key validation preserves the maximum payload and rejects invalid input before saving', async t => {
@@ -192,7 +196,7 @@ test('existing output, symlink, missing parent and sync failure send nothing and
     });
     await assert.rejects(sendToPeer(f.options, { transport }), localError('save_failed'));
     assert.equal(syncs, 2, 'sync file, then parent directory, before HTTP');
-    assert.equal((await readJson(f.options.outputFile)).version, 1);
+    assert.equal((await readJson(f.options.outputFile)).version, 2);
     assert.equal(calls, 0);
 });
 
@@ -225,10 +229,13 @@ test('saved-file validation rejects corruption, signatures, mismatched target an
     const saved = await readJson(f.options.outputFile);
     let calls = 0;
     const transport = () => { calls++; throw new Error(); };
-    const altered = [null, {}, saved.job, { ...saved, version: 2 }, { ...saved, extra: true },
+    const named = await signJob(sender, 'legacy-queue', 'already signed');
+    const altered = [null, {}, saved.job, { ...saved, version: 3 }, { ...saved, extra: true },
         { ...saved, destination: { ...saved.destination, origin: 'https://user:secret@peer.example' } },
         { ...saved, destination: { ...saved.destination, origin: 'https://peer.example/' } },
         { ...saved, destination: { ...saved.destination, target: 'other' } },
+        { ...saved, destination: { ...saved.destination, target: named.target }, job: named },
+        { ...saved, version: 1, job: named },
         { ...saved, destination: { ...saved.destination, nodeAddress: other.address.toLowerCase() } },
         { ...saved, job: { ...saved.job, requestSignature: saved.job.message.signature } },
         { ...saved, job: { ...saved.job, message: { ...saved.job.message, text: 'tampered' } } },
@@ -340,7 +347,7 @@ test('partial write and file sync failure retain output but cannot submit', asyn
     await rm(f.options.outputFile);
     t.mock.method(prototype, 'sync', async () => { throw new Error('private-upstream-marker'); });
     await assert.rejects(sendToPeer(f.options, { transport: () => assert.fail('No HTTP') }), localError('save_failed'));
-    assert.equal((await readJson(f.options.outputFile)).version, 1);
+    assert.equal((await readJson(f.options.outputFile)).version, 2);
 });
 
 test('valid outer signature cannot conceal a forged inner message or out-of-range expiry', async t => {

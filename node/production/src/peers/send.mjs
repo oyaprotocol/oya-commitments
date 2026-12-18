@@ -9,7 +9,7 @@ import { readBounded } from './config.mjs';
 import { inboxUrl } from '../inbox/config.mjs';
 import { isMyceliumNode } from '../public-settings.mjs';
 import { createInboxClient } from '../inbox/http.mjs';
-import { InboxError, isAddressTarget, signJob, targetName, validateJob } from '../inbox/protocol.mjs';
+import { InboxError, signJob, targetName, validateJob } from '../inbox/protocol.mjs';
 
 export class PeerSendError extends Error {
     constructor(code) { super(code); this.name = 'PeerSendError'; this.code = code; }
@@ -54,14 +54,14 @@ function messageText(text) {
 }
 
 async function validateSaved(saved, checkExpiry) {
-    if (!keys(saved, 'destination,job,version') || saved.version !== 1 ||
+    if (!keys(saved, 'destination,job,version') || ![1, 2].includes(saved.version) ||
         !keys(saved.destination, 'nodeAddress,origin,target')) throw new Error();
     const pinned = saved.destination;
     const checked = peerDestination({ nodeAddress: pinned.nodeAddress, url: `${pinned.origin}/v1/jobs` });
-    // Legacy files retain their signed queue name. Addressed jobs also bind the pinned recipient.
+    // A v1 queue name can itself look like an address. Only v2 requires address routing.
     const target = targetName(pinned.target);
     if (checked.origin !== pinned.origin || checked.nodeAddress !== pinned.nodeAddress ||
-        (isAddressTarget(target) && target !== checked.nodeAddress)) throw new Error();
+        (saved.version === 2 && target !== checked.nodeAddress)) throw new Error();
     messageText(saved.job?.message?.text);
     await validateJob(saved.job, { target, allowedSigners: [saved.job.message.signer], checkExpiry: false });
     if (checkExpiry && saved.job.expiresAt <= Date.now()) fail('job_expired');
@@ -136,7 +136,7 @@ export async function signPeerJob({ nodeAddress, origin }, text, signer, { signa
         signal?.throwIfAborted();
         return signer.signMessage(value);
     } }, target, messageText(text), { requestId, expiresAt });
-    return validateSaved({ version: 1, destination: { nodeAddress: target, origin, target }, job }, true);
+    return validateSaved({ version: 2, destination: { nodeAddress: target, origin, target }, job }, true);
 }
 
 export { saveNew as saveNewPeerJob };
