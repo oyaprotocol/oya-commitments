@@ -141,7 +141,8 @@ class KeychainWorkerTest(unittest.TestCase):
         self.assertIn('-T ""', options['input'])
         self.assertIn(NODE_KEY, options['input'])
         for text in [f'OYA_NODE_PRIVATE_KEY={NODE_KEY}\nOYA_RPC_AUTHORIZATION=secret\n',
-                     'OYA_NODE_PRIVATE_KEY=0x1234\n', '']:
+                     'OYA_NODE_PRIVATE_KEY=0x1234\n', '',
+                     f'OYA_NODE_PRIVATE_KEY={NODE_KEY}\n#{"x" * 4100}\nOYA_RPC_AUTHORIZATION=secret\n']:
             with patch.object(worker, 'execute') as execute, self.assertRaises(worker.OperationError):
                 worker.store_node_key('operator', 'node-key', io.StringIO(text))
             execute.assert_not_called()

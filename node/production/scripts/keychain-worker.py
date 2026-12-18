@@ -63,7 +63,10 @@ def store_node_key(account, service, stream):
     # Accept the existing private node.env through stdin. Only the node key moves to
     # Keychain; other runtime secrets need the file-backed node.env instead.
     try:
-        entries = [line for line in stream.read(4097).splitlines()
+        raw = stream.read(4097)
+        if len(raw) > 4096:
+            raise ValueError()
+        entries = [line for line in raw.splitlines()
                    if line.strip() and not line.lstrip().startswith('#')]
         if len(entries) != 1 or not entries[0].startswith('OYA_NODE_PRIVATE_KEY='):
             raise ValueError()
