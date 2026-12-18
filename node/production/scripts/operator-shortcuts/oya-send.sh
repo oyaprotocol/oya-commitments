@@ -7,6 +7,8 @@
 #   OYA_TARGET     inbox target name, for example my-node
 #   OYA_AGENT_KEYCHAIN_SERVICE  optional macOS Keychain item holding the agent key;
 #                  otherwise $OYA_LOCAL_DIR/agent-key is used.
+#   OYA_SEND_WAIT  seconds to wait for publication (default 180)
+# Exit codes: 0 published, 1 not published, 2 usage, 3 unconfirmed (retry the saved file).
 # The message is published to IPFS and, in Ledger mode, logged on chain.
 set -euo pipefail
 umask 077
@@ -41,14 +43,24 @@ client() {
 JOB="/private/jobs/$ID.json"
 client prepare "/private/.send-$ID/agent-key" "$OYA_TARGET" "/private/.send-$ID/message.txt" "$JOB" >/dev/null
 rm -f "$WORK/agent-key"
-client submit "$OYA_INBOX_URL" "$JOB" >/dev/null || echo "Submit did not confirm. Checking status anyway."
-echo "Sent. Waiting for the node to publish it (up to about 3 minutes)..."
-for _ in $(seq 1 36); do
+SAVED="$OYA_LOCAL_DIR/jobs/$ID.json"
+echo "Signed job saved: $SAVED"
+RETRY="To retry, submit this same signed file with the client's submit command (run-locally.md, section 4). Do not run oya-send again: a new request could publish a second time."
+if client submit "$OYA_INBOX_URL" "$JOB" >/dev/null 2>&1; then
+  echo "Submitted. Waiting for the node to publish it (up to about $(( ${OYA_SEND_WAIT:-180} / 60 )) minutes)..."
+else
+  echo "⚠️ Submission unconfirmed. The inbox may or may not have it. Checking status..."
+fi
+DEADLINE=$(( SECONDS + ${OYA_SEND_WAIT:-180} ))
+while [ "$SECONDS" -lt "$DEADLINE" ]; do
   OUT="$(client status "$OYA_INBOX_URL" "$JOB" 2>/dev/null || true)"
   case "$OUT" in
-    *'"logged"'*|*'"published"'*) echo "✅ Done:"; printf '%s\n' "$OUT"; echo "Job file: $OYA_LOCAL_DIR/jobs/$ID.json"; exit 0 ;;
+    *'"logged"'*|*'"published"'*) echo "✅ Published:"; printf '%s\n' "$OUT"; exit 0 ;;
     *'"failed"'*|*'"expired"'*|*'"rejected"'*) echo "❌ Not published:"; printf '%s\n' "$OUT"; exit 1 ;;
   esac
-  sleep 5
+  LEFT=$(( DEADLINE - SECONDS ))
+  [ "$LEFT" -gt 0 ] && sleep "$(( LEFT < 5 ? LEFT : 5 ))"
 done
-echo "Still waiting. Check later with the job file: $OYA_LOCAL_DIR/jobs/$ID.json"
+echo "⚠️ Publication not confirmed. Job file: $SAVED"
+echo "$RETRY"
+exit 3
