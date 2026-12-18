@@ -38,6 +38,7 @@ src/**
 !src/mycelium/check.mjs
 !src/mycelium/days.mjs
 !src/mycelium/journal.mjs
+!src/mycelium/runtime-error.mjs
 !src/mycelium/worker.mjs
 !peers/
 !peers/testnet-directory.json

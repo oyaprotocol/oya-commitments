@@ -184,7 +184,8 @@ mkdir "$3"
 test('runtime image allowlist includes public health dependencies and the Mycelium observer', () => {
     const rules = readFileSync(join(runtime, '.dockerignore'), 'utf8').split('\n');
     for (const path of ['src/defaults.mjs', 'src/public-settings.mjs', 'src/health.mjs', 'src/ledger-log-positions.mjs',
-        'src/mycelium/', 'src/mycelium/check.mjs', 'src/mycelium/worker.mjs', 'src/mycelium/days.mjs', 'src/mycelium/journal.mjs', 'peers/testnet-directory.json']) {
+        'src/mycelium/', 'src/mycelium/check.mjs', 'src/mycelium/worker.mjs', 'src/mycelium/days.mjs', 'src/mycelium/journal.mjs',
+        'src/mycelium/runtime-error.mjs', 'peers/testnet-directory.json']) {
         assert.ok(rules.includes(`!${path}`), `${path} must be shipped to the runtime image`);
     }
 });
