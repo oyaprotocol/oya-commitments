@@ -133,19 +133,26 @@ test('check inherits omitted values but explicit empty file values override them
     assert.equal(f.calls.length, 0);
 });
 
-test('unreadable settings, invalid JSON, and non-loopback binding fail before requests', async (t) => {
+test('local check distinguishes file, JSON, settings, and binding errors before requests', async (t) => {
     const f = await fixture(t);
     assert.equal(await loadLocalSettings(f.configPath, join(f.cwd, 'missing-secret-marker.env'), {
         env: {}, log: (line) => f.output.push(line),
     }), null);
     assert.match(f.output.at(-1), /FAIL Environment file/);
+    await rm(f.configPath);
+    assert.equal(await f.check(), 1);
+    assert.match(f.output.at(-1), /FAIL Configuration file\..*readable/);
     await writeFile(f.configPath, 'invalid-secret-marker');
     assert.equal(await f.check(), 1);
-    assert.match(f.output.at(-1), /FAIL Configuration/);
+    assert.match(f.output.at(-1), /FAIL Configuration file\..*valid JSON/);
+    await writeFile(f.configPath, JSON.stringify({ ...f.config, allowedSigners: [] }));
+    assert.equal(await f.check(), 1);
+    assert.match(f.output.at(-1), /FAIL Configuration\..*allowedSigners/);
     await writeFile(f.configPath, JSON.stringify({ ...f.config, host: '0.0.0.0' }));
     assert.equal(await f.check(), 1);
     assert.match(f.output.at(-1), /FAIL Local binding/);
     assert.equal(f.calls.length, 0);
+    assert.ok(!f.output.join('\n').includes(f.cwd));
     assertRedacted(f.output.join('\n'), f.wallet);
 });
 
