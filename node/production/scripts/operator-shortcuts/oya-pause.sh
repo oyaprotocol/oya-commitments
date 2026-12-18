@@ -2,6 +2,7 @@
 # oya-pause / oya-resume: stop or start the local worker safely.
 # Usage: oya-pause.sh            (stop the worker; Kubo and data are kept)
 #        oya-pause.sh resume     (start it again and wait until healthy)
+# Resume waits at most OYA_RESUME_WAIT seconds (default 120) for /healthz.
 # The independently hosted inbox keeps queuing jobs while the worker is paused.
 # Keychain-managed workers: use keychain-worker.py stop/start instead.
 # Settings: OYA_ENV points to the saved compose.env
@@ -22,11 +23,16 @@ pause)
   ;;
 resume)
   docker compose start node >/dev/null
-  for _ in $(seq 1 24); do
-    curl -fs --max-time 3 "$URL" >/dev/null && { echo "▶️ Node resumed and healthy."; exit 0; }
-    sleep 5
+  DEADLINE=$(( SECONDS + ${OYA_RESUME_WAIT:-120} ))
+  while :; do
+    LEFT=$(( DEADLINE - SECONDS ))
+    [ "$LEFT" -gt 0 ] || break
+    curl -fs --max-time "$(( LEFT < 3 ? LEFT : 3 ))" "$URL" >/dev/null && { echo "▶️ Node resumed and healthy."; exit 0; }
+    LEFT=$(( DEADLINE - SECONDS ))
+    [ "$LEFT" -gt 0 ] || break
+    sleep "$(( LEFT < 5 ? LEFT : 5 ))"
   done
-  echo "⚠️ Node started but is not healthy yet. Check: docker compose logs --tail 50 node"; exit 1
+  echo "⚠️ Node started but is not healthy after ${OYA_RESUME_WAIT:-120} seconds. Check: docker compose logs --tail 50 node"; exit 1
   ;;
 *) echo "Usage: $0 [pause|resume]" >&2; exit 2 ;;
 esac
