@@ -2,6 +2,26 @@
 
 - **[Agent-first](#task-to-give-your-agent)** — Copy a prompt into your coding agent. It can help you choose hosting and walk you through setup.
 - **[Human-first](run-locally.md)** — Follow the commands yourself to set up the local worker and [host the inbox](host-inbox.md).
+- **[Upgrade an existing node to Sepolia](#upgrade-and-switch-to-sepolia)** — Give your agent one instruction for both hosts.
+
+## Upgrade and switch to Sepolia
+
+An ordinary upgrade keeps the current mode. If you request an upgrade **and** a switch from IPFS-only to Sepolia, the agent handles both hosts without asking you to confirm the switch again.
+
+This example authorizes ongoing logging for one local sender and one public test. It uses an existing funded node key and caps [execution gas](gas-policy.md) at 0.006 Sepolia ETH per transaction. Adjust the sender, limits and test permission before sending it.
+
+```text
+Follow node/production/upgrade-node.md to upgrade my IPFS-only node on both
+hosts to the latest verified release and switch it to Sepolia. Use the default
+Sepolia RPC and Ledger, my existing node key and only my local sender.
+Log that sender's messages with a gas limit of 200,000 and a fee cap of
+30 gwei per gas. Send one public test, verify delivery and leave one worker
+running.
+```
+
+The agent uses your private installation record and asks only for missing access, inputs or actions outside your instructions. The [switch procedure](upgrade-node.md#switch-from-ipfs-only-to-sepolia) keeps your node and its data. The inbox needs a new target name because the old name is tied to IPFS-only processing. The agent updates the inbox, worker and local sending instructions together. Other senders need the new name for future requests.
+
+For [daily Mycelium checks](peers/README.md#run-the-local-mycelium-day-check-on-a-designated-worker), include that request and permission for daily signals in the same instruction. The selected image must designate the node signer with the new target and matching inbox URL. Include the node signer among permitted senders for its self-test.
 
 ## Quick start
 
@@ -30,9 +50,9 @@ also follow skills/deploy-node/SKILL.md.
 Check compatibility and preserve existing installations, keys and settings.
 Help me choose between Sepolia Ledger and IPFS-only. Ask where to host
 the inbox, which hostname to use and whose messages to accept.
-Explain ongoing costs. Use secure credential references. Get my approval
-before creating resources, spending money, generating signing keys,
-publishing test messages or spending Sepolia gas.
+Explain ongoing costs. Use secure credential references. Ask only for
+permissions I haven't given for provisioning, costs, key generation,
+public test messages or Sepolia gas.
 
 Use the verified download and its pinned image on both hosts. From a
 checkout, use the latest stable release. Complete setup and run the guide's
@@ -67,10 +87,10 @@ Credentials: [Keychain item references or protected file paths; if not ready,
 tell me which credentials and scopes I need and how to store them securely].
 Message senders: [approved public addresses, or generate a local sender key].
 Local worker credential: [Keychain on macOS, or protected runtime files].
-Inspect and preserve any existing installation, keys, and saved target identity;
-do not convert an existing IPFS-only installation. Use the same verified release
-and its pinned image on both hosts. Keep the node key local; configure only its
-real public address in the inbox and replace all client allowlist placeholders.
+Preserve existing keys and data. Keep the current mode unless I request a
+switch. For an upgrade with a switch, follow upgrade-node.md on both hosts.
+Use the same verified release and pinned image on both hosts. Keep the node
+key local. Configure its public address in the inbox and replace sample grants.
 Verify HTTPS, unauthorized access rejection, offline queuing, publication,
 the Ledger receipt/event, content retrieval, restart persistence, and backup
 restoration. If broadcast is not authorized, report that acceptance is incomplete.
@@ -78,7 +98,7 @@ Leave private monitoring, restart, backup, recovery, and resource records.
 Continue within this scope; ask only for missing access or scope changes.
 ```
 
-For an existing installation, use [Verified release upgrades](upgrade-node.md) instead of repeating first-install setup. Preview both roles, preserve explicit execution settings, stop every worker before inbox replacement, and use Keychain lifecycle support when configured. Retain recovery records and reconcile transaction checkpoints before any rollback.
+For an existing installation, use [Verified release upgrades](upgrade-node.md). Follow the [Sepolia switch procedure](upgrade-node.md#switch-from-ipfs-only-to-sepolia) when requested. Retain recovery records and reconcile transaction checkpoints before any rollback.
 
 After setup, use the private handoff record for commands to monitor, send messages, stop/start, and back up your installation. Docker must be running and the local device awake to process jobs. The inbox can accept work while it is offline, subject to queue limits and job deadlines; default client jobs expire after seven days. Keychain-backed workers require the startup helper after a reboot or failure and may prompt for approval. A local IPFS pin alone does not guarantee retrieval while the device sleeps.
 
@@ -101,7 +121,7 @@ The rest of this guide is reference material for the operator and agent: [inputs
 | Ethereum access | Approve the [default Sepolia RPC and Ledger](README.md#deployed-sepolia-ledger), or supply another approved Sepolia RPC |
 | Broadcast scope | Explicit authorization for testnet transactions and the acceptance checks' gas expenditure |
 
-Keep the node key local and put its public address into the matching inbox execution identity. Deploying a separate contract or spending blockchain funds needs its own established scope. For IPFS-only operation, configure a client signing key, allowlist, and Kubo.
+Keep the node key local and put its public address into the matching inbox execution identity. You can authorize gas expenditure and specify its limits in your deployment request. Deploying a separate contract requires explicit authorization. For IPFS-only operation, configure a client signing key, allowlist, and Kubo.
 
 One inexpensive experimental example is a Linode Nanode with 1 GiB RAM, bundled PostgreSQL, and a free DuckDNS hostname. The provider's plan API and [pricing](https://www.akamai.com/cloud/pricing/cpu) listed a $5/month base price on 2026-10-25, before taxes and usage overages. Recheck price and capacity before purchase. Paid backups and managed databases are additional choices. Measure memory, swap, disk, and queue behavior on the actual host before treating this size as adequate for a workload. An existing server, another VM provider, FreeDNS, or your own domain can use the same deployment assets.
 
