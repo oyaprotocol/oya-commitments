@@ -650,6 +650,27 @@ test('bare --save creates cwd/oya-history and preserves a colliding CID file', a
     assert.deepEqual(await readdir(history), [report.cid]);
 });
 
+test('a symlink runs the standalone verifier but importing it stays quiet', async t => {
+    const dir = await mkdtemp(join(tmpdir(), 'oya-verifier-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const link = join(dir, 'verify.mjs');
+    await symlink(join(runtime, 'src/verify-ledger.mjs'), link);
+    const check = () => runNode([link, '--check-saved', cid, dir], dir);
+
+    await writeFile(join(dir, cid), content);
+    const match = await check();
+    assert.equal(match.code, 0, match.stderr);
+    assert.equal(JSON.parse(match.stdout).reason, 'saved_match');
+    await rm(join(dir, cid));
+    const missing = await check();
+    assert.equal(missing.code, 3, missing.stderr || missing.stdout);
+    assert.equal(JSON.parse(missing.stdout).reason, 'saved_unreadable');
+
+    const importer = join(dir, 'importer.mjs');
+    await writeFile(importer, "import './verify.mjs';\n");
+    assert.deepEqual(await runNode([importer], dir), { code: 0, stdout: '', stderr: '' });
+});
+
 test('offline check compares only bounded regular files named by a trusted raw CID', async t => {
     const cwd = await mkdtemp(join(tmpdir(), 'oya-saved-'));
     t.after(() => rm(cwd, { recursive: true, force: true }));

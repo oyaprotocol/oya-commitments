@@ -1,7 +1,6 @@
-import { open, link, unlink, mkdir, lstat } from 'node:fs/promises';
+import { open, link, unlink, mkdir, lstat, realpath } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { verifySignedMessage } from '@oyaprotocol/messages';
 import { checkSavedContent, readSavedSnapshot, verifyLedgerSnapshot, readEvidenceJson,
     evidenceAddress, evidenceJson, evidenceExitCode, evidenceInputFailure } from './ledger-evidence.mjs';
@@ -81,4 +80,11 @@ export async function main(args = process.argv.slice(2)) {
     console.log(JSON.stringify(report, null, 2));
     process.exitCode = evidenceExitCode(report);
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main();
+
+const entry = process.argv[1];
+let isMain = import.meta.main;
+if (isMain === undefined && entry) {
+    // Node versions without import.meta.main may receive a symlink in argv.
+    isMain = import.meta.filename === entry || import.meta.filename === await realpath(entry).catch(() => null);
+}
+if (isMain) await main();
