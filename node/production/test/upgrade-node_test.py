@@ -1257,6 +1257,107 @@ class SepoliaSwitchTests(unittest.TestCase):
             for value in ('marker', self.node, self.client, str(root), 'example.invalid'):
                 self.assertNotIn(value, output.getvalue())
             self.assertFalse((root / '.oya-upgrades').exists())
+            args.expected_policy = '0' * 64
+            with self.assertRaisesRegex(tools.UpgradeError, 'Hosts disagree'):
+                self.switch.run(args)
+            self.assertFalse((root / '.oya-upgrades').exists())
+
+    def test_policy_compares_targets_signers_and_pin_without_requiring_identical_grant_order(self):
+        inputs = [('orchard', 'orchard-next'), self.node, [self.client, self.node], NEW]
+        policy = self.switch.policy
+        digest = policy(*inputs)
+        self.assertEqual(digest, policy(inputs[0], self.node.upper(), [self.node, self.client], NEW))
+        for index, value in enumerate([('orchard', 'different'), self.client, [self.client], OLD]):
+            changed = list(inputs)
+            changed[index] = value
+            self.assertNotEqual(digest, policy(*changed))
+
+    def pair(self, action):
+        return argparse.Namespace(action=action, role='both', ssh_wrapper=Path('trusted-ssh'),
+                                  inbox_scripts=Path('scripts directory'), inbox_directory=Path('private/inbox'),
+                                  inbox_candidate=Path('candidate inbox'), candidate=Path('candidate worker'),
+                                  node_address=self.node, workers_stopped=action == 'apply', grant_self=True)
+
+    def test_ssh_comparison_rejects_a_different_helper_before_invoking_remote_python(self):
+        switch = self.switch
+        with patch.object(switch.upgrade, 'command', return_value=b'wrong  helper') as command:
+            with self.assertRaisesRegex(switch.upgrade.UpgradeError, 'checksums'):
+                switch.remote(self.pair('preview'), 'preview', 'f' * 64, 'orchard')
+            command.assert_called_once()
+            self.assertEqual(shlex.split(command.call_args.args[0][1]), [
+                'sha256sum', '--', 'scripts directory/upgrade-node.py', 'scripts directory/switch-to-sepolia.py'])
+
+    def test_remote_invocation_quotes_paths_and_withholds_remote_output(self):
+        switch = self.switch
+        args = self.pair('preview')
+        args.inbox_candidate = Path("operator's private directory; hostname")
+        hashes = ''.join(upgrade.sha((ROOT / 'scripts' / name).read_bytes()) + '  ' + name + '\n'
+                         for name in ['upgrade-node.py', 'switch-to-sepolia.py']).encode()
+        with patch.object(switch.upgrade, 'command', side_effect=[
+                hashes, b'inbox IPFS to Sepolia, image sha256:...\nprivate-banner-marker']) as command, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            switch.remote(args, 'preview', 'f' * 64, 'orchard')
+            remote = shlex.split(command.call_args.args[0][1])
+            self.assertEqual(remote[remote.index('--candidate') + 1], str(args.inbox_candidate))
+            self.assertEqual(remote[remote.index('--expected-policy') + 1], 'f' * 64)
+            self.assertNotIn('apply', remote)
+            self.assertEqual(output.getvalue(), '')
+
+    def test_both_hosts_repeat_preview_before_apply_and_recheck_inbox_before_worker_install(self):
+        switch = self.switch
+        preview = ['local preview', 'remote preview', 'https']
+        apply = preview + ['remote apply', 'remote status', 'https', 'local apply']
+        for action, fail_at, expected in [('preview', None, preview), ('apply', None, apply),
+                                          ('apply', 'remote preview', preview[:2]),
+                                          ('apply', 'remote status', apply[:5])]:
+            events = []
+            def record(event):
+                events.append(event)
+                if event == fail_at:
+                    raise switch.upgrade.UpgradeError('simulated mismatch')
+                return 'f' * 64, ('orchard', 'orchard-next')
+            with self.subTest(action=action, failure=fail_at), contextlib.ExitStack() as stack:
+                stack.enter_context(patch.object(switch, 'run', side_effect=lambda arg: record('local ' + arg.action)))
+                stack.enter_context(patch.object(switch, 'read_private', return_value=b'{"url":"https://inbox.invalid"}'))
+                stack.enter_context(patch.object(switch, 'remote', side_effect=lambda _, step, *a: record('remote ' + step)))
+                stack.enter_context(patch.object(switch, 'check_https', side_effect=lambda _: record('https')))
+                stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                if fail_at:
+                    with self.assertRaises(switch.upgrade.UpgradeError):
+                        switch.both(self.pair(action))
+                else:
+                    switch.both(self.pair(action))
+                self.assertEqual(events, expected)
+
+    def test_public_probe_requires_private_health_and_unauthenticated_worker_rejection(self):
+        switch = self.switch
+        for codes in [(404, 401), (200, 401), (404, 200), (404, 302)]:
+            with self.subTest(codes=codes), patch.object(switch.http.client, 'HTTPSConnection') as connect:
+                connect.return_value.getresponse.side_effect = [argparse.Namespace(status=c) for c in codes]
+                if codes == (404, 401):
+                    switch.check_https('https://inbox.invalid')
+                    calls = connect.return_value.request.call_args_list
+                    self.assertEqual([call.args for call in calls], [('GET', '/healthz'), ('POST', '/v1/worker/inspect')])
+                    self.assertTrue(all('Authorization' not in call.kwargs['headers'] for call in calls))
+                else:
+                    with self.assertRaises(switch.upgrade.UpgradeError):
+                        switch.check_https('https://inbox.invalid')
+
+    def test_health_requires_expected_target_and_running_mycelium_on_designated_worker(self):
+        switch = self.switch
+        live = dict(Config=dict(Image=NEW, Cmd=['--mycelium-days']), State=dict(Running=True, Health=dict(Status='healthy')))
+        worker = dict(self.ledger, role='worker', target='orchard', nodeAddress=self.node, status='idle',
+                      lastPollAt='2026-01-01T00:00:00.000Z', mycelium='running')
+        with patch.object(switch.upgrade, 'inventory', return_value={'node': live}), \
+                patch.object(switch.http.client, 'HTTPConnection') as connect:
+            response = connect.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = json.dumps(worker).encode()
+            switch.check_health(dict(OYA_NODE_IMAGE=NEW), 'worker', 'orchard', self.node)
+            for change in [dict(nodeAddress=self.client), dict(mycelium='interrupted'), dict(target='other')]:
+                response.read.return_value = json.dumps(dict(worker, **change)).encode()
+                with self.assertRaises(switch.upgrade.UpgradeError):
+                    switch.check_health(dict(OYA_NODE_IMAGE=NEW), 'worker', 'orchard', self.node)
 
     def test_new_arrival_at_shutdown_blocks_backup_and_install(self):
         switch = self.switch

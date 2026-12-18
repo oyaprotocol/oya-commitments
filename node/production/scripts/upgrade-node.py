@@ -69,7 +69,7 @@ PUBLIC_FILES = {
         'inbox/compose.worker.yaml', 'inbox/compose.keychain-worker.yaml', 'inbox/compose.peers.yaml',
         'inbox/Caddyfile', 'inbox/inbox.example.json', 'inbox/worker.example.json',
         'scripts/deploy-droplet.sh', 'scripts/deploy-droplet-remote.sh',
-        'scripts/keychain-worker.py', 'scripts/upgrade-node.py',
+        'scripts/keychain-worker.py', 'scripts/upgrade-node.py', 'scripts/switch-to-sepolia.py',
         'scripts/operator-history-view.mjs',
         'operator-status.md', 'operator.example.json',
         'scripts/operator-balance.mjs', 'scripts/operator-node.mjs', 'scripts/operator-profile.mjs', 'scripts/operator-status.mjs', 'scripts/operator-view.mjs',

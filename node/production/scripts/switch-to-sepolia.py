@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Switch a drained IPFS inbox and stopped worker to a new Sepolia target.
 
-Use trusted, reviewed settings and a preinstalled pinned image. Preview each
-host first. Apply the inbox first and verify it before installing worker files.
+Use trusted settings and a preinstalled pinned image. Preview both hosts first.
+Apply the inbox first and verify it before installing worker files.
 Worker startup stays with the installation's existing credential manager.
 """
 import argparse
+import http.client
 import importlib.util
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
+import shlex
 import sys
+from urllib.parse import urlsplit
 
 spec = importlib.util.spec_from_file_location('upgrade', Path(__file__).with_name('upgrade-node.py'))
 upgrade = importlib.util.module_from_spec(spec)
@@ -37,6 +40,53 @@ def private_directory(path):
 def target(value):
     require(isinstance(value, str) and re.fullmatch('[a-z0-9][a-z0-9_-]{0,63}', value), 'Invalid target.')
     return value
+
+
+def policy(targets, address, grants, image):
+    # Compare only the shared public execution settings, never files containing secrets.
+    return upgrade.sha(json.dumps([targets, address.lower(), sorted({s.lower() for s in grants}),
+                                   image.split('@')[1]], separators=(',', ':')).encode())
+
+
+def check_health(env, role, name, address=None):
+    inbox = role == 'inbox'
+    service = 'inbox' if inbox else 'node'
+    live = upgrade.inventory(env)[service]
+    require(live['Config']['Image'] == env['OYA_NODE_IMAGE'] and live['State']['Running']
+            and live['State']['Health']['Status'] == 'healthy', 'Unexpected live image or container health.')
+    port = env.get('OYA_INBOX_PORT', 8788) if inbox else env.get('OYA_HTTP_PORT', 8787)
+    connection = http.client.HTTPConnection('127.0.0.1', int(port), timeout=10)
+    try:
+        connection.request('GET', '/healthz')
+        response = connection.getresponse()
+        health = json.loads(response.read(16384))
+        require(response.status == 200 and health['role'] == role and health['target'] == name,
+                'Unexpected private health response or target.')
+        if inbox:
+            require(health['status'] == 'ready', 'Inbox is not ready.')
+        else:
+            require(health['status'] in ('idle', 'processing') and health['lastPollAt']
+                    and health['mode'] == 'ledger' and health['chainId'] == 11155111
+                    and health['ledgerContract'].lower() == LEDGER and health['nodeAddress'].lower() == address.lower(),
+                    'Check worker polls and active Sepolia identity.')
+            if '--mycelium-days' in live['Config']['Cmd']:
+                require(health.get('mycelium') == 'running', 'Mycelium is not running.')
+    finally:
+        connection.close()
+
+
+def check_https(origin):
+    url = urlsplit(origin)
+    require(url.scheme == 'https' and url.hostname and url.username is None
+            and url.path in ('', '/') and not url.query and not url.fragment, 'Expected a public HTTPS origin.')
+    for method, path, code in [('GET', '/healthz', 404), ('POST', '/v1/worker/inspect', 401)]:
+        connection = http.client.HTTPSConnection(url.hostname, url.port, timeout=15)
+        try:
+            connection.request(method, path, body=b'{}' if method == 'POST' else None,
+                               headers={'Content-Type': 'application/json'})
+            require(connection.getresponse().status == code, 'Check public health isolation and worker authentication.')
+        finally:
+            connection.close()
 
 
 def check_settings(role, old, new, address, *, grant_self=False, gas_limit=None, fee_cap=None):
@@ -110,10 +160,9 @@ def switch_inbox(old_env, env, targets, journal, install):
     install()
     journal.save('starting-inbox')
     try:
-        upgrade.compose(env, 'up', '-d', '--no-deps', '--force-recreate', '--wait', '--wait-timeout', '120', 'inbox')
-        live = upgrade.inventory(env)['inbox']
-        require(live['Config']['Image'] == env['OYA_NODE_IMAGE'] and live['State']['Health']['Status'] == 'healthy',
-                'Unexpected inbox image or health.')
+        upgrade.compose(env, 'up', '-d', '--no-deps', '--no-build', '--pull', 'never',
+                        '--force-recreate', '--wait', '--wait-timeout', '120', 'inbox')
+        check_health(env, 'inbox', targets[1])
         after = snapshot(env, *targets)
         require(after['old_ipfs'] and after['new_exists'] and after['retained'] == counts['retained'],
                 'Check target history and database selection.')
@@ -127,8 +176,17 @@ def run(args):
         require(args.role == 'inbox' and args.previous_target, 'Status needs the inbox and previous target.')
         private_directory(args.directory)
         _, env, _ = upgrade.read_exports(args.directory / 'compose.env', os.environ)
-        current = target(json.loads(read_private(args.directory / 'inbox.json'))['target'])
-        print(json.dumps(snapshot(env, target(args.previous_target), current), sort_keys=True))
+        current = json.loads(read_private(args.directory / 'inbox.json'))
+        targets = target(args.previous_target), target(current['target'])
+        counts = snapshot(env, *targets)
+        if args.expected_policy:
+            identity = current['execution']
+            require(identity['mode'] == 'ledger' and identity['chainId'] == 11155111
+                    and identity['ledgerContract'].lower() == LEDGER and counts['old_ipfs'] and counts['new_exists']
+                    and policy(targets, identity['nodeAddress'], current['allowedSigners'], env['OYA_NODE_IMAGE'])
+                    == args.expected_policy, 'Unexpected live inbox policy or history.')
+            check_health(env, 'inbox', targets[1])
+        print(json.dumps(counts, sort_keys=True))
         return
     require(args.candidate and args.node_address, 'Select a candidate directory and approved public node address.')
     root, candidate = args.directory.absolute(), args.candidate.absolute()
@@ -149,6 +207,10 @@ def run(args):
             for k in (env.keys() | old_env.keys()) - SELECTORS), 'Project, paths or private overrides changed.')
     pin = env['OYA_NODE_IMAGE']
     require(re.fullmatch(r'[a-z0-9./:_-]+@sha256:[0-9a-f]{64}', pin), 'Use a pinned image.')
+    grants = settings(replacements)['inbox.json' if inbox else 'node.json']['allowedSigners']
+    fingerprint = policy(targets, args.node_address, grants, pin)
+    require(getattr(args, 'expected_policy', None) in (None, fingerprint),
+            'Hosts disagree on target, signer grants or image digest.')
     image = upgrade.json_command(['docker', 'image', 'inspect', pin], env)[0]
     require(pin in image['RepoDigests'], 'Expected image must already be installed.')
     service = 'inbox' if inbox else 'node'
@@ -177,7 +239,7 @@ def run(args):
     # Match hosts by the digest without printing private registry paths or target names.
     print(args.role, 'IPFS to Sepolia, image', pin.split('@')[1], flush=True)
     if args.action == 'preview':
-        return
+        return fingerprint, targets
     require(args.workers_stopped if inbox else args.inbox_ready == targets[1],
             'Confirm stopped workers for inbox or the verified new inbox target for worker.')
     journal = upgrade.Journal(root, args.role, pin)
@@ -203,10 +265,80 @@ def run(args):
     print('Inbox healthy. Verify HTTPS before worker startup.' if inbox else 'Use the existing worker startup procedure.')
 
 
+def remote(args, action, fingerprint, previous):
+    """Pass one safely quoted command to the operator's pinned SSH executable."""
+    scripts = args.inbox_scripts
+    helpers = ['upgrade-node.py', 'switch-to-sepolia.py']
+    def ssh(command):
+        return upgrade.command([str(args.ssh_wrapper.absolute()), shlex.join(command)], os.environ, timeout=1500)
+    checksums = ssh(['sha256sum', '--', *(str(scripts / name) for name in helpers)]).splitlines()
+    require(len(checksums) == len(helpers)
+            and all(line.startswith(upgrade.sha(upgrade.regular(Path(__file__).with_name(name))).encode() + b'  ')
+                    for name, line in zip(helpers, checksums)), 'Staged helper checksums differ from local files.')
+    command = ['python3', '-B', str(scripts / helpers[1]), action, '--role', 'inbox',
+               '--directory', str(args.inbox_directory), '--expected-policy', fingerprint]
+    if action == 'status':
+        command.extend(['--previous-target', previous])
+    else:
+        command.extend(['--candidate', str(args.inbox_candidate), '--node-address', args.node_address])
+        if args.grant_self:
+            command.append('--grant-self')
+        if action == 'apply':
+            require(args.workers_stopped, 'Confirm all workers are stopped.')
+            command.append('--workers-stopped')
+    output = ssh(command)
+    # Never relay arbitrary output, including the SSH banner, paths or exception details.
+    if action == 'status':
+        counts = json.loads(output)
+        names = ('pending', 'retained', 'received', 'published_bytes', 'attempts', 'signed_transactions', 'failed', 'logged')
+        require(all(type(counts[k]) is int or (k == 'attempts' and counts[k] is None) for k in names),
+                'Invalid inbox counts.')
+        print('Queue:', json.dumps({k: counts[k] for k in names}))
+    else:
+        require(b'inbox IPFS to Sepolia, image sha256:' in output, 'Missing inbox confirmation.')
+        if action == 'apply':
+            require(b'Inbox healthy.' in output, 'Inbox startup unconfirmed.')
+
+
+def both(args):
+    require(args.ssh_wrapper and args.inbox_scripts and args.inbox_directory and args.node_address,
+            'Select the trusted SSH wrapper, remote scripts, inbox directory and node address.')
+    require(not str(args.inbox_scripts).startswith('-'), 'Use an absolute or home-relative remote scripts path.')
+    if args.action == 'status':
+        private_directory(args.directory)
+        route = json.loads(read_private(args.directory / 'worker.json'))
+        node = json.loads(read_private(args.directory / 'node.json'))
+        _, env, _ = upgrade.read_exports(args.directory / 'compose.env', os.environ)
+        targets = target(args.previous_target), target(route['target'])
+        fingerprint = policy(targets, args.node_address, node['allowedSigners'], env['OYA_NODE_IMAGE'])
+        check_health(env, 'worker', targets[1], args.node_address)
+        require(not os.path.lexists(args.directory / '.keychain-runtime/worker.json'), 'Check temporary worker token.')
+        remote(args, 'status', fingerprint, targets[0])
+        check_https(route['url'])
+        print('Worker polls, inbox, Sepolia identity and HTTPS verified.')
+        return
+    require(args.candidate and args.inbox_candidate, 'Select both candidate directories.')
+    require(args.action == 'preview' or args.workers_stopped, 'Confirm all workers are stopped before apply.')
+    worker = argparse.Namespace(**vars(args))
+    worker.role, worker.action = 'worker', 'preview'
+    fingerprint, targets = run(worker)
+    origin = json.loads(read_private(args.candidate / 'worker.json'))['url']
+    remote(args, 'preview', fingerprint, targets[0])
+    check_https(origin)
+    print('Helper checksums, targets, grants, image digest, empty old queue and HTTPS verified.', flush=True)
+    if args.action == 'preview':
+        return
+    remote(args, 'apply', fingerprint, targets[0])
+    remote(args, 'status', fingerprint, targets[0])
+    check_https(origin)
+    worker.action, worker.inbox_ready, worker.expected_policy = 'apply', targets[1], fingerprint
+    run(worker)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['preview', 'apply', 'status'])
-    parser.add_argument('--role', choices=['worker', 'inbox'], required=True)
+    parser.add_argument('--role', choices=['worker', 'inbox', 'both'], required=True)
     parser.add_argument('--directory', type=Path, required=True)
     parser.add_argument('--candidate', type=Path)
     parser.add_argument('--node-address')
@@ -216,10 +348,19 @@ if __name__ == '__main__':
     parser.add_argument('--previous-target')
     parser.add_argument('--workers-stopped', action='store_true')
     parser.add_argument('--inbox-ready', metavar='TARGET')
+    parser.add_argument('--ssh-wrapper', type=Path, help='Trusted SSH executable accepting a single remote command')
+    parser.add_argument('--inbox-scripts', type=PurePosixPath)
+    parser.add_argument('--inbox-directory', type=PurePosixPath)
+    parser.add_argument('--inbox-candidate', type=PurePosixPath)
+    parser.add_argument('--expected-policy', help=argparse.SUPPRESS)
     os.umask(0o077)
     try:
-        run(parser.parse_args())
+        args = parser.parse_args()
+        if args.role == 'both':
+            both(args)
+        else:
+            run(args)
     except upgrade.UpgradeError as error:
         sys.exit(str(error))
-    except (OSError, TypeError, KeyError, ValueError, IndexError, AttributeError):
-        sys.exit('Check private settings, Docker and the recovery journal. Raw inputs withheld.')
+    except (OSError, TypeError, KeyError, ValueError, IndexError, AttributeError, http.client.HTTPException):
+        sys.exit('Check private settings, Docker, HTTPS and the recovery journal. Raw inputs withheld.')
