@@ -1229,7 +1229,28 @@ class SepoliaSwitchTests(unittest.TestCase):
             with self.assertRaisesRegex(self.switch.upgrade.UpgradeError, 'outside Git'):
                 self.switch.private_directory(settings)
 
-    def test_preview_uses_fake_docker_and_keeps_private_identifiers_out_of_output(self):
+    def test_switch_preflight_rejects_unresolved_attempts_on_either_host(self):
+        switch = self.switch
+        with tempfile.TemporaryDirectory() as folder, patch.object(switch, 'remote') as remote:
+            root = Path(folder)
+            recovery = root / '.oya-upgrades'
+            recovery.mkdir(mode=0o700)
+            marker = recovery / 'active.json'
+            marker.write_text('existing attempt')
+            for role in ['inbox', 'worker', 'both']:
+                for action in ['preview', 'apply']:
+                    args = self.pair(action)
+                    args.directory = args.candidate = root
+                    args.role = role
+                    with self.subTest(role=role, action=action), self.assertRaisesRegex(
+                            switch.upgrade.UpgradeError, 'Unresolved'):
+                        (switch.both if role == 'both' else switch.run)(args)
+            remote.assert_not_called()
+            self.assertEqual(marker.read_text(), 'existing attempt')
+            self.assertEqual(list(recovery.iterdir()), [marker])
+
+    @contextlib.contextmanager
+    def worker_fixture(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.ExitStack() as stack:
             root = Path(folder)
             candidate = root / 'candidate'
@@ -1252,15 +1273,36 @@ class SepoliaSwitchTests(unittest.TestCase):
             stack.enter_context(patch.object(tools, 'verify_stopped'))
             stack.enter_context(patch.object(tools, 'render', return_value={
                 'name': 'fixture', 'services': {'ipfs': {}, 'node': {'image': NEW, 'command': []}}}))
-            output = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            yield args
+
+    def test_preview_uses_fake_docker_and_keeps_private_identifiers_out_of_output(self):
+        with self.worker_fixture() as args, contextlib.redirect_stdout(io.StringIO()) as output:
+            root = args.directory
             self.switch.run(args)
             for value in ('marker', self.node, self.client, str(root), 'example.invalid'):
                 self.assertNotIn(value, output.getvalue())
             self.assertFalse((root / '.oya-upgrades').exists())
             args.expected_policy = '0' * 64
-            with self.assertRaisesRegex(tools.UpgradeError, 'Hosts disagree'):
+            with self.assertRaisesRegex(self.switch.upgrade.UpgradeError, 'Hosts disagree'):
                 self.switch.run(args)
             self.assertFalse((root / '.oya-upgrades').exists())
+
+    def test_remote_failure_preserves_locked_worker_backup_and_leaves_settings_unchanged(self):
+        with self.worker_fixture() as args, contextlib.redirect_stdout(io.StringIO()):
+            root, tools = args.directory, self.switch.upgrade
+            args.action, args.inbox_ready = 'apply', 'new-target-marker'
+            def remote_failure():
+                recovery = root / '.oya-upgrades'
+                marker = json.loads((recovery / 'active.json').read_bytes())
+                attempt = recovery / marker['attempt']
+                self.assertEqual((attempt / 'worker.json').read_bytes(), (root / 'worker.json').read_bytes())
+                with self.assertRaisesRegex(tools.UpgradeError, 'Another upgrade'):
+                    tools.Journal(root, 'worker', NEW)
+                raise tools.UpgradeError('remote failed')
+            with self.assertRaisesRegex(tools.UpgradeError, 'remote failed'):
+                self.switch.run(args, switch_remote_inbox=remote_failure)
+            self.assertEqual(json.loads((root / 'worker.json').read_bytes())['target'], 'private-target-marker')
+            self.assertTrue((root / '.oya-upgrades/active.json').exists())
 
     def test_policy_compares_targets_signers_and_pin_without_requiring_identical_grant_order(self):
         inputs = [('orchard', 'orchard-next'), self.node, [self.client, self.node], NEW]
@@ -1317,7 +1359,11 @@ class SepoliaSwitchTests(unittest.TestCase):
                     raise switch.upgrade.UpgradeError('simulated mismatch')
                 return 'f' * 64, ('orchard', 'orchard-next')
             with self.subTest(action=action, failure=fail_at), contextlib.ExitStack() as stack:
-                stack.enter_context(patch.object(switch, 'run', side_effect=lambda arg: record('local ' + arg.action)))
+                def local(arg, *, switch_remote_inbox=None):
+                    if switch_remote_inbox:
+                        switch_remote_inbox()
+                    return record('local ' + arg.action)
+                stack.enter_context(patch.object(switch, 'run', side_effect=local))
                 stack.enter_context(patch.object(switch, 'read_private', return_value=b'{"url":"https://inbox.invalid"}'))
                 stack.enter_context(patch.object(switch, 'remote', side_effect=lambda _, step, *a: record('remote ' + step)))
                 stack.enter_context(patch.object(switch, 'check_https', side_effect=lambda _: record('https')))
