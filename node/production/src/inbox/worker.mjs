@@ -6,7 +6,7 @@ import { parseConfig } from '../config.mjs';
 import { loadSecrets } from '../secrets.mjs';
 import { createLocalSigner } from '../signer.mjs';
 import { readJson, inboxUrl, positive, token } from './config.mjs';
-import { executionIdentity, validId } from './protocol.mjs';
+import { executionIdentity, isAddressTarget, validId } from './protocol.mjs';
 import { workerTarget } from '../public-settings.mjs';
 import { observeMycelium } from '../mycelium/runtime-error.mjs';
 import { workerHealthy } from '../health.mjs';
@@ -121,6 +121,9 @@ async function main() {
     const pollIntervalMs = positive(worker.pollIntervalMs, 5000, 60000);
     if (pollIntervalMs < 1000) throw new Error('Polling interval must be at least one second.');
     const signer = config.mode === 'ledger' ? createLocalSigner(secrets.OYA_NODE_PRIVATE_KEY) : undefined;
+    if (signer && isAddressTarget(target) && target !== signer.address.toLowerCase()) {
+        throw new WorkerSetupError('An address-shaped Ledger queue must match the worker signer.');
+    }
     let runDays;
     if (extra.length) {
         const { prepareMyceliumWorker, MyceliumSetupError } = await import('../mycelium/worker.mjs');

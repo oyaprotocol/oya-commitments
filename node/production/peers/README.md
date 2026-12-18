@@ -21,7 +21,9 @@ The [peer sender](send.md) signs the lowercase recipient address as the v1 jobâ€
 
 Upgrade the receiving inbox and worker together **before** using the new sender. In Ledger mode, the inbox checks its configured node address and the worker checks its own signer. Keep their existing local queue name. An IPFS-only installation has no Ledger signer and accepts only an exact local target match. See [receiver settings](receive.md) before enrolling one.
 
-Older tools require their matching registry snapshot. Keep it for rollback. An older named inbox can reject a new address job. Use the saved file for status or retry, not a second signed submission. Let an active Mycelium check finish before upgrading: a pending slot pinned to an old queue name is marked `not_authorized` rather than retargeted.
+Older tools require their matching registry snapshot. Keep it for rollback. An older named inbox can reject a new address job. Use the saved file for status or retry, not a second signed submission. Keep a v2 reader for new saved files if you roll back.
+
+Before upgrading, let an active Mycelium check finish. Look for `$OYA_LOCAL_DIR/mycelium/reports/YYYY-MM-DD.json` for the checkâ€™s UTC day. The worker exports it after freezing the results. Upgrading earlier can mark pending checks pinned to an old queue name `not_authorized`, even when the signal was sent and only the status lookup remains.
 
 ## Load the bundled list
 

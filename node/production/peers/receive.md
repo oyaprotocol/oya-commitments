@@ -6,7 +6,7 @@ For full public testnet participation, we recommend [allowing designated Myceliu
 
 ## Receiving address jobs
 
-Keep the same local `target` in `inbox.json` and `worker.json`. In Ledger mode, a peer job’s signed `target` is the lowercase `execution.nodeAddress`, not the local queue name. Both roles still verify signatures and sender grants. Local clients can still sign the queue name. A queue named like an Ethereum address cannot stand in for a different Ledger signer.
+Keep the same local `target` in `inbox.json` and `worker.json`. In Ledger mode, a peer job’s signed `target` is the lowercase `execution.nodeAddress`, not the local queue name. Both roles still verify signatures and sender grants. Local clients can still sign the queue name. If the local name is `0x` followed by 40 lowercase hex digits, both Ledger roles refuse startup unless it matches their node address. If it differs, drain the queue on the old release before migrating. Do not rename a live queue.
 
 IPFS-only nodes check the exact configured target. For a new IPFS-only peer, set both local targets to the lowercase address you control and reserve it for that installation. Do not rename a live queue or reuse its address for a different execution policy. Use the named [inbox client](../inbox-api.md) for existing IPFS-only queues with other names.
 

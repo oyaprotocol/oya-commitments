@@ -2,7 +2,7 @@ import { parsePeers } from '../peers/config.mjs';
 import { readFile } from 'node:fs/promises';
 import { createSignedMessageAuthorizer } from '@oyaprotocol/messages';
 import { getAddress } from 'ethers';
-import { targetName } from './protocol.mjs';
+import { isAddressTarget, targetName } from './protocol.mjs';
 import { SEPOLIA_DEFAULTS } from '../defaults.mjs';
 
 export const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
@@ -55,7 +55,11 @@ export function parseInboxConfig(input) {
     const peers = parsePeers(input.peers);
     const leaseMs = positive(input.leaseMs, 60000, 300000);
     if (leaseMs < 3000) throw new Error('leaseMs must be at least 3000.');
-    return { peers, target: targetName(input.target), host: input.host ?? '127.0.0.1', port: positive(input.port, 8788, 65535),
+    const target = targetName(input.target);
+    if (execution.mode === 'ledger' && isAddressTarget(target) && target !== execution.nodeAddress) {
+        throw new Error('An address-shaped Ledger queue must match execution.nodeAddress.');
+    }
+    return { peers, target, host: input.host ?? '127.0.0.1', port: positive(input.port, 8788, 65535),
         allowedSigners: input.allowedSigners, execution, maxJobs: positive(input.maxJobs, 10000, 1000000),
         maxTextBytes: positive(input.maxTextBytes, 8192, 8192), leaseMs,
         databaseTls: input.databaseTls ?? true, databaseCaFile: input.databaseCaFile };
