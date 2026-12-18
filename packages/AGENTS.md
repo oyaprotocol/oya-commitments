@@ -25,5 +25,6 @@ If a change only affects one hardened package, keep it local to that package ins
 ## Validation
 
 - Build changed packages from `packages/` with `npm run build`.
+- After deleting or renaming a source file, remove its obsolete compiled files from `dist`. CI rebuilds from clean output and reports any leftovers as deletions.
 - Smoke-import any changed built package entrypoint with Node.
 - If package metadata changes, verify the package root still exposes the intended `exports` entrypoint.
