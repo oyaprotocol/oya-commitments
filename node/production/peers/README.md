@@ -107,7 +107,11 @@ check_report "$OYA_LOCAL_DIR/mycelium"
 
 The inspector opens SQLite read-only. If a writer holds the journal or SQLite needs to roll back an interrupted write, it stops before the inbox lookup. Keep `days.sqlite` and its `days.sqlite-journal` together. Do not mount a signing key, `node.env`, database credentials or the whole installation.
 
-Exit 0 verifies the exact frozen bytes (`contentBytes`), even if today’s fee cap is lower. `inboxCompleted: false` means the publication verified but the reservation is still open. While this attempt is current, save just `transactionHash`, `logIndex` (the block-wide integer), `nodeAddress` and `cid` for an independent [Ledger reader](../inbox-api.md#verify-ledger-evidence) with its own settings.
+Exit 0 verifies the exact frozen bytes (`contentBytes`), even if today’s fee cap is lower. After a lost completion reply, `inboxCompleted: true` means the inbox recorded completion. With `inboxCompleted: false`, publication verified but the open reservation still blocks ordinary leases for that queue.
+
+If the inbox shows `transaction: null` for the requested day, a signature may still exist. For any open reservation, keep the worker stopped and preserve both stores and independent signing history for maintainer review. There is no supervised recovery command to release the queue. Do not clear the row or sign again.
+
+After successful verification, while this attempt is current, save just `transactionHash`, `logIndex` (the block-wide integer), `nodeAddress` and `cid` for an independent [Ledger reader](../inbox-api.md#verify-ledger-evidence) with its own settings.
 
 If the inspector says the transaction *failed in the checked block*, it matched a failed receipt at the signed transaction’s block position (exit 1). Other errors, including a missing receipt or missing bytes, do not establish failure on chain. Inspection neither claims work nor clears a reservation. Keep the current limits and both stores; do not resend. After a restore, reconcile independent signing history before restarting a writer.
 
