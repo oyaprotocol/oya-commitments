@@ -98,6 +98,11 @@ test('admission and status bind address jobs to the Ledger signer, not a queue n
     const wrong = await signJob(sender, sender.address.toLowerCase(), 'other node');
     const unauthorized = await signJob(local, destination, 'not granted');
     const ipfs = await serve(t, { ...config, execution: { mode: 'ipfs' } });
+    const ledger = { ...base, execution: { nodeAddress: local.address } };
+    assert.throws(() => parseInboxConfig({ ...ledger, target: wrong.target }), /Ledger queue/);
+    const own = local.address.toLowerCase();
+    assert.equal(parseInboxConfig({ ...ledger, target: own }).target, own);
+    assert.equal(parseInboxConfig({ ...base, target: wrong.target }).target, wrong.target);
     const collision = await serve(t, { ...config, target: wrong.target });
     for (const path of ['/v1/jobs', '/v1/status']) {
         for (const invalid of [wrong, unauthorized, { ...named, target: destination }]) {

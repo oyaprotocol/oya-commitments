@@ -153,6 +153,8 @@ test('explicit invalid settings reject before claims or sends; a reception snaps
         assert.deepEqual(await p.stopped, [1, null]); assert.match(p.output(), pattern); p.noLeaks();
         assert.deepEqual(s.events, []); assert.deepEqual(await readdir(s.journal), []);
     }
+    await jsonFile(s.args[2], { ...s.worker, target: s.f.agent.address.toLowerCase() });
+    await rejects(/Ledger queue/);
     await jsonFile(join(s.dir, 'override.json'), [s.entry]);
     await jsonFile(s.args[2], { ...s.worker, peers: { registryFile: 'override.json' } });
     for (const entry of [{ ...s.entry, mycelium: false }, { ...s.entry, nodeAddress: s.f.agent.address }]) {

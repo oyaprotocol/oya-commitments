@@ -12,7 +12,11 @@ A peer needs only the public node address and jobs URL to send an ordinary signe
 
 - [x] 2026-12-18 18:54Z: Tested legacy status and retry against the new saved-file reader.
 
+- [x] 2026-12-18 18:57Z: Checked both Ledger startup paths and documented the frozen report as the Mycelium upgrade signal.
+
 ## Surprises & Discoveries
+
+The inbox accepted a queue named for another address at startup even though it rejected jobs signed for that name. The new configuration test first failed with `Missing expected exception`.
 
 An IPFS-only queue can have an address-shaped name. The legacy fixture failed with `invalid_saved_job` when that name differed from the registry address.
 
@@ -24,7 +28,11 @@ The inbox stores the signed envelope as received but indexes it by the configure
 
 2026-12-18 / Oya Gardener: Version the local saved file separately from the signed request. Only v2 files require address equality because v1 queue names cannot identify the routing mode. Keep a v2 reader available during rollback.
 
+2026-12-18 / Oya Gardener: Reject a conflicting lowercase address at Ledger startup so old queued jobs cannot consume retries. A job signed for the actual node could otherwise still enter the queue.
+
 ## Outcomes & Retrospective
+
+The production suite passed again with startup checks. The worker test verifies no claim or Mycelium activity on mismatch. Report consumers must distinguish a public route from a private queue name when reading new day plans.
 
 The sender follow-up passed all 773 production tests on Node 26, including byte-for-byte recovery and rejection of mismatched v2 recipients before HTTP. The integration results below are from the initial implementation.
 
