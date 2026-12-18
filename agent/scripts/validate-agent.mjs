@@ -43,6 +43,11 @@ async function main() {
         if (error?.code === 'ENOENT') {
             throw new Error('agent.json is missing.');
         }
+        if (error instanceof SyntaxError) {
+            // JSON.parse can quote the input. Keep only the numeric location.
+            const location = error.message.match(/ at position \d+(?: \(line \d+ column \d+\))?$/)?.[0] ?? '';
+            throw new Error(`agent.json contains invalid JSON${location}.`);
+        }
         throw error;
     }
     if (agentJson?.type !== ERC8004_REGISTRATION_TYPE) {
