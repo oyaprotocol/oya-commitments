@@ -28,6 +28,7 @@ export async function services(t) {
         switch (method) {
         case 'eth_chainId': return '0x7a69';
         case 'eth_getCode': return '0x6000';
+        case 'eth_getBalance': return '0xde0b6b3a7640000';
         case 'eth_estimateGas': return '0x8000';
         case 'eth_maxPriorityFeePerGas': return '0x1';
         case 'eth_getTransactionCount': return qty(broadcasts.filter(tx => tx.from.toLowerCase() === params[0].toLowerCase()).length);

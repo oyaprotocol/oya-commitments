@@ -1181,6 +1181,98 @@ class PureTests(unittest.TestCase):
                 upgrade.registry_identity(wrong, 'linux/amd64')
 
 
+class SepoliaSwitchTests(unittest.TestCase):
+    def setUp(self):
+        self.switch = load_script('switch-to-sepolia')
+        self.node = '0x' + 'a1' * 20
+        self.client = '0x' + 'b2' * 20
+        self.ledger = dict(mode='ledger', chainId=11155111, ledgerContract=self.switch.LEDGER)
+        self.assertIn(self.switch.LEDGER, (ROOT / 'src/defaults.mjs').read_text().lower())
+
+    def test_operator_selects_target_signers_and_limits(self):
+        for name, gas, fee in [('orchard', 89000, 17), ('linden', 250000, 40000000000)]:
+            with self.subTest(name=name):
+                node = dict(mode='ipfs', allowedSigners=[self.client])
+                route = dict(target=name, url='https://inbox.example.invalid')
+                old = {'node.json': node, 'worker.json': route}
+                new = {'node.json': dict(node, **self.ledger, gasLimit=gas, maxFeePerGasWei=str(fee)),
+                       'worker.json': dict(route, target=name + '-next')}
+                ceilings = dict(gas_limit=gas, fee_cap=fee)
+                check = self.switch.check_settings
+                self.assertEqual(check('worker', old, new, self.node, **ceilings), (name, name + '-next'))
+                for low in [dict(gas_limit=gas-1, fee_cap=fee), dict(gas_limit=gas, fee_cap=fee-1)]:
+                    with self.assertRaises(self.switch.upgrade.UpgradeError):
+                        check('worker', old, new, self.node, **low)
+                new['node.json']['allowedSigners'] = [self.client, self.node]
+                with self.assertRaises(self.switch.upgrade.UpgradeError):
+                    check('worker', old, new, self.node, **ceilings)
+                check('worker', old, new, self.node, grant_self=True, **ceilings)
+
+    def test_inbox_rejects_target_reuse_and_unapproved_grants(self):
+        before = dict(target='orchard', execution={'mode': 'ipfs'}, allowedSigners=[self.client], databaseTls=False)
+        after = dict(before, target='orchard-next', execution=dict(self.ledger, nodeAddress=self.node))
+        def check(candidate):
+            return self.switch.check_settings('inbox', {'inbox.json': before}, {'inbox.json': candidate}, self.node)
+        self.assertEqual(check(after), ('orchard', 'orchard-next'))
+        for change in [dict(target='orchard'), dict(allowedSigners=[self.node]), dict(peers={}),
+                       dict(execution=dict(after['execution'], chainId=1)), dict(databaseTls=True)]:
+            with self.assertRaises(self.switch.upgrade.UpgradeError):
+                check(dict(after, **change))
+
+    def test_private_settings_in_a_checkout_are_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            settings = root / 'private'
+            settings.mkdir(mode=0o700)
+            self.switch.private_directory(settings)
+            (root / '.git').touch()
+            with self.assertRaisesRegex(self.switch.upgrade.UpgradeError, 'outside Git'):
+                self.switch.private_directory(settings)
+
+    def test_preview_uses_fake_docker_and_keeps_private_identifiers_out_of_output(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.ExitStack() as stack:
+            root = Path(folder)
+            candidate = root / 'candidate'
+            candidate.mkdir(mode=0o700)
+            paths = dict(OYA_LOCAL_DIR=str(root), OYA_BUNDLE_DIR=str(candidate),
+                         COMPOSE_PROJECT_NAME='private-project-marker', COMPOSE_FILE=str(root / 'config.yaml'))
+            for directory, pin, name, settings in [
+                (root, OLD, 'private-target-marker', dict(mode='ipfs')),
+                (candidate, NEW, 'new-target-marker', dict(self.ledger, gasLimit=50000, maxFeePerGasWei='11')),
+            ]:
+                exports = dict(paths, OYA_NODE_IMAGE=pin)
+                (directory / 'compose.env').write_text(''.join(f'export {k}={shlex.quote(v)}\n' for k, v in exports.items()))
+                (directory / 'worker.json').write_text(json.dumps(dict(target=name, url='https://inbox.example.invalid')))
+                (directory / 'node.json').write_text(json.dumps(dict(settings, allowedSigners=[self.client])))
+            args = argparse.Namespace(action='preview', role='worker', directory=root, candidate=candidate,
+                                      node_address=self.node, grant_self=False, max_gas=50000, max_fee_per_gas_wei=11)
+            tools = self.switch.upgrade
+            stack.enter_context(patch.dict(os.environ, {}, clear=True))
+            stack.enter_context(patch.object(tools, 'json_command', return_value=[{'RepoDigests': [NEW]}]))
+            stack.enter_context(patch.object(tools, 'verify_stopped'))
+            stack.enter_context(patch.object(tools, 'render', return_value={
+                'name': 'fixture', 'services': {'ipfs': {}, 'node': {'image': NEW, 'command': []}}}))
+            output = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            self.switch.run(args)
+            for value in ('marker', self.node, self.client, str(root), 'example.invalid'):
+                self.assertNotIn(value, output.getvalue())
+            self.assertFalse((root / '.oya-upgrades').exists())
+
+    def test_new_arrival_at_shutdown_blocks_backup_and_install(self):
+        switch = self.switch
+        with contextlib.ExitStack() as stack:
+            for name in ['compose', 'verify_stopped', 'backup_database']:
+                stack.enter_context(patch.object(switch.upgrade, name))
+            stack.enter_context(patch.object(switch, 'snapshot', return_value={
+                'old_ipfs': True, 'new_exists': False, 'pending': 1}))
+            journal = unittest.mock.Mock()
+            install = unittest.mock.Mock()
+            with self.assertRaisesRegex(switch.upgrade.UpgradeError, 'queue still active'):
+                switch.switch_inbox({}, {}, ('orchard', 'orchard-next'), journal, install)
+            switch.upgrade.backup_database.assert_not_called()
+            install.assert_not_called()
+
+
 if __name__ == '__main__':
     os.umask(0o077)
     unittest.main(verbosity=2)
