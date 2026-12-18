@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,7 +48,7 @@ export async function runMyceliumDays({ directory, roster, signer, settings, sig
 
 async function setup(t) {
     const f = await fixture(t, { chainId: SEPOLIA_DEFAULTS.chainId, ledgerContract: SEPOLIA_DEFAULTS.ledgerContract });
-    const dir = await mkdtemp(join(tmpdir(), 'oya-mycelium-worker-'));
+    const dir = await mkdtemp(join(await realpath(tmpdir()), 'oya-mycelium-worker-'));
     const app = join(dir, 'app'), journal = join(dir, 'journal'), evidence = join(dir, 'reader.json');
     t.after(() => rm(dir, { recursive: true, force: true }));
     await cp(new URL('../src/', import.meta.url), join(app, 'src'), { recursive: true });

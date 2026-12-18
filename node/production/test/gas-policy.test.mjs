@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,7 +72,8 @@ test('projection ignores unrelated runtime fields and never returns their conten
 });
 
 function files(t) {
-    const directory = mkdtempSync(join(tmpdir(), 'oya-gas-policy-'));
+    // Resolve temporary-directory aliases before restricting the child to the fixture.
+    const directory = mkdtempSync(join(realpathSync(tmpdir()), 'oya-gas-policy-'));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const config = join(directory, 'private-marker.json');
     writeFileSync(config, '{}');
