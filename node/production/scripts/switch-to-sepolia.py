@@ -171,7 +171,7 @@ def switch_inbox(old_env, env, targets, journal, install):
         raise
 
 
-def run(args):
+def run(args, *, switch_remote_inbox=None):
     if args.action == 'status':
         require(args.role == 'inbox' and args.previous_target, 'Status needs the inbox and previous target.')
         private_directory(args.directory)
@@ -193,6 +193,11 @@ def run(args):
     inbox = args.role == 'inbox'
     for path in (root, candidate):
         private_directory(path)
+    recovery = root / '.oya-upgrades'
+    if os.path.lexists(recovery):
+        upgrade.private(recovery, directory=True)
+        require(not os.path.lexists(recovery / 'active.json'),
+                'Unresolved .oya-upgrades/active.json. Reconcile the existing attempt before switching.')
     names = ['inbox.json'] if inbox else ['worker.json', 'node.json']
     originals = {name: read_private(root / name) for name in names + ['compose.env']}
     replacements = {name: read_private(candidate / name) for name in originals}
@@ -257,6 +262,11 @@ def run(args):
         if inbox:
             switch_inbox(old_env, env, targets, journal, install)
         else:
+            if switch_remote_inbox:
+                # Hold the worker lock and preserve its settings across the remote switch.
+                upgrade.verify_stopped(old_env, 'node', require_clean=False)
+                journal.save('switching-remote-inbox')
+                switch_remote_inbox()
             upgrade.verify_stopped(old_env, 'node', require_clean=False)
             install()
         journal.complete('inbox-healthy' if inbox else 'worker-settings-installed')
@@ -328,11 +338,12 @@ def both(args):
     print('Helper checksums, targets, grants, image digest, empty old queue and HTTPS verified.', flush=True)
     if args.action == 'preview':
         return
-    remote(args, 'apply', fingerprint, targets[0])
-    remote(args, 'status', fingerprint, targets[0])
-    check_https(origin)
+    def switch_remote_inbox():
+        remote(args, 'apply', fingerprint, targets[0])
+        remote(args, 'status', fingerprint, targets[0])
+        check_https(origin)
     worker.action, worker.inbox_ready, worker.expected_policy = 'apply', targets[1], fingerprint
-    run(worker)
+    run(worker, switch_remote_inbox=switch_remote_inbox)
 
 
 if __name__ == '__main__':
