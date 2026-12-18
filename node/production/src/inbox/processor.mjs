@@ -36,11 +36,22 @@ export async function logCheckpointedCid({ cid, transaction, config, signer, sav
         // on the bounded retry path even when the provider would return a gas estimate.
         const { result } = await requestEthereumJsonRpc({ config: config.rpc, fetch, method: 'eth_getBalance',
             params: [identity.nodeAddress, 'pending'], signal });
-        if (parseTransactionQuantity(result, 'eth_getBalance result') === 0n) {
+        const balance = parseTransactionQuantity(result, 'eth_getBalance result');
+        function insufficientFunds() {
             log({ event: 'ledger_unfunded', requestId, cid });
-            throw new Error('Node has no gas balance.');
+            throw new Error('Node has insufficient gas balance.');
         }
-        const prepare = createTransactionPreparer({ config: config.rpc, fetch, chainId: config.chainId, signer, limits: config.limits });
+        if (balance === 0n) insufficientFunds();
+        // Only the preparer knows the buffered gas limit and fee for this specific call.
+        const checkedSigner = {
+            address: signer.address,
+            signTransaction(tx, operationSignal) {
+                if (balance < tx.value + tx.gasLimit * tx.maxFeePerGas) insufficientFunds();
+                return signer.signTransaction(tx, operationSignal);
+            },
+        };
+        const prepare = createTransactionPreparer({ config: config.rpc, fetch, chainId: config.chainId,
+            signer: checkedSigner, limits: config.limits });
         const prepared = await prepare({ to: config.ledgerContract, data: encodeLedgerCall(cid), value: 0n, signal });
         transaction = { rawTransaction: prepared.rawTransaction, transactionHash: prepared.transactionHash };
         // Only a durable, acknowledged checkpoint permits a subsequent broadcast.

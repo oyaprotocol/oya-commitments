@@ -43,12 +43,29 @@ test('an unfunded worker retains the CID without signing and can resume once fun
     const s = await setup(t);
     s.f.state.balance = '0x0';
     const logs = [];
-    await assert.rejects(processWork({ ...s.options(), log: event => logs.push(event) }), /no gas balance/);
+    await assert.rejects(processWork({ ...s.options(), log: event => logs.push(event) }), /insufficient gas balance/);
     assert.deepEqual(s.checkpoint(), { cid });
     assert.deepEqual(logs.at(-1), { event: 'ledger_unfunded', requestId: s.job.requestId, cid });
     assert.equal(s.f.state.signs, 0);
     assert.equal(s.f.state.sends, 0);
     s.f.state.balance = '0xde0b6b3a7640000';
+    assert.equal((await s.run()).status, 'logged');
+    assert.equal(s.f.state.uploads, 1);
+    assert.equal(s.f.state.signs, 1);
+});
+
+test('checks the buffered transaction cost before signing and accepts the exact required balance', async t => {
+    const s = await setup(t);
+    // The fixture estimates 32768 gas, with a 20% margin rounded up and a 3 wei fee cap.
+    const cost = 39322n * 3n;
+    const logs = [];
+    s.f.state.balance = '0x' + (cost - 1n).toString(16);
+    await assert.rejects(processWork({ ...s.options(), log: event => logs.push(event) }), /insufficient gas balance/);
+    assert.equal(logs.at(-1).event, 'ledger_unfunded');
+    assert.deepEqual(s.checkpoint(), { cid });
+    assert.equal(s.f.state.signs, 0);
+    assert.equal(s.f.state.sends, 0);
+    s.f.state.balance = '0x' + cost.toString(16);
     assert.equal((await s.run()).status, 'logged');
     assert.equal(s.f.state.uploads, 1);
     assert.equal(s.f.state.signs, 1);
