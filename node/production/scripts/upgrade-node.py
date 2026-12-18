@@ -31,6 +31,7 @@ import fcntl
 import gzip
 import hashlib
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -530,11 +531,17 @@ def inventory(env):
 def keychain_selection(installation, args, live):
     env = installation['env']
     if args.role != 'worker':
-        require(not args.keychain_account and not args.keychain_service, 'Keychain is only supported for workers.')
+        require(not args.keychain_account and not args.keychain_service and not args.keychain_node_key_service,
+                'Keychain is only supported for workers.')
         return False
     runtime = installation['directory'] / '.keychain-runtime/worker.json'
+    node_runtime = runtime.parent / 'node.env'
     node = live.get('node', {})
     mounts = [m for m in node.get('Mounts', []) if m.get('Destination') == '/run/secrets/worker.json']
+    node_mounts = [m for m in node.get('Mounts', []) if m.get('Destination') == '/run/secrets/node.env']
+    node_key_detected = bool(node_mounts and host_bind_source(node_mounts[0]['Source'], installation) == str(node_runtime))
+    require(not node_key_detected or args.keychain_node_key_service,
+            'Keychain-managed node key detected: also provide --keychain-node-key-service.')
     missing_mount = bool(mounts and not Path(host_bind_source(mounts[0]['Source'], installation)).is_file())
     overlay = str(installation['old_bundle'] / 'node/production/inbox/compose.keychain-worker.yaml')
     # File-backed workers may also disable restart; credential evidence decides.
@@ -542,6 +549,7 @@ def keychain_selection(installation, args, live):
                 or runtime.parent.exists())
     enabled = bool(args.keychain_account or args.keychain_service)
     require(not detected or enabled, 'Keychain-managed or missing worker mount detected: provide --keychain-account and --keychain-service.')
+    require(enabled or not args.keychain_node_key_service, 'A Keychain node key requires the Keychain worker references.')
     if not enabled:
         return False
     require(args.keychain_account and args.keychain_service, 'Provide both Keychain account and service references.')
@@ -551,6 +559,12 @@ def keychain_selection(installation, args, live):
     require(not node or node.get('HostConfig', {}).get('RestartPolicy', {}).get('Name') == 'no',
             'Switching credential modes is a separate operation; existing Keychain worker must have restart=no.')
     env['OYA_WORKER_SECRET_FILE'] = str(runtime)
+    if args.keychain_node_key_service:
+        # Same ephemeral layout as the worker token; never persisted in compose.env.
+        require(not node_mounts or node_key_detected,
+                'Switching the node key to Keychain is a separate operation; use the helper first.')
+        env['OYA_NODE_SECRET_FILE'] = str(node_runtime)
+        installation['keychain_node_key'] = True
     if overlay not in installation['files']:
         env['COMPOSE_FILE'] += ':' + overlay
     return True
@@ -576,6 +590,8 @@ def validate_model(model, installation, role, keychain):
                 require(mount.get('read_only') is True and Path(mount['source']).is_absolute(), 'Only absolute read-only bind mounts are supported.')
                 if keychain and name == 'node' and mount['target'] == '/run/secrets/worker.json':
                     require(mount['source'] == str(installation['directory'] / '.keychain-runtime/worker.json'), 'Keychain mount mismatch.')
+                elif installation.get('keychain_node_key') and name == 'node' and mount['target'] == '/run/secrets/node.env':
+                    require(mount['source'] == str(installation['directory'] / '.keychain-runtime/node.env'), 'Keychain node key mount mismatch.')
                 else:
                     regular(Path(mount['source']))
             else:
@@ -612,6 +628,8 @@ def validate_model(model, installation, role, keychain):
     expected_mounts = {'/config/node.json': 'node.json', '/run/secrets/node.env': 'node.env',
                        '/config/worker.json': 'worker.json'} if role == 'worker' else {
                            '/config/inbox.json': 'inbox.json', '/run/secrets/inbox.json': 'inbox-secrets.json'}
+    if installation.get('keychain_node_key'):
+        expected_mounts['/run/secrets/node.env'] = '.keychain-runtime/node.env'
     by_target = {m['target']: m for m in node.get('volumes', [])}
     for target, filename in expected_mounts.items():
         require(by_target.get(target, {}).get('source') == str(installation['directory'] / filename), 'Unexpected private configuration mount.')
@@ -719,6 +737,8 @@ def configuration_files(installation, model, keychain):
                 path = Path(mount['source'])
                 if keychain and name == 'node' and mount['target'] == '/run/secrets/worker.json':
                     continue
+                if installation.get('keychain_node_key') and name == 'node' and mount['target'] == '/run/secrets/node.env':
+                    continue
                 files.add(path)
     # The saved selectors are reconstructed from raw, not a later disk read.
     fingerprints = {str(path): sha(installation['raw'] if path == installation['path'] else regular(path))
@@ -804,7 +824,13 @@ def helper_action(installation, args, bundle, env, action, require_clean=True):
     setattr(module, 'execute', execute)
     try:
         # Helper prints lifecycle messages only; never print credential output.
-        module.operate(action, args.keychain_account, args.keychain_service, env)
+        if args.keychain_node_key_service:
+            require('node_key_service' in inspect.signature(module.operate).parameters,
+                    'This release\'s Keychain helper cannot manage a node key; select a release that supports it.')
+            module.operate(action, args.keychain_account, args.keychain_service, env,
+                           node_key_service=args.keychain_node_key_service)
+        else:
+            module.operate(action, args.keychain_account, args.keychain_service, env)
     except module.OperationError:
         raise UpgradeError('Keychain lifecycle failed; inspect the retained private journal and approve existing Keychain access if required.') from None
 
@@ -875,7 +901,8 @@ def apply_upgrade(installation, args, release, old_model, new_model, new_env, ke
                      environment_exports=sorted(installation['assignments']),
                      new_selection={key: new_env[key] for key in ('OYA_BUNDLE_DIR', 'OYA_NODE_IMAGE', 'COMPOSE_FILE')},
                      keychain={'managed': keychain, 'account_reference': args.keychain_account,
-                               'service_reference': args.keychain_service},
+                               'service_reference': args.keychain_service,
+                               'node_key_service_reference': args.keychain_node_key_service},
                      dependency_container_ids=dependency_ids,
                      coordination={'workers_stopped': args.workers_stopped, 'inbox_ready_acknowledgement': args.inbox_ready})
         # Pull only the verified immutable Oya image, never dependencies.
@@ -968,7 +995,8 @@ def run(args):
                          compose_project=installation['env']['COMPOSE_PROJECT_NAME'],
                          docker_context=installation['context'], configuration_fingerprints=fingerprints,
                          keychain={'managed': keychain, 'account_reference': args.keychain_account,
-                                   'service_reference': args.keychain_service})
+                                   'service_reference': args.keychain_service,
+                               'node_key_service_reference': args.keychain_node_key_service})
             try:
                 stop_selected(installation, args, keychain, installation['env'], installation['old_bundle'])
                 journal.complete('quiesced')
@@ -1039,6 +1067,8 @@ def parse_args(argv=None):
     parser.add_argument('--inbox-ready', help='Operator confirms counterpart inbox is healthy at this exact release and existing job state was checked')
     parser.add_argument('--keychain-account', type=credential_reference)
     parser.add_argument('--keychain-service', type=credential_reference)
+    parser.add_argument('--keychain-node-key-service', type=credential_reference,
+                        help='Keychain item holding the Ledger node key, when the helper manages it')
     args = parser.parse_args(argv)
     if args.action != 'quiesce' and (not args.release or re.fullmatch(TAG, args.release) is None):
         parser.error('preview/apply requires an explicit --release node-vMAJOR.MINOR.PATCH')

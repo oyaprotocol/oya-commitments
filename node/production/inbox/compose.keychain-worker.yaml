@@ -1,5 +1,7 @@
 # macOS: start/stop through scripts/keychain-worker.py after sourcing compose.env.
-# The helper removes its temporary host file after the worker has read it.
+# The helper removes its temporary host files after the worker has read them.
+# OYA_NODE_SECRET_FILE is set only when the Ledger node key is also kept in Keychain;
+# otherwise the worker keeps reading the private node.env file.
 services:
   node:
     restart: "no"
@@ -7,5 +9,10 @@ services:
       - type: bind
         source: ${OYA_WORKER_SECRET_FILE:?Use the Keychain worker helper}
         target: /run/secrets/worker.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${OYA_NODE_SECRET_FILE:-${OYA_LOCAL_DIR:?Set OYA_LOCAL_DIR}/node.env}
+        target: /run/secrets/node.env
         read_only: true
         bind: {create_host_path: false}
