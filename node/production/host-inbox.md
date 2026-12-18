@@ -112,6 +112,8 @@ Use a dedicated empty database and account allowed to create and update its own 
 
 If your provider uses a private CA, add `"databaseCaFile": "/run/secrets/postgres-ca.pem"` to `inbox.json`, mount that CA file read-only with a private Compose override, and add the override to `COMPOSE_FILE`. Otherwise the standard trusted CAs are used. Verify hostname and certificate validity. Use the provider's direct PostgreSQL endpoint or a session-compatible connection service that supports transactions and schema creation. The app keeps up to five connections per inbox process, uses parameterized queries, and requires durable database commits. Do not disable PostgreSQL `fsync` or use asynchronous failover that may lose acknowledged transaction checkpoints.
 
+The inbox schema now uses a report table, a lease counter on the target and a PL/pgSQL trigger. Use a supported PostgreSQL version with `CREATE OR REPLACE TRIGGER` and a role that owns the inbox tables and can alter them and create functions and triggers. Initialization applies the schema even when report writes are disabled, so an older worker cannot take a lease past a pending reservation. Before upgrading, stop writers, back up the database and verify the migration on an isolated copy. Keep pending report records when restoring or changing versions.
+
 ## Start and check
 
 If port 8788 is in use, set `OYA_INBOX_PORT` in this shell to a free host port. Save it with the selected image, paths, and database/HTTPS overlays. Include any other settings your Compose overrides need.
