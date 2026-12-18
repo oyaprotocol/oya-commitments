@@ -8,7 +8,7 @@ Run Oya and Kubo on your own computer, mini PC, or other local device. Agents se
 
 For agent-managed setup, secure credential handoff, and optional macOS Keychain-backed worker startup, see [Deploy with an agent](deploy-with-agent.md). The commands below use persistent protected runtime files; the Keychain helper replaces the worker token's storage and startup lifecycle.
 
-Messages remain queued while the local device is asleep or offline. `202` means the inbox saved the job; check its status for publication. New nodes default to verifying signed messages, publishing to IPFS, then logging CIDs to the [deployed Sepolia Ledger](README.md#deployed-sepolia-ledger). This guide uses the published [current image and deployment bundle](https://github.com/oyaprotocol/oya-commitments/releases/latest), which include the Sepolia defaults and templates and support both modes below. Released v0.2.0 images do not contain the inbox or worker. For an existing v0.2.0 installation or local-only clients, use the [advanced direct HTTP guide](run-direct.md).
+Messages remain queued while the local device is asleep or offline. `202` means the inbox saved the job; check its status for publication. New nodes default to verifying signed messages, publishing to IPFS, then logging CIDs to the [deployed Sepolia Ledger](README.md#deployed-sepolia-ledger). This guide uses the published [current image and deployment bundle](https://github.com/oyaprotocol/oya-commitments/releases/latest), which include the Sepolia defaults and templates and support both modes below. For local-only clients, see the [direct HTTP guide](run-direct.md).
 
 | Mode | Completed job | Local requirements |
 | --- | --- | --- |
@@ -84,7 +84,7 @@ Record the printed public agent address. The private key is written only to `age
 
 ## 2. Configure one execution mode
 
-For **default Sepolia Ledger mode**, create `$OYA_LOCAL_DIR/node.json` below. Replace `AGENT_ADDRESS` with the approved public message-signing address from step 1. The [existing Ledger and verification evidence](README.md#deployed-sepolia-ledger) are available for this target. Use an operator-approved Sepolia RPC. These explicit target fields also work with the older image selected above.
+For **default Sepolia Ledger mode**, create `$OYA_LOCAL_DIR/node.json` below. Replace `AGENT_ADDRESS` with the approved public message-signing address from step 1. The [existing Ledger and verification evidence](README.md#deployed-sepolia-ledger) are available for this target. Use an operator-approved Sepolia RPC.
 
 ```json
 {
@@ -187,7 +187,7 @@ Default Ledger completion requires `logged` status. Check the successful receipt
 
 For a shorter deadline, append `--expires-in 3600` to `oya_client prepare` for one hour. The permitted range is 1–604800 integer seconds. Preparation prints the absolute signed deadline in Unix milliseconds. Keep the sender and inbox clocks synchronized; a sender ahead of the inbox can exceed its seven-day maximum. Existing job files retain their deadlines.
 
-To verify offline delivery, run `docker compose stop node`, prepare a different job file, submit it, and observe `queued`. Run `docker compose start node`; that job becomes `published` or `logged`. Unstarted jobs become `expired` on a worker claim after their deadline. Started jobs continue recovery after the deadline. The old hourly agent uses the synchronous API; use it only with the [direct profile](run-direct.md). New senders use this client or the [inbox API](inbox-api.md).
+To verify offline delivery, run `docker compose stop node`, prepare a different job file, submit it, and observe `queued`. Run `docker compose start node`; that job becomes `published` or `logged`. Unstarted jobs become `expired` on a worker claim after their deadline. Started jobs continue recovery after the deadline. The hourly agent uses the synchronous API; use it only with the [direct profile](run-direct.md). New senders use this client or the [inbox API](inbox-api.md).
 
 ## Monitor, stop, and resume
 
@@ -210,7 +210,7 @@ The worker and Kubo restart with Docker unless deliberately stopped. Sleep suspe
 
 One target executes one job at a time. Transient failures retry; ten attempts before a transaction checkpoint produce `failed`. Once a transaction is saved, unknown outcomes remain `processing` with `awaiting_reconciliation` and block later jobs. Recovery checks its receipt and can resend the same signed bytes. It never selects a new nonce or replaces fees automatically. Investigate the saved hash, RPC, funding, and fees; do not delete the row or submit another ID to clear it. A mined revert is terminal. Missing/malformed Ledger events remain unresolved. Results use receipt verification without additional finality confirmations.
 
-For upgrades, use [Verified release upgrades](upgrade-node.md). You can [ask an agent to upgrade both hosts and switch to Sepolia in one request](deploy-with-agent.md#upgrade-and-switch-to-sepolia). The release helper preserves private configuration and execution identity. Changing mode, chain, contract, or node account requires a new target after reconciling the old one. Use the Keychain helper for Keychain workers. Existing v0.4.0 bundles predate the upgrade helper. Obtain it from a trusted reviewed checkout or a subsequent bundle. Pending work resumes from PostgreSQL. Never restore an older database to clear an uncertain transaction. Do not share a Ledger account across targets or direct nodes. Moving devices also requires transferring IPFS storage or arranging replication.
+For upgrades, use [Verified release upgrades](upgrade-node.md). You can [ask an agent to upgrade both hosts and switch to Sepolia in one request](deploy-with-agent.md#upgrade-and-switch-to-sepolia). The release helper preserves private configuration and execution identity. Changing mode, chain, contract, or node account requires a new target after reconciling the old one. Use the Keychain helper for Keychain workers. Pending work resumes from PostgreSQL. Never restore an older database to clear an uncertain transaction. Do not share a Ledger account across targets or direct nodes. Moving devices also requires transferring IPFS storage or arranging replication.
 
 To migrate from direct HTTP, stop senders, drain active work, reconcile uncertain transactions, and stop the old node. Requests are not automatically imported. Preserve its IPFS volume: explicitly map the worker's `ipfs-data` to the existing volume or copy the repository before switching. Create a new inbox target; never let the old HTTP signer and new worker run concurrently with the same key.
 

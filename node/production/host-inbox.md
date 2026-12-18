@@ -8,7 +8,7 @@ To have an agent provision and verify this setup using secure credential referen
 
 The inbox stores signed message bodies, job status, and transaction checkpoints. Treat its database and worker token as trusted infrastructure. A database administrator can alter execution state; this is not an untrusted queue protocol. Keep node, deployer, and agent private keys off this host. PostgreSQL contains prepared signed Ledger transactions, which can be broadcast, but cannot authorize other transactions without the node key.
 
-This guide uses the published [current image and deployment bundle](https://github.com/oyaprotocol/oya-commitments/releases/latest). Use the same release for the [local worker](run-locally.md). Its templates include the [default deployed Sepolia Ledger](README.md#deployed-sepolia-ledger); replace the public-node placeholder and client allowlist as described below. v0.2.0 images support only the direct API and cannot serve an inbox.
+This guide uses the published [current image and deployment bundle](https://github.com/oyaprotocol/oya-commitments/releases/latest). Use the same release for the [local worker](run-locally.md). Its templates include the [default deployed Sepolia Ledger](README.md#deployed-sepolia-ledger); replace the public-node placeholder and client allowlist as described below.
 
 ## Prepare the host
 
@@ -75,7 +75,7 @@ Edit `inbox.json`. Set the target name and replace the sample public agent allow
 }
 ```
 
-Replace `REPLACE_WITH_PUBLIC_NODE_ADDRESS` with the dedicated funded Sepolia node signer's **public address**. Keep its private key on the worker. Set the mode, chain, and contract explicitly as shown for compatibility with older images. See the [canonical target and verification evidence](README.md#deployed-sepolia-ledger).
+Replace `REPLACE_WITH_PUBLIC_NODE_ADDRESS` with the dedicated funded Sepolia node signer's **public address**. Keep its private key on the worker. See the [canonical target and verification evidence](README.md#deployed-sepolia-ledger).
 
 To opt out of onchain logging, use `execution: {"mode":"ipfs"}` instead and the matching IPFS-only worker configuration. Remove chain, contract, and node-address fields entirely; IPFS mode rejects Ethereum fields. Configure the client allowlist in both roles.
 

@@ -86,7 +86,7 @@ From the repository root, with production dependencies installed:
 node node/production/src/verify-ledger.mjs log.json evidence.json
 ```
 
-`node node/production/src/inbox/client.mjs evidence log.json evidence.json` is an alias of the same job-independent verifier. The former PR interface accepting a saved job and inbox settings is replaced; old job/settings files fail validation. Programmatic consumers import `verifyLedgerEvidence(record, settings)` from `src/ledger-evidence.mjs`. Neither interface reads inbox status or checks job association. A later node-specific adapter can supply independently known expectations.
+`node node/production/src/inbox/client.mjs evidence log.json evidence.json` is an alias of the same job-independent verifier. Programmatic consumers import `verifyLedgerEvidence(record, settings)` from `src/ledger-evidence.mjs`. Neither interface reads inbox status or checks job association. A later node-specific adapter can supply independently known expectations.
 
 To keep the verified bytes, run from a trusted working directory outside Git containing `log.json` and `evidence.json`. Set `VERIFY_LEDGER` to the absolute path of the checkout’s `node/production/src/verify-ledger.mjs`:
 
@@ -174,7 +174,7 @@ With production dependencies installed, run from the repository root:
 node node/production/src/inbox/client.mjs inspect https://inbox.example.org my-node TOKEN_FILE
 ```
 
-Replace the example origin, target and `TOKEN_FILE` with your installation's values. The protected token file contains only the existing worker token, optionally followed by a newline; do not supply an environment file or a signing key. The command never reads signing keys or sends the token in command-line arguments. HTTPS is required except on loopback; redirects are rejected. Exit 0 means a valid snapshot was retrieved, **not** that the worker is running or the queue is healthy. Invalid inputs, unavailable services and malformed responses exit 1 with a generic error. An older inbox without this endpoint returns HTTP 404; upgrade through the ordinary reviewed release process rather than using `claim` to inspect it.
+Replace the example origin, target and `TOKEN_FILE` with your installation's values. The protected token file contains only the existing worker token, optionally followed by a newline; do not supply an environment file or a signing key. The command never reads signing keys or sends the token in command-line arguments. HTTPS is required except on loopback; redirects are rejected. Exit 0 means a valid snapshot was retrieved, **not** that the worker is running or the queue is healthy. Invalid inputs, unavailable services and malformed responses exit 1 with a generic error. If inspection fails, check the inbox and proxy routes. Using `claim` would take work from the queue.
 
 The bounded JSON response includes:
 

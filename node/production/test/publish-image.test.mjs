@@ -163,13 +163,20 @@ mkdir "$3"
     }
     assert.equal(nodeDefaults.rpcUrl, 'https://ethereum-sepolia-rpc.publicnode.com');
     assert.equal(inboxDefaults.nodeAddress, 'REPLACE_WITH_PUBLIC_NODE_ADDRESS');
-    for (const name of ['run-locally.md', 'host-inbox.md']) {
+    for (const name of ['run-locally.md', 'host-inbox.md', 'run-direct.md']) {
+        const sourceGuide = readFileSync(join(runtime, name), 'utf8');
+        assert.match(sourceGuide, /releases\/latest\/download\/release\.txt/);
+        assert.doesNotMatch(sourceGuide, /\bv\d+\.\d+\.\d+\b/);
         const guide = readFileSync(join(bundle, name), 'utf8');
         assert.match(guide, /^OYA_NODE_RELEASE="node-v0\.1\.0"$/m);
         assert.ok(guide.includes('/releases/tag/node-v0.1.0)'));
         assert.ok(!guide.includes('/releases/latest'));
-        assert.ok(guide.includes('node-v0.2.0') || guide.includes('v0.2.0'), 'Historical compatibility must be preserved.');
     }
+    const upgradeGuide = readFileSync(join(bundle, 'upgrade-node.md'), 'utf8');
+    assert.doesNotMatch(upgradeGuide, /\bv\d+\.\d+\.\d+\b/);
+    assert.equal(upgradeGuide.match(/^TARGET_RELEASE=/gm)?.length, 1);
+    assert.equal(upgradeGuide.match(/--release "\$TARGET_RELEASE"/g)?.length, 4);
+    assert.match(upgradeGuide, /--inbox-ready "\$TARGET_RELEASE"/);
     const agent = 'agent-library/agents/hourly-message-test/agent.mjs';
     assert.equal(statSync(join(unpacked, agent)).mode & 0o777, 0o644, 'The container user must be able to read the mounted agent source.');
     assert.equal(readFileSync(join(unpacked, agent), 'utf8'), readFileSync(join(f.checkout, agent), 'utf8'));

@@ -30,7 +30,7 @@ This loads the included list by default and prints JSON. To read another copy:
 node node/production/scripts/peer-directory.mjs list ./testnet-directory.json
 ```
 
-No dependency installation is needed. Release bundles include the registry, this guide and the helper. The bundled list reflects that release and may lag upstream; older releases without the helper can use a current source checkout. Use the updated upgrade helper for bundles containing these new public files.
+Release bundles include the registry, this guide and the helper. The helper needs no dependency installation. The bundled registry is a snapshot and may differ from the latest list on main.
 
 ## Identify Mycelium senders
 
