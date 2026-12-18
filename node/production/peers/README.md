@@ -34,7 +34,19 @@ Release bundles include the registry, this guide and the helper. The helper need
 
 ## Identify Mycelium senders
 
-From the repository root, run `node node/production/scripts/peer-directory.mjs mycelium` to list the Mycelium sender addresses in the bundled registry. To accept signals from a sender, add its address to `allowedSigners` on both the inbox and the worker. This permits publication and, in Ledger mode, spending gas.
+For full participation in the public testnet, **we recommend adding designated Mycelium addresses to `allowedSigners`**. Their daily signals test whether your node can receive and publish a signed message. Receiving signals is optional and does not make your node a Mycelium sender.
+
+The sender uses its bundled registry to find your inbox URL and target. Check that both are current. Listing your node tells senders where to reach it, not whose messages it accepts.
+
+From the repository or extracted bundle root, list the addresses marked `"mycelium": true` in your release:
+
+```sh
+node node/production/scripts/peer-directory.mjs mycelium
+```
+
+Review each address before granting access. **An approved sender can submit any valid signed publication job, not just one daily signal.** In Ledger mode, your node pays the gas for those transactions.
+
+Append the addresses you approve to `allowedSigners` in both the [inbox’s `inbox.json`](../host-inbox.md) and the [worker’s `node.json`](../run-locally.md). Keep your existing signers. For a running installation, recreate both services during a maintenance window. Review the list after upgrades because registry changes do not update explicit grants.
 
 ## Run the local Mycelium day check on a designated worker
 

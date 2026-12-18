@@ -2,6 +2,8 @@
 
 An operator can authorize an installed [trusted registry](README.md) on both inbox and worker. Registered nodes then submit the same **version-1 signed jobs** as any other sender: `POST /v1/jobs` queues work and `POST /v1/status` reports execution. The worker publishes the original independently signed `{ text, signer, signature }` to IPFS and logs its CID in Ledger mode, using the existing checkpoints and retry policy. A `queued` response is not completed publication or a confirmed Ledger log.
 
+For full public testnet participation, we recommend [allowing designated Mycelium senders](README.md#identify-mycelium-senders) to submit daily checks. If you only want to add those senders, use `allowedSigners` and skip the registry-wide setup below.
+
 ## Enable registry authorization
 
 Use the [current image and matching bundle](../release-image.md#published-deployment-release). Preserve your target, execution settings, explicit `allowedSigners` and worker credentials. Add this optional object to private `inbox.json` and private `worker.json` (not `node.json`):
