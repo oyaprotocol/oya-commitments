@@ -10,7 +10,11 @@ A peer needs only the public node address and jobs URL to send an ordinary signe
 - [x] 2026-12-18 18:29Z: Derived destinations, checked both receivers and updated the directory and operator view.
 - [x] 2026-12-18 18:35Z: Exercised delivery and recovery, documented compatibility and reviewed the diff.
 
+- [x] 2026-12-18 18:54Z: Tested legacy status and retry against the new saved-file reader.
+
 ## Surprises & Discoveries
+
+An IPFS-only queue can have an address-shaped name. The legacy fixture failed with `invalid_saved_job` when that name differed from the registry address.
 
 The inbox stores the signed envelope as received but indexes it by the configured queue name and request ID. The worker independently verifies it. A sender-only change would fail at both checks. The first focused run also exposed an expiry fixture that re-signed a hardcoded name instead of the pinned destination. Both deadline fixtures now sign the actual saved target.
 
@@ -18,7 +22,11 @@ The inbox stores the signed envelope as received but indexes it by the configure
 
 2026-12-18 / Oya Gardener: Use the lowercase Ethereum address in the existing v1 signed target slot for new peer jobs. Keep local queue keys, exact retries and named local clients separate from peer discovery. This avoids a database migration or an unauthenticated lookup. Keep IPFS-only execution exact-match because it has no Ledger signer.
 
+2026-12-18 / Oya Gardener: Version the local saved file separately from the signed request. Only v2 files require address equality because v1 queue names cannot identify the routing mode. Keep a v2 reader available during rollback.
+
 ## Outcomes & Retrospective
+
+The sender follow-up passed all 773 production tests on Node 26, including byte-for-byte recovery and rejection of mismatched v2 recipients before HTTP. The integration results below are from the initial implementation.
 
 All 773 production tests, 21 PostgreSQL checks and the packaged Docker test passed. The diagnostic sent two messages through a two-field registry and verified the exact content and recipient events on an isolated chain. The existing queue retained the original envelopes through restart. Named clients still work, but older senders need their old directory and a named IPFS-only installation cannot infer an address.
 

@@ -23,7 +23,7 @@ export async function signJob(wallet, target, text, { requestId = randomUUID(), 
         message: { text, signer: wallet.address, signature: await wallet.signMessage(text) } };
     return { ...job, requestSignature: await wallet.signMessage(jobText(job)) };
 }
-export const isAddressTarget = value => typeof value === 'string' && /^0x[0-9a-f]{40}$/.test(value);
+const isAddressTarget = value => typeof value === 'string' && /^0x[0-9a-f]{40}$/.test(value);
 
 // The local queue name is not a substitute for a different Ledger signer.
 function matchesDestination(value, target, execution) {
