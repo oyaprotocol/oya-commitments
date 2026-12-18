@@ -68,7 +68,7 @@ test('missing and damaged files leave other receivers independently verifiable',
     const reordered = createMyceliumCheck({ ...inputs, roster: [...inputs.roster.slice(1), inputs.roster[0]] });
     const report = await reordered.report(saved, AbortSignal.timeout(10000));
     assert.deepEqual(report.unconfirmed, [missing, damaged].map(p => ({ node: p.nodeAddress, status: 'invalid_saved_job' })));
-    const { transactionHash } = [...f.jobs.values()].find(({ job }) => job.target === 'correct').result;
+    const { transactionHash } = [...f.jobs.values()].find(({ job }) => job.target === f.targets.correct).result;
     assert.deepEqual(report.validated, [{ node: valid.nodeAddress, tx: transactionHash }]);
     assert.equal(f.polls.length, 1);
 });
@@ -79,7 +79,7 @@ test('one daily list, read back from its Ledger entry, excludes a real log for t
     await submit(check);
     const snapshot = () => createMyceliumCheck(inputs).report(saved, AbortSignal.timeout(10000));
     const report = await snapshot();
-    const result = target => [...f.jobs.values()].find(({ job }) => job.target === target).result;
+    const result = target => [...f.jobs.values()].find(({ job }) => job.target === f.targets[target]).result;
     assert.equal(result('wrong').status, 'logged');
     assert.ok(f.receipts.has(result('wrong').transactionHash), 'wrong message has a real fixture receipt');
     assert.deepEqual(report.validated, [{ node: check.signals[0].nodeAddress, tx: result('correct').transactionHash }]);
@@ -125,7 +125,7 @@ test('unavailable bytes carry no hash, and a changed saved route is refused befo
     const check = createMyceliumCheck(inputs);
     await submit(check);
     const [first, second] = check.signals;
-    f.bytes.delete([...f.jobs.values()].find(j => j.job.target === 'correct').result.cid);
+    f.bytes.delete([...f.jobs.values()].find(j => j.job.target === f.targets.correct).result.cid);
     const report = await check.report(saved, AbortSignal.timeout(10000));
     assert.deepEqual(report.validated, []);
     assert.deepEqual(report.unconfirmed[0], { node: first.nodeAddress, status: 'evidence_unavailable' });

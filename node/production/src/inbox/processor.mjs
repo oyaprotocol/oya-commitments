@@ -12,9 +12,9 @@ export async function checkLedger(config, fetch = globalThis.fetch, signal) {
 
 export async function processWork({ work, config, target, allowedSigners, signer, save,
     fetch = globalThis.fetch, signal, log = () => {} }) {
-    await validateJob(work.job, { target, allowedSigners, maxTextBytes: config.maxTextBytes, checkExpiry: false });
+    const execution = executionIdentity(config, signer?.address);
+    await validateJob(work.job, { target, execution, allowedSigners, maxTextBytes: config.maxTextBytes, checkExpiry: false });
     signal?.throwIfAborted();
-    executionIdentity(config, signer?.address);
     let { cid, transaction } = work.checkpoint;
     if (!cid) {
         const publication = await publishSignedMessage(work.job.message, { config: config.ipfs, fetch, signal });

@@ -9,7 +9,7 @@ import test from 'node:test';
 
 const viewer = fileURLToPath(new URL('../scripts/operator-view.mjs', import.meta.url));
 const address = `0x${'ab'.repeat(20)}`;
-const entry = { nodeAddress: `0x${'AB'.repeat(20)}`, url: 'https://one.example/v1/jobs', target: 'alpha' };
+const entry = { nodeAddress: `0x${'AB'.repeat(20)}`, url: 'https://one.example/v1/jobs' };
 
 for (const mode of ['ledger', 'ipfs']) {
     test(`registry view (${mode}) reads upstream only on demand, distinguishes absence from failure, and recovers`, { timeout: 12000 }, async t => {
@@ -38,7 +38,7 @@ for (const mode of ['ledger', 'ipfs']) {
         assert.equal((await fetch(peers, { headers: { 'sec-fetch-site': 'cross-site' } })).status, 403);
         assert.equal((await fetch(peers + '?source=other')).status, 404);
         assert.equal(await readFile(calls, 'utf8'), '');
-        await writeFile(data, JSON.stringify([{ ...entry, target: '<one & two>', extra: 'ignored-field' }]));
+        await writeFile(data, JSON.stringify([{ ...entry, url: entry.url + '<one & two>', extra: 'ignored-field' }]));
         const [a, b] = await Promise.all([fetch(peers), fetch(peers)]);
         assert.equal(a.status, 200);
         const html = await a.text();
@@ -47,7 +47,7 @@ for (const mode of ['ledger', 'ipfs']) {
         assert.equal((await readFile(calls, 'utf8')).trim().split('\n').length, 1);
         assert.match(html, /&lt;one &amp; two&gt;/);
         assert.match(html, /https:\/\/one\.example\/v1\/jobs/);
-        assert.doesNotMatch(html, /href="https:|ignored-field|<one & two>|http-equiv="refresh"/);
+        assert.doesNotMatch(html, /href="https:|ignored-field|Inbox target|undefined|<one & two>|http-equiv="refresh"/);
         assert.match(html, mode === 'ledger' ? /The selected address is listed/ : /No node address selected/);
         await writeFile(data, 'invalid-sentinel');
         const error = await fetch(peers);

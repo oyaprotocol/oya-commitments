@@ -58,6 +58,23 @@ test('registry publication with real PostgreSQL, process restart and ordinary CL
         const store = new InboxStore(database, settings);
         pools.push(store.pool); await store.initialize(); return store;
     };
+    await t.test('addressed jobs survive restart in the named Ledger queue without changing signed bytes', async () => {
+        const settings = parseInboxConfig({ target: `local-${randomUUID()}`, allowedSigners: [sender.address],
+            execution: { nodeAddress: receiver.address } });
+        const first = await newStore(settings);
+        const job = await make({ target: receiver.address.toLowerCase() });
+        const result = await first.enqueue(job);
+        await first.pool.end();
+        const reopened = await newStore(settings);
+        assert.deepEqual(await reopened.status(job), result);
+        assert.deepEqual(await reopened.enqueue(job), result);
+        const named = await make({ requestId: job.requestId, target: settings.target });
+        await assert.rejects(reopened.enqueue(named), { code: 'request_id_conflict' });
+        assert.deepEqual((await reopened.claim(settings.execution)).job, job);
+        const rows = await reopened.pool.query('SELECT target, payload FROM oya_inbox_jobs WHERE request_id=$1', [job.requestId]);
+        assert.deepEqual(rows.rows, [{ target: settings.target, payload: job }]);
+        await reopened.pool.end();
+    });
     let store = await newStore();
     const original = await make();
     let accepted;
@@ -120,7 +137,7 @@ test('registry publication with real PostgreSQL, process restart and ordinary CL
         await new Promise(resolve => portServer.close(resolve));
         const origin = `http://127.0.0.1:${port}`;
         const file = name => join(dir, name);
-        await writeFile(file('registry.json'), JSON.stringify([{ nodeAddress: sender.address, url: 'https://sender.example/v1/jobs', target: 'sender' }]));
+        await writeFile(file('registry.json'), JSON.stringify([{ nodeAddress: sender.address, url: 'https://sender.example/v1/jobs' }]));
         await writeFile(file('inbox.json'), JSON.stringify({ target, port, allowedSigners: [receiver.address], execution: { mode: 'ipfs' }, databaseTls: false,
             peers: { registryFile: 'registry.json' } }));
         await writeFile(file('secrets.json'), JSON.stringify({ workerToken: randomBytes(32).toString('base64url'),

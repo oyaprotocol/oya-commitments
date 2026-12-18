@@ -2,19 +2,26 @@
 
 `testnet-directory.json` is the public address book maintained through reviewed PRs to `oyaprotocol/oya-commitments`. We trust the addresses and endpoints accepted into this repository. Enroll only real nodes with confirmed public routing information.
 
-Each entry contains the node's public Ethereum `nodeAddress`, its HTTPS `url` ending in `/v1/jobs`, and its inbox `target` (the destination name required by the existing signed-job protocol). For example, **not an enrolled node**:
+To route a message, supply the public Ethereum `nodeAddress` and the HTTPS `url` ending in `/v1/jobs`. The optional `mycelium` flag designates a daily sender. Example (not an enrolled node):
 
 ```json
 [
   {
     "nodeAddress": "0x1111111111111111111111111111111111111111",
-    "url": "https://node.example/v1/jobs",
-    "target": "example-node"
+    "url": "https://node.example/v1/jobs"
   }
 ]
 ```
 
 To add, remove or update a node, edit the list and open a normal PR. Include only public routing information, never keys, worker tokens or private service URLs. There are no registry revisions, hashes, enrollment proofs or custom CI gates.
+
+## Address routing and upgrades
+
+The [peer sender](send.md) signs the lowercase recipient address as the v1 job’s `target`. The URL tells it where to deliver that job. A `target` left in an older registry cannot override the address.
+
+Upgrade the receiving inbox and worker together **before** using the new sender. In Ledger mode, the inbox checks its configured node address and the worker checks its own signer. Keep their existing local queue name. An IPFS-only installation has no Ledger signer and accepts only an exact local target match. See [receiver settings](receive.md) before enrolling one.
+
+Older tools require their matching registry snapshot. Keep it for rollback. An older named inbox can reject a new address job. Use the saved file for status or retry, not a second signed submission. Let an active Mycelium check finish before upgrading: a pending slot pinned to an old queue name is marked `not_authorized` rather than retargeted.
 
 ## Load the bundled list
 
@@ -36,7 +43,7 @@ Release bundles include the registry, this guide and the helper. The helper need
 
 For full participation in the public testnet, **we recommend adding designated Mycelium addresses to `allowedSigners`**. Their daily signals test whether your node can receive and publish a signed message. Receiving signals is optional and does not make your node a Mycelium sender.
 
-The sender uses its bundled registry to find your inbox URL and target. Check that both are current. Listing your node tells senders where to reach it, not whose messages it accepts.
+Check that the sender’s bundled registry lists your node address and current inbox URL. Listing your node tells senders where to reach it, not whose messages it accepts.
 
 From the repository or extracted bundle root, list the addresses marked `"mycelium": true` in your release:
 
@@ -50,7 +57,7 @@ Append the addresses you approve to `allowedSigners` in both the [inbox’s `inb
 
 ## Run the local Mycelium day check on a designated worker
 
-Use the **existing inbox worker** from [Run locally](../run-locally.md), with the matching image and extracted bundle. `mycelium` above must list the worker's node signer. An empty list means this release has no designated sender. The worker checks the official registry **in its image**, not `worker.peers.registryFile`. Its inbox origin and target must match its entry. Use the deployed Sepolia Ledger and one worker per signer. Direct, IPFS-only and batch runtimes do not support this option.
+Use the **existing inbox worker** from [Run locally](../run-locally.md), with the matching image and extracted bundle. `mycelium` above must list the worker's node signer. An empty list means this release has no designated sender. The worker checks the official registry **in its image**, not `worker.peers.registryFile`. Its inbox origin must match the URL listed for that signer. Use the deployed Sepolia Ledger and one worker per signer. Direct, IPFS-only and batch runtimes do not support this option.
 
 While enabled, the worker attempts at most one ordinary signed signal per listed node per UTC day, including its own inbox. Obtain approval for the signals and the receivers' normal gas expenditure. To accept a sender, grant only that address on both inbox and worker. The overlay adds no grants. The check writes a **local report**, not a report transaction.
 

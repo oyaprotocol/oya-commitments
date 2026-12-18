@@ -31,7 +31,7 @@ test('registry authorization is opt-in, bounded, immutable and independent of re
     }
     const config = parseInboxConfig({ ...base, peers: input });
     assert.deepEqual(config.allowedSigners, base.allowedSigners);
-    const record = { nodeAddress: sender.address, url: 'https://peer.example/v1/jobs', target: 'other' };
+    const record = { nodeAddress: sender.address, url: 'https://peer.example/v1/jobs' };
     await writeFile(join(dir, 'registry.json'), JSON.stringify([record, record]));
     const peers = await loadPeers(config, file);
     assert.deepEqual(peers.members, [sender.address.toLowerCase()]);
@@ -84,6 +84,31 @@ test('registry members use only ordinary jobs/status; opt-out and removed routes
     assert.equal((await enabled.request('/v1/jobs', job)).status, 403);
     assert.equal((await enabled.request('/v1/status', job)).status, 403);
     assert.equal(enabled.calls.length, 2);
+});
+
+test('admission and status bind address jobs to the Ledger signer, not a queue name or a grant', async t => {
+    const destination = local.address.toLowerCase();
+    const job = await signJob(sender, destination, 'for this node');
+    const config = parseInboxConfig({ ...base, allowedSigners: [sender.address], execution: { nodeAddress: local.address } });
+    const { calls, request } = await serve(t, config);
+    assert.equal((await request('/v1/jobs', job)).status, 202);
+    assert.equal((await request('/v1/status', job)).status, 200);
+    const named = await signJob(sender, config.target, 'local');
+    assert.equal((await request('/v1/jobs', named)).status, 202);
+    const wrong = await signJob(sender, sender.address.toLowerCase(), 'other node');
+    const unauthorized = await signJob(local, destination, 'not granted');
+    const ipfs = await serve(t, { ...config, execution: { mode: 'ipfs' } });
+    const collision = await serve(t, { ...config, target: wrong.target });
+    for (const path of ['/v1/jobs', '/v1/status']) {
+        for (const invalid of [wrong, unauthorized, { ...named, target: destination }]) {
+            assert.equal((await request(path, invalid)).status, 403);
+        }
+        assert.equal((await ipfs.request(path, job)).status, 403);
+        assert.equal((await collision.request(path, wrong)).status, 403);
+    }
+    assert.deepEqual(calls, [job, job, named]);
+    assert.deepEqual(ipfs.calls, []);
+    assert.deepEqual(collision.calls, []);
 });
 
 test('ordinary admission rejects tampering, legacy wrappers, wrong target, expiry and malformed content before storage', async t => {

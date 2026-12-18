@@ -36,6 +36,22 @@ test('peer message is an ordinary signed job and IPFS preserves its original sig
     assert.equal(s.f.state.signs, 1);
 });
 
+test('worker checks its own signer before spending gas or publishing an address job', async t => {
+    const s = await setup(t);
+    const { agent, wallet, state } = s.f;
+    const job = await signJob(agent, wallet.address.toLowerCase(), 'addressed');
+    const wrong = await signJob(agent, agent.address.toLowerCase(), 'different recipient');
+    const run = (job, overrides = {}) => processWork({ ...s.options(), ...overrides,
+        work: { job, requestId: job.requestId, checkpoint: {} } });
+    await assert.rejects(run(wrong), { code: 'invalid_signed_job' });
+    await assert.rejects(run(job, { allowedSigners: [wallet.address] }), { code: 'invalid_signed_job' });
+    await assert.rejects(run(job, { config: { ...s.f.config, mode: 'ipfs' } }), { code: 'invalid_signed_job' });
+    assert.equal(state.uploads, 0);
+    assert.equal(state.signs, 0);
+    assert.equal((await run(job)).status, 'logged');
+    assert.deepEqual(s.uploaded(), job.message);
+});
+
 test('ordinary job signature cannot hide forged inner signatures', async t => {
     const s = await setup(t);
     const other = Wallet.createRandom();

@@ -22,11 +22,11 @@ async function registryPage(selected) {
     const identity = !selected ? 'No node address selected in this profile.' : nodes.some(matches)
         ? 'The selected address is listed.' : 'The selected address is not listed.';
     const rows = nodes.map(node => `<tr><td><code>${text(node.nodeAddress)}</code>${matches(node) ? ' (selected)' : ''}</td>` +
-        `<td>${text(node.url)}</td><td>${text(node.target)}</td></tr>`).join('');
+        `<td>${text(node.url)}</td></tr>`).join('');
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Testnet peer registry</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main><a href="/">Local node health</a>
 <h1>Testnet peer registry</h1><p>Public address book from the Oya repository on GitHub. Listing does not indicate whether a node is online.</p>
-<p>${identity}</p>${rows ? `<table><thead><tr><th>Node address</th><th>Inbox endpoint</th><th>Inbox target</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>No entries in the testnet registry.</p>'}
+<p>${identity}</p>${rows ? `<table><thead><tr><th>Node address</th><th>Inbox endpoint</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>No entries in the testnet registry.</p>'}
 <p>Read at ${new Date().toISOString()}. Reload to fetch again.</p></main></body></html>`;
 }
 

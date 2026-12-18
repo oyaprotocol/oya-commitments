@@ -11,7 +11,7 @@ const cli = fileURLToPath(new URL('../scripts/peer-directory.mjs', import.meta.u
 const official = new URL('../peers/testnet-directory.json', import.meta.url);
 // Fixed synthetic records, independent of future edits to the official roster.
 const nodes = [{ nodeAddress: '0x1111111111111111111111111111111111111111',
-    url: 'https://node.example/v1/jobs', target: 'example-node' }];
+    url: 'https://node.example/v1/jobs' }];
 function fixture(t) {
     const dir = mkdtempSync(join(tmpdir(), 'oya-registry-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -27,7 +27,9 @@ function fixture(t) {
 test('default loads the bundled registry from any working directory without networking', t => {
     const f = fixture(t), result = f.run();
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout), JSON.parse(readFileSync(official, 'utf8')));
+    const records = JSON.parse(result.stdout);
+    assert.deepEqual(records, JSON.parse(readFileSync(official, 'utf8')));
+    assert.ok(records.every(record => !Object.hasOwn(record, 'target')));
     assert.equal(result.stderr, '');
     const link = join(f.dir, 'peer-list.mjs');
     symlinkSync(cli, link);
@@ -50,7 +52,9 @@ test('local list preserves records and recovers from malformed or missing files'
         assert.ok(!result.stderr.includes('private-marker'));
         assert.deepEqual(readFileSync(path), Buffer.from(invalid));
     }
-    for (const records of [[], nodes, unicodeNodes, [...nodes, { ...nodes[0], target: 'second-node' }]]) {
+    writeFileSync(path, JSON.stringify([{ ...nodes[0], target: 'old-queue' }]));
+    assert.deepEqual(JSON.parse(f.run('list', path).stdout), nodes);
+    for (const records of [[], nodes, unicodeNodes, [...nodes, { ...nodes[0], mycelium: true }]]) {
         writeFileSync(path, JSON.stringify(records));
         const result = f.run('list', path);
         assert.equal(result.status, 0, result.stderr);
