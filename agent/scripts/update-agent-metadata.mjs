@@ -1,39 +1,36 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, realpath, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import {
     getArgValue,
     loadScriptEnv,
-    normalizeAgentName,
+    isDirectScriptExecution,
     repoRoot,
     resolveConfiguredChainIdForScript,
     resolveAgentDirectory,
     resolveAgentRef,
 } from './lib/cli-runtime.mjs';
-
-loadScriptEnv();
+import { resolveIdentityRegistry } from './lib/identity-registry.mjs';
 
 function formatCaip10(chainId, address) {
     const cleaned = address.toLowerCase();
     return `eip155:${chainId}:${cleaned}`;
 }
 
-async function main() {
-    const agentRef =
-        getArgValue('--agent=') ??
-        resolveAgentRef({ flag: '--agent=' });
-    const agentName = normalizeAgentName(agentRef);
+export async function updateAgentMetadata(argv = process.argv, env = process.env) {
+    const agentRef = resolveAgentRef({ argv, env, flag: '--agent=' });
     const agentJsonPath = path.join(
         resolveAgentDirectory(agentRef, { repoRootPath: repoRoot }),
         'agent.json'
     );
 
-    const agentIdArg = getArgValue('--agent-id=');
-    const agentId = agentIdArg ?? process.env.AGENT_ID;
+    const agentIdArg = getArgValue('--agent-id=', argv);
+    const agentId = agentIdArg ?? env.AGENT_ID;
     if (!agentId) {
         throw new Error('Missing --agent-id or AGENT_ID.');
     }
 
-    const explicitChainIdRaw = getArgValue('--chain-id=');
+    const explicitChainIdRaw = getArgValue('--chain-id=', argv);
     const explicitChainId =
         explicitChainIdRaw === null ? undefined : Number(explicitChainIdRaw);
     if (
@@ -45,20 +42,17 @@ async function main() {
     const chainId =
         (await resolveConfiguredChainIdForScript(agentRef, {
             repoRootPath: repoRoot,
-            env: process.env,
+            argv, env,
             explicitChainId,
         })) ??
         explicitChainId ??
         11155111;
-    const wallet = getArgValue('--agent-wallet=') ?? process.env.AGENT_WALLET;
+    const wallet = getArgValue('--agent-wallet=', argv) ?? env.AGENT_WALLET;
     if (!wallet) {
         throw new Error('Missing --agent-wallet or AGENT_WALLET.');
     }
 
-    const registry =
-        getArgValue('--agent-registry=') ??
-        process.env.AGENT_REGISTRY ??
-        '0x8004A818BFB912233c491871b3d84c89A494BD9e';
+    const registry = resolveIdentityRegistry(chainId, argv, env);
 
     const raw = await readFile(agentJsonPath, 'utf8');
     const json = JSON.parse(raw);
@@ -108,7 +102,11 @@ async function main() {
     console.log('[agent] Updated metadata:', agentJsonPath);
 }
 
-main().catch((error) => {
-    console.error('[agent] update failed:', error.message ?? error);
-    process.exit(1);
-});
+if (isDirectScriptExecution(import.meta.url) ||
+    (process.argv[1] && await realpath(process.argv[1]).catch(() => null) === fileURLToPath(import.meta.url))) {
+    loadScriptEnv();
+    updateAgentMetadata().catch((error) => {
+        console.error('[agent] update failed:', error.message ?? error);
+        process.exit(1);
+    });
+}
