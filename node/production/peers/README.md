@@ -109,7 +109,9 @@ The inspector opens SQLite read-only. If a writer holds the journal or SQLite ne
 
 Exit 0 verifies the exact frozen bytes (`contentBytes`), even if today’s fee cap is lower. After a lost completion reply, `inboxCompleted: true` means the inbox recorded completion. With `inboxCompleted: false`, publication verified but the open reservation still blocks ordinary leases for that queue.
 
-If the inbox shows `transaction: null` for the requested day, a signature may still exist. For any open reservation, keep the worker stopped and preserve both stores and independent signing history for maintainer review. There is no supervised recovery command to release the queue. Do not clear the row or sign again.
+If the inspector reports `Cannot match the signed report checkpoints`, [look up the report](../inbox-api.md#mycelium-report-writes) with the worker token and the exact UTC day. A null day hides the transaction. If the returned day matches, `transaction: null` means the inbox has no saved transaction. A signature may still exist.
+
+For any open reservation, keep the worker stopped and preserve both stores and independent signing history for maintainer review. There is no supervised recovery command to release the queue. Do not clear the row or sign again.
 
 After successful verification, while this attempt is current, save just `transactionHash`, `logIndex` (the block-wide integer), `nodeAddress` and `cid` for an independent [Ledger reader](../inbox-api.md#verify-ledger-evidence) with its own settings.
 

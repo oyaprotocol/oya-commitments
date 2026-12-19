@@ -15,6 +15,8 @@ A designated operator can restart the normal inbox worker after losing a signal 
 - [x] 2026-12-18 05:59Z: Moved reservation to the funded signing boundary. Reproduced and rejected signer substitutions of the nonce, gas limit and either fee. Bound inspection to the requested day. All 775 production tests and 77 PostgreSQL tests passed on Node 24.
 - [ ] Before supporting a live publisher, establish exclusive signer custody and an independent history of all signatures, even ones never broadcast. Confirm receiver grants, operating approval and a testnet budget separately.
 
+- [ ] Before shipping with #330, whichever PR lands second must update the report reader in `src/mycelium/journal.mjs`. It currently requires `self[0].target`, so a new plan without `target` would fail inspection even after a clean Git merge. Save the original local queue independently of the signed address and retain the frozen target for legacy days. On the combined code, test publication and lost-reply inspection for both day formats. Verify that a changed queue stops publication before spending.
+
 ## Context and Orientation
 
 The official registry is `node/production/peers/testnet-directory.json`. The optional boolean `mycelium: true` designates a sender. Receivers decide which addresses to allow on both inbox and worker. A signal is an ordinary signed inbox job with text specific to the day, chain, Ledger, sender and receiver. IPFS addresses content by a content identifier (CID). The Ledger records which address logged that CID.
