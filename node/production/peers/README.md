@@ -21,9 +21,12 @@ The [peer sender](send.md) signs the lowercase recipient address as the v1 job�
 
 Upgrade the receiving inbox and worker together **before** using the new sender. In Ledger mode, the inbox checks its configured node address and the worker checks its own signer. Keep their existing local queue name. An IPFS-only installation has no Ledger signer and accepts only an exact local target match. See [receiver settings](receive.md) before enrolling one.
 
-Older tools require their matching registry snapshot. Keep it for rollback. An older named inbox can reject a new address job. Use the saved file for status or retry, not a second signed submission. Keep a v2 reader for new saved files if you roll back.
+Keep the matching registry snapshot for older tools. An older named inbox can reject a new address job. Use the saved file rather than signing a second submission. After rollback, older `status` and `retry` commands reject this release’s v2 files with `invalid_saved_job`. Keep this release available to run those commands on v2 files.
 
-Before upgrading, let an active Mycelium check finish. Look for `$OYA_LOCAL_DIR/mycelium/reports/YYYY-MM-DD.json` for the check’s UTC day. The worker exports it after freezing the results. Upgrading earlier can mark pending checks pinned to an old queue name `not_authorized`, even when the signal was sent and only the status lookup remains.
+Before upgrading or rolling back, let an active Mycelium check finish. Look for `$OYA_LOCAL_DIR/mycelium/reports/YYYY-MM-DD.json` for the check’s UTC day. The worker exports it after freezing the results.
+
+- Upgrading earlier can mark pending checks pinned to an old queue name `not_authorized`, even when the signal was sent and only the status lookup remains.
+- Rolling back before results freeze can block later checks. The older worker needs a queue name to resume the unfinished plan and logs `mycelium_interrupted` without it. Run this release again to finish the day and export the report.
 
 ## Load the bundled list
 
