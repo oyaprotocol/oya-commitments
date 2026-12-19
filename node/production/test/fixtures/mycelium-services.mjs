@@ -9,7 +9,7 @@ import { createInboxServer } from '../../src/inbox/http.mjs';
 import { processWork } from '../../src/inbox/processor.mjs';
 import { createLocalSigner } from '../../src/signer.mjs';
 
-const ledger = '0x' + '11'.repeat(20), abi = new Interface([
+const abi = new Interface([
     'function log(string cid)', 'event Log(address indexed node,bytes32 indexed cidKeccak256Hash,string cid)',
 ]);
 const json = value => new Response(JSON.stringify(value));
@@ -20,28 +20,29 @@ async function listen(t, server) {
     return `http://127.0.0.1:${server.address().port}`;
 }
 
-export async function services(t) {
+export async function services(t, { chainId = 31337, ledgerContract: ledger = '0x' + '11'.repeat(20) } = {}) {
     const reporter = Wallet.createRandom();
     const bytes = new Map(), receipts = new Map(), blocks = new Map(), broadcasts = [];
+    blocks.set('pending', { baseFeePerGas: '0x1', gasLimit: '0x1c9c380' });
     const clock = { ms: Date.UTC(2030, 0, 12, 10) };
     function rpc(method, params) {
         switch (method) {
-        case 'eth_chainId': return '0x7a69';
+        case 'eth_chainId': return qty(chainId);
         case 'eth_getCode': return '0x6000';
         case 'eth_getBalance': return '0xde0b6b3a7640000';
         case 'eth_estimateGas': return '0x8000';
         case 'eth_maxPriorityFeePerGas': return '0x1';
         case 'eth_getTransactionCount': return qty(broadcasts.filter(tx => tx.from.toLowerCase() === params[0].toLowerCase()).length);
-        case 'eth_getBlockByNumber': return ['pending', 'latest'].includes(params[0]) ? { baseFeePerGas: '0x1', gasLimit: '0x1c9c380' } : blocks.get(params[0]) ?? null;
+        case 'eth_getBlockByNumber': return blocks.get(params[0] === 'latest' ? 'pending' : params[0]) ?? null;
         case 'eth_getTransactionReceipt': return receipts.get(params[0]) ?? null;
         case 'eth_sendRawTransaction': {
             const tx = Transaction.from(params[0]);
-            assert.equal(tx.chainId, 31337n); assert.equal(tx.to, ledger);
+            assert.equal(tx.chainId, BigInt(chainId)); assert.equal(tx.to, ledger);
             const [cid] = abi.decodeFunctionData('log', tx.data);
             assert.ok(bytes.has(cid));
             broadcasts.push(tx);
             const blockNumber = qty(broadcasts.length), blockHash = id('fixture block ' + blockNumber);
-            blocks.set(blockNumber, { number: blockNumber, hash: blockHash, timestamp: qty(Math.floor(clock.ms / 1000)) });
+            blocks.set(blockNumber, { number: blockNumber, hash: blockHash, transactions: [tx.hash], timestamp: qty(Math.floor(clock.ms / 1000)) });
             const coords = { transactionHash: tx.hash, blockNumber, blockHash, transactionIndex: '0x0' };
             receipts.set(tx.hash, { ...coords, from: tx.from, to: ledger, contractAddress: null, status: '0x1', gasUsed: '0x8000',
                 cumulativeGasUsed: '0x8000', logsBloom: '0x' + '00'.repeat(256), logs: [{ ...coords, address: ledger,
@@ -66,7 +67,7 @@ export async function services(t) {
             res.end(JSON.stringify({ jsonrpc: '2.0', id: q.id, result: rpc(q.method, q.params) }));
         } catch { res.writeHead(400); res.end(); }
     }));
-    const config = { mode: 'ledger', chainId: 31337, ledgerContract: ledger, receiptTimeoutMs: 3000, pollIntervalMs: 5,
+    const config = { mode: 'ledger', chainId, ledgerContract: ledger, receiptTimeoutMs: 3000, pollIntervalMs: 5,
         maxTextBytes: 8192, limits: { gasLimit: 200000n, feePerGas: 30_000_000_000n },
         rpc: { url: url + '/rpc', headers: {}, timeoutMs: 1500, maxRetries: 0, retryDelayMs: 0 },
         ipfs: { url, headers: {}, timeoutMs: 1500, maxRetries: 0, retryDelayMs: 0 } };

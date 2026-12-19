@@ -35,6 +35,8 @@ src/**
 !src/peers/local.mjs
 !src/peers/test-loop.mjs
 !src/mycelium/
+!src/mycelium/report-slot.mjs
+!src/mycelium/recover-report.mjs
 !src/mycelium/check.mjs
 !src/mycelium/days.mjs
 !src/mycelium/journal.mjs

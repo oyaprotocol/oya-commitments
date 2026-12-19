@@ -81,7 +81,7 @@ export class InboxStore {
             const { rows: [claimed] } = await client.query(`UPDATE oya_inbox_jobs SET status='processing', attempts=attempts+1,
                 lease=$3, lease_until=clock_timestamp()+$4*interval '1 millisecond', updated_at=clock_timestamp()
                 WHERE target=$1 AND request_id=$2 RETURNING *`, [this.config.target, row.request_id, randomUUID(), this.config.leaseMs]);
-            return workJob(claimed);
+            return claimed ? workJob(claimed) : null;
         });
     }
     async mutate(requestId, lease, action) {
