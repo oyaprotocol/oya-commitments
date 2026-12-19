@@ -168,7 +168,9 @@ Renew takes `{requestId, lease}`. Checkpoint takes `{requestId, lease, checkpoin
 
 The report writer uses the existing worker bearer token, never a database password. `myceliumReportWrites` is an optional boolean in the **inbox** configuration and defaults to `false`. Only a Ledger target can enable it. The setting permits report coordination; it does not designate a sender, start a publisher, or authorize a restart after a restore. The ordinary daily observer continues to create local files only.
 
-`POST /v1/worker/report` takes `{target, execution, day}`. A null day discovers an outstanding or last-completed day without disclosing its transaction. A matching day returns its CID, saved transaction and completion flag. The reply includes `writesEnabled` and `claimRevision`, the target’s ordinary lease count as a decimal string. Without explicit write support a fresh writer stops before uploading.
+`POST /v1/worker/report` takes `{target, execution, day}`. Use the inbox’s stored `execution` identity: `{mode: "ledger", chainId, ledgerContract, nodeAddress}`. Send `chainId` as a JSON number and both addresses in lowercase. A quoted chain ID or mixed-case address returns HTTP 409 `execution_identity_mismatch`.
+
+A null day discovers an outstanding or last-completed day without disclosing its transaction. A matching day returns its CID, saved transaction and completion flag. The reply includes `writesEnabled` and `claimRevision`, the target’s ordinary lease count as a decimal string. Without explicit write support a fresh writer stops before uploading.
 
 Three authenticated POSTs under `/v1/worker/report/` carry the same `target`, `execution`, `day`, and `cid`:
 
