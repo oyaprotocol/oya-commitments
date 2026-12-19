@@ -28,7 +28,7 @@ export function createMyceliumCheck({ day, roster, sender, settings }) {
         try {
             const { reported, evidence } = await loggedPeerJobStatus(file, settings, { signal, check, transport, checkSaved(saved) {
                 const { destination, job } = saved;
-                if (destination.nodeAddress !== node || destination.origin !== expected.origin || destination.target !== expected.target ||
+                if (destination.nodeAddress !== node || destination.origin !== expected.origin || destination.target !== node ||
                     job.message.signer.toLowerCase() !== sender || job.message.text !== expected.text) {
                     throw new MyceliumRuntimeError('saved_job_mismatch', 'Saved job does not match the scheduled signal.');
                 }

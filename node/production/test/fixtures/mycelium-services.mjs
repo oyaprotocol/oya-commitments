@@ -80,17 +80,21 @@ export async function services(t) {
         return json({ jsonrpc: '2.0', id: q.id, result: rpc(q.method, q.params) });
     }
     const nodes = [], jobs = new Map(), submissions = [], polls = [];
-    for (const target of ['correct', 'ipfs', 'wrong']) {
-        const wallet = target === 'correct' ? reporter : Wallet.createRandom();
+    const targets = {};
+    for (const role of ['correct', 'ipfs', 'wrong']) {
+        const wallet = role === 'correct' ? reporter : Wallet.createRandom();
+        targets[role] = wallet.address.toLowerCase();
+        const target = role === 'ipfs' ? targets[role] : `local-${role}`;
+        const execution = role === 'ipfs' ? { mode: 'ipfs' } : { mode: 'ledger', nodeAddress: targets[role] };
         const signer = createLocalSigner(wallet.privateKey);
         const store = {
             async enqueue(job) {
                 assert.ok(!jobs.has(job.requestId), 'a saved request must not be submitted twice');
                 submissions.push(job.requestId);
                 // The third receiver logs a genuine, separately signed message, not this signal.
-                const published = target === 'wrong' ? await signJob(reporter, target, 'Another signed message') : job;
+                const published = role === 'wrong' ? await signJob(reporter, targets[role], 'Another signed message') : job;
                 const result = await processWork({ work: { job: published, requestId: published.requestId, checkpoint: {} },
-                    config: { ...config, mode: target === 'ipfs' ? 'ipfs' : 'ledger' },
+                    config: { ...config, mode: execution.mode },
                     target, allowedSigners: [reporter.address], signer, save: async () => {}, fetch: transport });
                 jobs.set(job.requestId, { job, result });
                 return { requestId: job.requestId, status: 'queued' };
@@ -101,11 +105,11 @@ export async function services(t) {
                 return { requestId: job.requestId, ...jobs.get(job.requestId).result };
             },
         };
-        const origin = await listen(t, createInboxServer({ config: { target, allowedSigners: [reporter.address] }, store }));
-        nodes.push({ nodeAddress: wallet.address, url: origin + '/v1/jobs', target,
-            ...(target === 'correct' ? { mycelium: true } : {}) });
+        const origin = await listen(t, createInboxServer({ config: { target, execution, allowedSigners: [reporter.address] }, store }));
+        nodes.push({ nodeAddress: wallet.address, url: origin + '/v1/jobs',
+            ...(role === 'correct' ? { mycelium: true } : {}) });
     }
-    return { reporter, nodes, jobs, submissions, polls, bytes, blocks, receipts, broadcasts, config, clock, transport,
+    return { reporter, nodes, targets, jobs, submissions, polls, bytes, blocks, receipts, broadcasts, config, clock, transport,
         settings: { chainId: config.chainId, ledgerContract: ledger, rpcUrl: config.rpc.url, ipfsUrl: url,
             timeoutMs: 3000, requestTimeoutMs: 1500 } };
 }

@@ -67,13 +67,13 @@ node node/production/src/peers/client.mjs send REGISTRY_FILE NODE_ADDRESS KEY_FI
 
 Replace all five positional placeholders:
 
-- `REGISTRY_FILE`: your installed, reviewed registry snapshot, an array of `{nodeAddress,url,target}` records. No registry is fetched automatically.
+- `REGISTRY_FILE`: your installed, reviewed registry snapshot, an array of `{nodeAddress,url}` records with an optional `mycelium` flag. No registry is fetched automatically.
 - `NODE_ADDRESS`: the explicit public Ethereum address of the chosen node. Missing or duplicate matches fail, even when duplicates have identical routing.
 - `KEY_FILE`: your authorized sender's hex private key, in an owner-only file. It is used locally, not transmitted. No worker credential is needed.
 - `TEXT_FILE`: nonempty ASCII text, at most 8,192 bytes and without NUL. Whitespace, including trailing newlines, is preserved exactly. A receiver may have a lower admission limit.
 - `OUTPUT_FILE`: a **new** file in a private directory outside the checkout. The helper saves the original job and pinned destination exclusively with mode 0600 and synchronizes the file and parent directory before HTTP. Existing files are never overwritten.
 
-The selected URL must end exactly in `/v1/jobs`, with HTTPS off-host, no credentials, query or fragment. Only loopback permits HTTP. The helper derives the origin and uses the registry target without changing runtime configuration. Keep the reviewed registry separate from downloads awaiting review.
+The selected URL must end exactly in `/v1/jobs`, with HTTPS off-host, no credentials, query or fragment. Only loopback permits HTTP. The helper derives the origin from the URL and signs the lowercase recipient address as the job target. Confirm [receiver compatibility](README.md#address-routing-and-upgrades) before sending. Keep the reviewed registry separate from downloads awaiting review.
 
 The signed job retains the ordinary protocol default deadline and the same independently signed inner message as every other sender. Reads are bounded: registry 1 MiB/1,000 entries, key 256 bytes, text 8,192 bytes, saved request 64 KiB. Network requests have the existing ten-second deadline and 128 KiB response limit, and reject redirects.
 
@@ -88,7 +88,7 @@ Both commands use only the saved file. They do not reopen a key, reread the regi
 
 Keep the saved file after any failure. `delivery_unknown` means admission may already have occurred; first query status, then decide explicitly whether to retry the **same** file. A missing status or HTTP rejection does not prove that earlier work was never published. Do not create a fresh request to resolve uncertainty. If local saving or synchronization fails, nothing is sent, but a partial or complete output may remain; inspect and preserve it instead of blindly overwriting it.
 
-Protect the file and its parent directory. Destination metadata is **not signed routing**. Local edits can change its meaning. The v1 signature binds target, request ID, deadline and message, not a unique receiver/network. Multiple authorized receivers sharing a target can accept the same job; cross-node deduplication is not promised.
+Protect the file and its parent directory. The v1 signature binds the target, request ID, deadline and message, but not the URL or network. Status and retry use the original signed job and pinned origin, including named jobs saved before the upgrade. New files use a v2 wrapper that requires the signed target to match the pinned node address. Keep v1 files intact even if the queue name looks like an address. Never edit a saved file to redirect a request.
 
 ### Structured results
 

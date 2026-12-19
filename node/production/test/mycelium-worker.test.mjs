@@ -38,9 +38,9 @@ export async function runMyceliumDays({ directory, roster, signer, settings, sig
     if (Object.keys(signer).sort().join() !== 'address,signMessage' ||
         settings.rpcAuthorization !== 'fixture-reader' || settings.ipfsAuthorization !== undefined ||
         settings.chainId !== 11155111 || settings.ledgerContract.toLowerCase() !== '${SEPOLIA_DEFAULTS.ledgerContract.toLowerCase()}') throw Error();
-    const {target, url} = roster[0];
+    const { nodeAddress, url } = roster[0];
     const api = createInboxClient(new URL(url).origin);
-    await api('/v1/jobs', await signJob(signer, target, 'Self signal'), signal);
+    await api('/v1/jobs', await signJob(signer, nodeAddress.toLowerCase(), 'Self signal'), signal);
     if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
     await fetch(new URL('/fixture/drain', url), { signal: AbortSignal.timeout(5000) });
     await writeFile(join(directory, 'drained'), 'ok', { mode: 0o600 });
@@ -74,7 +74,7 @@ async function setup(t) {
             const data = JSON.parse(body);
             if (req.url === '/v1/jobs') {
                 assert.equal(req.headers.authorization, undefined);
-                await validateJob(data, { target: 'worker', allowedSigners: [f.wallet.address] });
+                await validateJob(data, { target: f.wallet.address.toLowerCase(), allowedSigners: [f.wallet.address] });
                 queue.push({ job: data, requestId: data.requestId, lease: randomUUID(), attempts: 1, checkpoint: {} });
                 result = { status: 'queued', requestId: data.requestId };
             } else {
@@ -93,7 +93,7 @@ async function setup(t) {
     const health = async () => { try { return await (await fetch(`http://127.0.0.1:${port}/healthz`)).json(); } catch { return {}; } };
     const args = ['node.json', 'node.env', 'worker.json', 'worker-secrets.json'].map(name => join(dir, name));
     const node = { mode: 'ledger', port, allowedSigners: [f.wallet.address], rpcUrl: url + '/rpc', ipfsUrl: url };
-    const entry = { target: 'worker', url: url + '/v1/jobs', nodeAddress: f.wallet.address, mycelium: true };
+    const entry = { url: url + '/v1/jobs', nodeAddress: f.wallet.address, mycelium: true };
     const registry = join(app, 'peers/testnet-directory.json');
     const worker = { target: 'worker', url, pollIntervalMs: 1000 };
     await jsonFile(registry, [entry]); await jsonFile(args[0], node); await jsonFile(args[2], worker);
@@ -153,13 +153,15 @@ test('explicit invalid settings reject before claims or sends; a reception snaps
         assert.deepEqual(await p.stopped, [1, null]); assert.match(p.output(), pattern); p.noLeaks();
         assert.deepEqual(s.events, []); assert.deepEqual(await readdir(s.journal), []);
     }
+    await jsonFile(s.args[2], { ...s.worker, target: s.f.agent.address.toLowerCase() });
+    await rejects(/Ledger queue/);
     await jsonFile(join(s.dir, 'override.json'), [s.entry]);
     await jsonFile(s.args[2], { ...s.worker, peers: { registryFile: 'override.json' } });
     for (const entry of [{ ...s.entry, mycelium: false }, { ...s.entry, nodeAddress: s.f.agent.address }]) {
         await jsonFile(s.registry, [entry]); await rejects(/not designated/);
     }
     await jsonFile(s.registry, [{ ...s.entry, mycelium: 'true' }]); await rejects(/Invalid bundled/);
-    await jsonFile(s.registry, [{ ...s.entry, target: 'other' }]); await rejects(/origin and target/);
+    await jsonFile(s.registry, [{ ...s.entry, url: 'https://other.example/v1/jobs' }]); await rejects(/origin must match/);
     await jsonFile(s.registry, [s.entry]);
     for (const change of [{ chainId: 1, ledgerContract: SEPOLIA_DEFAULTS.ledgerContract }, { ledgerContract: s.f.agent.address }]) {
         await jsonFile(s.args[0], { ...s.node, ...change }); await rejects(/Sepolia Ledger/);

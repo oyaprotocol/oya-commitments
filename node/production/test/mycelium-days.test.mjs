@@ -80,7 +80,7 @@ test('partial sweep survives abort; only verified bytes make the frozen list', a
     const { f, opts, jobFile, report, run, clock, start, noSigning } = await setup(t, 3);
     const c = new AbortController();
     await assert.rejects(runMyceliumDays({ ...opts, signal: c.signal, sleep: ms => { clock.time += ms; }, transport: (url, req) => {
-        if (url.endsWith('/v1/status') && JSON.parse(req.body).target === 'ipfs') { c.abort(); throw c.signal.reason; }
+        if (url.endsWith('/v1/status') && JSON.parse(req.body).target === f.targets.ipfs) { c.abort(); throw c.signal.reason; }
         return fetch(url, req);
     } }), stopped);
     assert.equal(f.submissions.length, 3); assert.deepEqual(f.polls, [f.submissions[0]]);
@@ -189,7 +189,8 @@ test('evidence unavailable at first read is retried; observed failure and expiry
     await run({ transport: async (url, req) => {
         if (url.endsWith('/v1/jobs')) return fetch(url, req);
         const job = JSON.parse(req.body);
-        if (job.target !== 'correct') return Response.json({ requestId: job.requestId, status: job.target === 'ipfs' ? 'expired' : 'failed' });
+        if (job.target !== f.targets.correct) return Response.json({ requestId: job.requestId,
+            status: job.target === f.targets.ipfs ? 'expired' : 'failed' });
         cid = f.jobs.get(job.requestId).result.cid;
         if (++polls === 1) { bytes = f.bytes.get(cid); f.bytes.delete(cid); } else f.bytes.set(cid, bytes);
         return fetch(url, req);
@@ -256,6 +257,22 @@ for (const status of [408, 409, 429, 503]) test(`ambiguous POST ${status} is obs
     assert.equal(JSON.parse(await readFile(report)).validated.length, 1);
 });
 
+test('a legacy day pinned to a name cannot sign or disclose a replacement address job', async t => {
+    const { f, opts, run, day, start, noSigning, report } = await setup(t);
+    const sender = opts.signer.address.toLowerCase(), { chainId, ledgerContract } = opts.settings;
+    const identity = { sender, chainId, ledgerContract: ledgerContract.toLowerCase() };
+    const journal = openDayJournal(opts.directory, identity);
+    try {
+        journal.create({ ...identity, version: 1, day, start, cutoff: start + 3600_000, interval: 30000,
+            expiresAt: start + MAX_JOB_LIFETIME_MS - 86400_000,
+            roster: [{ nodeAddress: sender, url: opts.roster[0].url, target: 'retired-name',
+                mycelium: true, requestId: '00000000-0000-4000-8000-000000000001' }] });
+    } finally { journal.close(); }
+    await run({ signer: noSigning, transport: () => assert.fail('disclosed old signal') });
+    assert.deepEqual(f.submissions, []);
+    assert.deepEqual(JSON.parse(await readFile(report)).unconfirmed, [{ node: sender, status: 'not_authorized' }]);
+});
+
 test('a legacy six-day plan resumes observation with the unchanged signed envelope', async t => {
     const { f, opts, run, day, start, jobFile, noSigning, report } = await setup(t);
     const sender = opts.signer.address.toLowerCase(), { chainId, ledgerContract } = opts.settings;
@@ -264,7 +281,7 @@ test('a legacy six-day plan resumes observation with the unchanged signed envelo
     const journal = openDayJournal(opts.directory, identity);
     try {
         journal.create({ ...identity, version: 1, day, start, cutoff: start + 3600_000, interval: 30000, expiresAt,
-            roster: [{ nodeAddress: sender, url: opts.roster[0].url, target: opts.roster[0].target,
+            roster: [{ nodeAddress: sender, url: opts.roster[0].url, target: sender,
                 mycelium: true, requestId: '00000000-0000-4000-8000-000000000001' }] });
     } finally { journal.close(); }
     await run({}, (_ms, c) => c.abort());
