@@ -112,6 +112,7 @@ Exit 0 verifies the exact frozen bytes (`contentBytes`), even if today’s fee c
 `Cannot match the signed report checkpoints` does not tell you whether the journal holds a signed attempt. [Look up the report](../inbox-api.md#mycelium-report-writes) with the worker token and the exact UTC day. A null day hides the transaction.
 
 - If the inbox returns a different day, set `DAY` to that date and run `check_report` again. The inspector checks only the latest signed report. Success verifies the returned day, not the earlier report. For the earlier report, use its saved Ledger position.
+  - If you didn’t save it, [find Ledger records](../inbox-api.md#find-ledger-records-to-verify) in the blocks where publication could have landed, possibly days after the report date. [Verify each candidate](../inbox-api.md#verify-ledger-evidence) with the expected `nodeAddress` and the `contentSha256` of the original `reports/YYYY-MM-DD.json`, including its final newline. An empty search doesn’t rule out publication.
 - If the day matches but `transaction: null`, the inbox has no saved transaction. A signature may still exist.
 - If the checkpoints still do not match or the lookup returns `report: null`, keep the worker stopped until you can account for any signatures using independent signing history.
 
