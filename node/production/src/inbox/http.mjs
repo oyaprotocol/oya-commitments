@@ -1,6 +1,10 @@
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { InboxError, reject, validateJob } from './protocol.mjs';
+import { openReportSlot, readReportSlot } from '../mycelium/report-slot.mjs';
+
+const fields = (value, ...keys) => value !== null && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 
 export function json(response, status, body) {
     response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -64,6 +68,34 @@ export function createInboxServer({ config, workerToken, store, log = () => {} }
                     // Recover retained jobs even after the admission text limit is lowered.
                     await validateJob(body, { ...config, maxTextBytes: 8192, checkExpiry: false });
                     result = await store.status(body); break;
+                case '/v1/worker/report':
+                    if (!fields(body, 'day', 'execution', 'target')) reject(400, 'invalid_worker_request');
+                    if (body.target !== config.target) reject(409, 'target_mismatch');
+                    result = { ...await readReportSlot(store, body.execution, body.day), writesEnabled: config.myceliumReportWrites === true }; break;
+                case '/v1/worker/report/reserve':
+                case '/v1/worker/report/checkpoint':
+                case '/v1/worker/report/complete': {
+                    if (config.myceliumReportWrites !== true) reject(403, 'report_writes_disabled');
+                    const action = request.url.split('/').at(-1);
+                    const payload = { reserve: ['previous', 'claimRevision'], checkpoint: ['transaction'], complete: ['result'] }[action];
+                    if (!fields(body, 'target', 'execution', 'day', 'cid', ...payload) || !isObject(body.execution)) reject(400, 'invalid_worker_request');
+                    const { target, execution, day, cid, transaction } = body;
+                    if (target !== config.target) reject(409, 'target_mismatch');
+                    const slot = openReportSlot(store, execution, day, cid);
+                    if (action === 'reserve') result = { target, day, cid, reserved: await slot.reserve(body.claimRevision, body.previous) };
+                    else if (action === 'checkpoint') {
+                        if (!fields(transaction, 'rawTransaction', 'transactionHash')) reject(400, 'invalid_report_checkpoint');
+                        await slot.checkpoint({ transaction });
+                        result = { target, day, cid, saved: transaction.transactionHash };
+                    } else {
+                        const keys = ['status', 'cid', 'transactionHash'];
+                        if (body.result?.status === 'failed') keys.push('error');
+                        if (!fields(body.result, ...keys)) reject(400, 'invalid_report_result');
+                        await slot.complete(body.result);
+                        result = { target, day, cid, completed: body.result.transactionHash, status: body.result.status };
+                    }
+                    break;
+                }
                 case '/v1/worker/inspect':
                     if (Object.keys(body).join() !== 'target') reject(400, 'invalid_worker_request');
                     if (body.target !== config.target) reject(409, 'target_mismatch');

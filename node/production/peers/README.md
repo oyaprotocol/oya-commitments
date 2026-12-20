@@ -82,7 +82,7 @@ For a recognized interruption, `myceliumReason` in health and `reason` on the `m
 | `journal_conflict` | Verify the mount and the day history across the database, claims and reports. Do not initialize a replacement database or recreate the day. |
 | `journal_permissions` | Verify the mounted paths, file types, hard links, owner and private modes before restoring access for the worker. |
 
-If the report was frozen but its file is missing, stop the worker. You can restore that file even after the sender loses its designation. From the existing worker environment, set `DAY` to the UTC date and `SENDER` to its public node address, then run:
+If the report was frozen but its file is missing from a **cleanly stopped, authoritative journal**, you can restore it even after the sender loses its designation. If the writer crashed, [inspect a copy](#inspect-a-copy-after-a-writer-crash) instead of running a writable restore on the original. From the existing worker environment, set `DAY` to the UTC date and `SENDER` to its public node address, then run:
 
 ```sh
 docker run --rm --pull=never --network none --read-only --user "$OYA_CONTAINER_USER" \
@@ -92,7 +92,82 @@ docker run --rm --pull=never --network none --read-only --user "$OYA_CONTAINER_U
 
 This copies the exact frozen bytes from the matching journal to `reports/YYYY-MM-DD.json` without a key. A missing or unfinished day and a conflicting file are refused. If restore prints a `Reason`, use the matching row in the table above.
 
+**Report publication is a supervised source integration.** The installed observer does not start a publisher. A compatible inbox can [coordinate report writes](../inbox-api.md#mycelium-report-writes) when explicitly enabled. Approval permits pinning the report on IPFS **before** the gas check. A failed quote or lost race can leave that copy public without a Ledger entry and consume the approval. A failed quote leaves ordinary jobs available. Stop and reconcile a lost reservation reply even if you have no transaction hash.
+
+**If an unsigned day blocks later Ledger reports:** From the journal’s `reports/` directory, set `DAY` to the earlier UTC date and run `wc -c < "$DAY.json"`. The supervised publisher accepts at most 131,072 bytes, including the final newline. If that file is larger, the observer can still export later days locally, but the publisher cannot skip the unsigned day. Keep the original files and journal. Another approval will not make the report fit.
+
+**Inspect the latest signed report after a lost reply.** Load the worker’s saved `compose.env` and stop only `node` (`docker compose stop node` for a file-backed worker, or the [Keychain helper’s `stop`](../deploy-with-agent.md#keychain-and-runtime-secrets-are-different)). Leave it stopped. The worker module is in the image, not the extracted bundle. Check that `OYA_NODE_IMAGE` matches the bundle’s `node/production/image.txt`. The pinned image must support `--check-mycelium-report` (node-v0.7.0 does not), and the inbox must support the authenticated `/v1/worker/report` lookup.
+
+Set `SENDER` to the original signer’s **public address** and `DAY` to the frozen UTC date (`YYYY-MM-DD`). The inspector refuses a different day before checking its receipt. The worker project’s default network must reach the configured inbox and both trusted readers above. Set `READER_NETWORK` if the installation uses a different network. For a loopback reader, select its running network namespace (`container:NAME`); sharing a bridge does not share loopback. For Keychain, set `OYA_WORKER_SECRET_FILE` to an approved temporary worker-token JSON file (worker-owned, mode 0600) and remove it afterward. Do not start the worker to obtain its token.
+
+```sh
+check_report() {
+  docker run --rm --pull=never --platform "$OYA_NODE_PLATFORM" --user "${OYA_CONTAINER_USER:?}" \
+    --network "${READER_NETWORK:-${COMPOSE_PROJECT_NAME:?}_default}" \
+    --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+    --mount "type=bind,src=$OYA_LOCAL_DIR/node.json,dst=/config/node.json,readonly" \
+    --mount "type=bind,src=$OYA_LOCAL_DIR/worker.json,dst=/config/worker.json,readonly" \
+    --mount "type=bind,src=${OYA_WORKER_SECRET_FILE:-$OYA_LOCAL_DIR/worker-secrets.json},dst=/run/secrets/worker.json,readonly" \
+    --mount "type=bind,src=$OYA_LOCAL_DIR/mycelium-evidence.json,dst=/run/secrets/mycelium-evidence.json,readonly" \
+    --mount "type=bind,src=${1:?Pass the journal directory},dst=/var/lib/oya/mycelium,readonly" \
+    --entrypoint node "$OYA_NODE_IMAGE" /app/src/inbox/worker.mjs --check-mycelium-report \
+    /config/node.json /config/worker.json /run/secrets/worker.json \
+    /var/lib/oya/mycelium /run/secrets/mycelium-evidence.json "${SENDER:?Set the public node address}" "${DAY:?Set the frozen UTC day}"
+}
+check_report "$OYA_LOCAL_DIR/mycelium"
+```
+
+The inspector opens SQLite read-only. If a writer holds the journal or SQLite needs to roll back an interrupted write, it stops before the inbox lookup. Keep `days.sqlite` and its `days.sqlite-journal` together. Do not mount a signing key, `node.env`, database credentials or the whole installation.
+
+Exit 0 verifies the exact frozen bytes (`contentBytes`), even if today’s fee cap is lower. After a lost completion reply, `inboxCompleted: true` means the inbox recorded completion. With `inboxCompleted: false`, publication verified but the open reservation still blocks ordinary leases for that queue.
+
+`Cannot match the signed report checkpoints` does not tell you whether the journal holds a signed attempt. [Look up the report](../inbox-api.md#mycelium-report-writes) with the worker token and the exact UTC day. A null day hides the transaction.
+
+- If the inbox returns a different day, set `DAY` to that date and run `check_report` again. The inspector checks only the latest signed report. Success verifies the returned day, not the earlier report. For the earlier report, use its saved Ledger position.
+  - If you didn’t save it, [find Ledger records](../inbox-api.md#find-ledger-records-to-verify) in the blocks where publication could have landed, possibly days after the report date. [Verify each candidate](../inbox-api.md#verify-ledger-evidence) with the expected `nodeAddress` and the `contentSha256` of the original `reports/YYYY-MM-DD.json`, including its final newline. An empty search doesn’t rule out publication.
+- If the day matches but `transaction: null`, the inbox has no saved transaction. A signature may still exist.
+- If the checkpoints still do not match or the lookup returns `report: null`, keep the worker stopped until you can account for any signatures using independent signing history.
+
+For any open reservation, keep the worker stopped and preserve both stores and independent signing history for maintainer review. There is no supervised recovery command to release the queue. Do not clear the row or sign again.
+
+After successful verification, while this attempt is current, save just `transactionHash`, `logIndex` (the block-wide integer), `nodeAddress` and `cid` for an independent [Ledger reader](../inbox-api.md#verify-ledger-evidence) with its own settings.
+
+If the inspector says the transaction *failed in the checked block*, it matched a failed receipt at the signed transaction’s block position (exit 1). Other errors, including a missing receipt or missing bytes, do not establish failure on chain. Inspection neither claims work nor clears a reservation. Keep the current limits and both stores; do not resend. After a restore, reconcile independent signing history before restarting a writer.
+
 To disable, cleanly stop the worker, restore its original Compose selection and recreate only `node`, preserving the journal. The automated upgrader does not support an active writable-journal overlay; follow [the upgrade guide](../upgrade-node.md) with the ordinary worker configuration before opting in again.
+
+### Inspect a copy after a writer crash
+
+If you have the transaction hash and block-wide log index, use the [independent reader](../inbox-api.md#verify-ledger-evidence) first. It needs neither the journal nor the worker token. Supply the expected node address and CID when known. Without them, it checks what was published at that position, not whether you selected the intended report.
+
+Without that position, you can check the latest signed report if you know its frozen UTC `DAY`. Confirm that **all writers are stopped and will stay stopped**, and that you have the complete original rollback-mode journal, including its matching `days.sqlite-journal`. A checkpoint error alone does not establish this. Leave mixed, missing or uncertain files untouched.
+
+Run as the worker’s host user. In the same shell as `check_report`, change to a private local directory outside the installation with room for the whole journal. The offline restore writes only to a new copy. The checker mounts that copy read-only. It accepts only the latest signed day and requires that day to match the requested export.
+
+```sh
+(
+  set -eu
+  umask 077
+  install=$(cd "${OYA_LOCAL_DIR:?}" && pwd -P)
+  case "$(pwd -P)/" in "$install/"*) printf '%s\n' 'Choose a directory outside the installation.' >&2; exit 1 ;; esac
+  src="$install/mycelium"
+  test -f "$src/days.sqlite"
+  test -f "$src/days.sqlite-journal"
+  test ! -e "$src/days.sqlite-wal"
+  test ! -e "$src/days.sqlite-shm"
+  other=$(find "$src" ! \( -user "$(id -un)" \( -type d -perm 0700 -o -type f -perm 0600 -links 1 \) \) -print)
+  if [ -n "$other" ]; then printf '%s\n' 'Stop: unexpected, non-private or linked journal entries.' >&2; exit 1; fi
+  copy=$(mktemp -d "$(pwd -P)/mycelium-review.XXXXXXXX")
+  cp -Rp "$src" "$copy/journal"
+  docker run --rm --pull=never --platform "$OYA_NODE_PLATFORM" --network none --read-only \
+    --user "${OYA_CONTAINER_USER:?}" --cap-drop=ALL --security-opt=no-new-privileges \
+    --mount "type=bind,src=$copy/journal,dst=/journal" --entrypoint node "$OYA_NODE_IMAGE" \
+    /app/src/mycelium/journal.mjs restore /journal "${DAY:?Set the frozen UTC day}" "${SENDER:?}"
+  check_report "$copy/journal"
+)
+```
+
+`reports/YYYY-MM-DD.json` confirms only that the day was frozen. The last step prints the verified publication only when its day matches `DAY`. Even a failed restore can change the copy. Keep it private: it contains signed jobs. Never replace the original with it, start a writer from it or treat it as permission to retry.
 
 ## Fetch the updated list
 

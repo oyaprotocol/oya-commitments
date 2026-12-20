@@ -16,8 +16,15 @@ import { createInboxServer, createInboxClient } from '../src/inbox/http.mjs';
 import { parseInboxConfig } from '../src/inbox/config.mjs';
 import { signJob, executionIdentity } from '../src/inbox/protocol.mjs';
 import { runOne } from '../src/inbox/worker.mjs';
+import { logCheckpointedCid } from '../src/inbox/processor.mjs';
+import { openReportSlot, readReportSlot } from '../src/mycelium/report-slot.mjs';
+import { recoverReport } from '../src/mycelium/recover-report.mjs';
+import { receiptBlockCid } from '../src/retrieval-attestation.mjs';
 import { fixture, cid } from '../test/runtime-fixture.mjs';
 import { waitForPostgres } from './postgres-readiness.mjs';
+import { reportWriterCases } from '../test/report-writer-postgres.mjs';
+import { reportInspectionCase } from '../test/report-inspection-postgres.mjs';
+import { reportSessionCases } from '../test/report-session-postgres.mjs';
 
 const execute = promisify(execFile);
 const postgresImage = 'postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24';
@@ -65,6 +72,159 @@ test('PostgreSQL inbox persists offline work and fences competing workers and tr
         return { server, url, workerToken, api: createInboxClient(url, workerToken), publicApi: createInboxClient(url) };
     };
     const expireLease = store => store.pool.query(`UPDATE oya_inbox_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE target=$1`, [store.config.target]);
+
+    await t.test('a report and ordinary work cannot reserve the same target writer together', async t => {
+        const f = await fixture(t);
+        const execution = executionIdentity(f.config, f.signer.address);
+        const store = await newStore({ execution });
+        const job = await signJob(agent, store.config.target, 'ordinary work');
+        await store.enqueue(job);
+        const slot = openReportSlot(store, execution, '2030-01-12', cid);
+        const [ordinary, report] = await Promise.all([store.claim(execution), slot.reserve('0')]);
+        assert.notEqual(Boolean(ordinary), report);
+        if (ordinary) {
+            assert.equal(await slot.reserve('0'), false);
+            await store.retry(ordinary.requestId, ordinary.lease);
+            assert.equal(await store.claim(execution), null, 'ordinary job is in retry backoff');
+            const { claimRevision } = await readReportSlot(store, execution, null);
+            assert.equal(claimRevision, '1');
+            assert.equal(await slot.reserve(claimRevision), false, 'backoff is not permission to sign a report');
+        } else {
+            assert.equal(report, true);
+            assert.equal(await store.claim(execution), null);
+            assert.equal(await openReportSlot(store, execution, '2030-01-13', cid).reserve('0'), false);
+            await assert.rejects(slot.complete({ cid, status: 'logged', transactionHash: `0x${'ab'.repeat(32)}` }), { status: 409 });
+            assert.equal(await store.claim(execution), null);
+        }
+        assert.throws(() => openReportSlot(store, { mode: 'ipfs' }, '2030-01-12', cid), { status: 409 });
+        assert.throws(() => openReportSlot(store, execution, '2030-02-30', cid), { status: 400 });
+    });
+
+    await t.test('report recovery compares the local attempt with a read-only authenticated inbox lookup', async t => {
+        const f = await fixture(t), day = '2030-01-12';
+        const execution = executionIdentity(f.config, f.signer.address), store = await newStore({ execution });
+        const { api, publicApi } = await serve(store), target = store.config.target;
+        const frozen = JSON.stringify({ day, sender: execution.nodeAddress, validated: [] }) + '\n';
+        const cid = receiptBlockCid(Buffer.from(frozen)), slot = openReportSlot(store, execution, day, cid);
+        const signReport = (cid, nonce) => f.signer.signTransaction({ type: 2, chainId: execution.chainId, to: execution.ledgerContract,
+            data: encodeLedgerCall(cid), nonce, gasLimit: 40000, maxFeePerGas: 5n, maxPriorityFeePerGas: 1n });
+        const transaction = await signReport(cid, 0);
+        const local = { day, frozen, transactionHash: transaction.transactionHash };
+        const recover = (witness, overrides) => recoverReport({ target, execution, api, local: witness, limits: f.config.limits, ...overrides });
+        const lookup = changes => api('/v1/worker/report', { target, execution, day: null, ...changes });
+        assert.equal(await recover(null), null);
+        await assert.rejects(recover(null, { api: async () => ({}) }), /checkpoints/);
+        await assert.rejects(recover(local), /checkpoints/);
+        assert.equal((await lookup()).report, null, 'lookup did not create a reservation');
+        await assert.rejects(publicApi('/v1/worker/report', { target, execution, day }), { status: 401 });
+        await assert.rejects(lookup({ target: 'another-target' }), { status: 409 });
+        await assert.rejects(lookup({ execution: { mode: 'ipfs' } }), { status: 409 });
+        await assert.rejects(lookup({ day: '2030-02-31' }), { status: 400 });
+        await assert.rejects(lookup({ cid }), { status: 400 });
+        assert.equal(await slot.reserve('0'), true);
+        await assert.rejects(slot.reserve('0'), { code: 'report_already_reserved' });
+        await assert.rejects(recover(local), /checkpoints/, 'an unsigned reservation cannot be resumed by signing');
+        await slot.checkpoint({ transaction });
+        assert.deepEqual((await lookup()).report, { day }, 'discovery returns only the pending day');
+        for (const witness of [null, { ...local, day: '2030-01-11' }, { ...local, frozen: frozen.trimEnd() },
+            { ...local, transactionHash: `0x${'00'.repeat(32)}` }]) await assert.rejects(recover(witness), /checkpoints/);
+        await assert.rejects(recover(local, { limits: { gasLimit: 1n, feePerGas: 1n } }), { code: 'invalid_transaction_checkpoint' });
+        for (const limits of [null, undefined]) await assert.rejects(recover(local, { limits, requireWrites: true }), /checkpoints/);
+        assert.deepEqual(await recover(local), { day, cid, transaction, completed: false });
+        await slot.complete({ status: 'logged', cid, transactionHash: transaction.transactionHash });
+        assert.deepEqual(await recover(local), { day, cid, transaction, completed: true });
+        const nextDay = '2030-01-13', nextFrozen = frozen.replace(day, nextDay);
+        const nextCid = receiptBlockCid(Buffer.from(nextFrozen)), newer = openReportSlot(store, execution, nextDay, nextCid);
+        await assert.rejects(newer.reserve('0', null), { code: 'report_history_changed' });
+        await assert.rejects(newer.reserve('0', { day: '2030-01-11', transactionHash: transaction.transactionHash }), { code: 'report_history_changed' });
+        assert.equal(await newer.reserve('0', { day, transactionHash: transaction.transactionHash }), true);
+        await assert.rejects(recover(local), /checkpoints/, 'a different pending day takes priority over an old completion');
+        const next = await signReport(nextCid, 1), nextHash = next.transactionHash;
+        await newer.checkpoint({ transaction: next });
+        await newer.complete({ status: 'logged', cid: nextCid, transactionHash: nextHash });
+        const queue = await signJob(agent, target, 'wait for the report check');
+        await store.enqueue(queue);
+        const rows = () => store.pool.query('SELECT * FROM oya_mycelium_reports WHERE target=$1 ORDER BY day', [target]).then(r => r.rows);
+        const before = await rows();
+        await Promise.all([null, local].map(witness => assert.rejects(recover(witness), /checkpoints/, 'missing and old witnesses must both stop')));
+        assert.deepEqual((await lookup()).report, { day: nextDay }, 'return only the latest day without its matching witness day');
+        assert.equal((await recover({ day: nextDay, frozen: nextFrozen, transactionHash: nextHash })).completed, true);
+        await assert.rejects(openReportSlot(store, execution, '2030-01-11', cid).reserve('0'), { code: 'report_day_out_of_order' });
+        assert.deepEqual(await rows(), before);
+        // An earlier writer could reserve a backdated report. Calendar order alone would now accept nextDay.
+        const backDay = '2030-01-11', backFrozen = frozen.replace(day, backDay), backCid = receiptBlockCid(Buffer.from(backFrozen));
+        await store.locked(db => db.query('INSERT INTO oya_mycelium_reports(target,day,cid) VALUES ($1,$2,$3)', [target, backDay, backCid]));
+        const back = openReportSlot(store, execution, backDay, backCid);
+        const older = await signReport(backCid, 2), backHash = older.transactionHash;
+        await back.checkpoint({ transaction: older });
+        await back.complete({ status: 'failed', cid: backCid, transactionHash: backHash, error: 'transaction_reverted' });
+        await assert.rejects(recover({ day: nextDay, frozen: nextFrozen, transactionHash: nextHash }), /checkpoints/);
+        assert.equal((await recover({ day: backDay, frozen: backFrozen, transactionHash: backHash })).completed, true);
+        assert.equal((await store.status(queue)).attempts, 0);
+        assert.equal(f.state.sends, 0);
+    });
+
+    await t.test('an older transaction snapshot cannot lease work past a new report reservation', async t => {
+        const f = await fixture(t), execution = executionIdentity(f.config, f.signer.address);
+        for (const isolation of ['repeatable read', 'serializable']) {
+            const store = await newStore({ execution }), { target } = store.config;
+            const strict = new InboxStore({ ...database, options: `-c default_transaction_isolation=${isolation.replace(' ', '\\ ')}` }, store.config);
+            stores.push(strict);
+            await assert.rejects(openReportSlot(strict, execution, '2030-01-12', cid).reserve('0'), { code: 'unsupported_report_isolation' });
+            const old = await strict.pool.connect();
+            try {
+                await old.query('BEGIN');
+                await old.query('SELECT target FROM oya_inbox_targets WHERE target=$1', [target]);
+                assert.equal(await openReportSlot(store, execution, '2030-01-12', cid).reserve('0'), true);
+                // This is the lock that both current and pre-report inboxes take before granting a lease.
+                await assert.rejects(old.query('SELECT target FROM oya_inbox_targets WHERE target=$1 FOR UPDATE', [target]), { code: '40001' });
+            } finally { await old.query('ROLLBACK'); old.release(); }
+        }
+    });
+
+    for (const receiptMode of ['mined', 'reverted']) {
+        await t.test(`a ${receiptMode} report releases queued work only after reconciling its saved transaction`, async t => {
+            const f = await fixture(t);
+            const execution = executionIdentity(f.config, f.signer.address);
+            const store = await newStore({ execution });
+            const slot = openReportSlot(store, execution, '2030-01-12', cid);
+            assert.equal(await slot.reserve('0'), true);
+            const ordinary = await signJob(agent, store.config.target, 'ready behind the report');
+            await store.enqueue(ordinary);
+            // A pre-report inbox can attempt the original lease UPDATE against an upgraded database.
+            const legacyLease = await store.locked(db => db.query(`UPDATE oya_inbox_jobs SET status='processing',lease=$3,
+                attempts=attempts+1 WHERE target=$1 AND request_id=$2 RETURNING request_id`,
+            [store.config.target, ordinary.requestId, randomUUID()]));
+            assert.equal(legacyLease.rowCount, 0);
+            assert.equal((await store.status(ordinary)).attempts, 0);
+            const options = { cid, config: f.config, signer: f.signer, fetch: f.transport };
+            await assert.rejects(logCheckpointedCid({ ...options, save: async change => {
+                await slot.checkpoint(change);
+                throw new Error('checkpoint response lost');
+            } }), /checkpoint response lost/);
+            assert.equal(f.state.sends, 0);
+            const { transaction } = (await readReportSlot(store, execution, '2030-01-12')).report;
+            await slot.checkpoint({ transaction });
+            const rawTransaction = await f.wallet.signTransaction({ type: 2, chainId: execution.chainId, to: execution.ledgerContract,
+                data: encodeLedgerCall(cid), nonce: 3, gasLimit: 40000, maxFeePerGas: 5n, maxPriorityFeePerGas: 1n });
+            await assert.rejects(slot.checkpoint({ transaction: { rawTransaction, transactionHash: keccak256(rawTransaction) } }), { status: 409 });
+            assert.equal(await store.claim(execution), null);
+            f.state.receiptMode = receiptMode;
+            const result = await logCheckpointedCid({ ...options, transaction, save: () => assert.fail('second checkpoint') });
+            assert.equal(result.status, receiptMode === 'mined' ? 'logged' : 'failed');
+            if (receiptMode === 'reverted') assert.equal(result.error, 'transaction_reverted');
+            await slot.complete(result);
+            await slot.complete(result);
+            assert.deepEqual((await readReportSlot(store, execution, '2030-01-12')).report, { day: '2030-01-12', cid, transaction, completed: true });
+            await assert.rejects(slot.reserve('0'), { status: 409 });
+            assert.equal((await store.claim(execution)).requestId, ordinary.requestId);
+            assert.equal(f.state.signs, 1);
+        });
+    }
+
+    await reportWriterCases(t, { newStore, serve });
+    await reportInspectionCase(t, { newStore, serve });
+    await reportSessionCases(t, { newStore, serve });
 
     await t.test('inspection snapshots are target-scoped, bounded and do not advance expired or leased work', async () => {
         const store = await newStore({ maxJobs: 6 });

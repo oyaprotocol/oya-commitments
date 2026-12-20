@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { targetName } from '../public-settings.mjs';
-import { verifyMessage, Transaction } from 'ethers';
+import { keccak256, verifyMessage, Transaction } from 'ethers';
 import { createSignedMessageAuthorizer } from '@oyaprotocol/messages';
 import { encodeLedgerCall } from '@oyaprotocol/ethereum';
 
@@ -44,6 +44,7 @@ export function executionIdentity(config, nodeAddress) {
 }
 export function validateTransaction(transaction, cid, identity, limits) {
     try {
+        if (keccak256(transaction.rawTransaction) !== transaction.transactionHash) throw new Error();
         const tx = Transaction.from(transaction.rawTransaction);
         if (identity.mode !== 'ledger' || tx.type !== 2 || tx.hash !== transaction.transactionHash ||
             tx.chainId !== BigInt(identity.chainId) || tx.from?.toLowerCase() !== identity.nodeAddress ||

@@ -164,6 +164,28 @@ Worker request bodies must be JSON objects (not null, arrays, or scalars); claim
 
 Renew takes `{requestId, lease}`. Checkpoint takes `{requestId, lease, checkpoint}` where checkpoint contains only `cid` or only `transaction`. Completion takes `{requestId, lease, result}`. Retry takes `{requestId, lease}` and lets the database decide whether to retry, fail after ten pre-transaction attempts, or keep a transaction awaiting reconciliation. Stale/expired leases return 409. Worker tokens are privileged: a holder can read queued messages and report execution results. This is operator-controlled infrastructure, not proof of work by an untrusted executor.
 
+### Mycelium report writes
+
+The report writer uses the existing worker bearer token, never a database password. `myceliumReportWrites` is an optional boolean in the **inbox** configuration and defaults to `false`. Only a Ledger target can enable it. The setting permits report coordination; it does not designate a sender, start a publisher, or authorize a restart after a restore. The ordinary daily observer continues to create local files only.
+
+`POST /v1/worker/report` takes `{target, execution, day}`. Use the inbox’s stored `execution` identity: `{mode: "ledger", chainId, ledgerContract, nodeAddress}`. Send `chainId` as a JSON number and both addresses in lowercase. A quoted chain ID or mixed-case address returns HTTP 409 `execution_identity_mismatch`.
+
+A null day discovers an outstanding or last-completed day without disclosing its transaction. A matching day returns its CID, saved transaction and completion flag. The reply includes `writesEnabled` and `claimRevision`, the target’s ordinary lease count as a decimal string. Without explicit write support a fresh writer stops before uploading.
+
+Three authenticated POSTs under `/v1/worker/report/` carry the same `target`, `execution`, `day`, and `cid`:
+
+| Endpoint | Additional field | Acknowledged result (also includes `target`, `day`, `cid`) |
+| --- | --- | --- |
+| `reserve` | `claimRevision` from the lookup before pricing, and `previous`: null for no prior report, otherwise the last completed `{day, transactionHash}` checked against the signer journal | `reserved`: boolean. `false` means the target is busy or another job acquired a lease. Duplicate reservations or a changed report history return 409. |
+| `checkpoint` | `transaction`: the original `{rawTransaction, transactionHash}` | `saved`: the committed hash. Do not broadcast until it matches the independently saved signer hash. |
+| `complete` | `result`: `{status, cid, transactionHash}`; a verified revert has `status: failed` and `error: transaction_reverted` | `completed`: the same hash, and `status`. A revert is not a published report. |
+
+A report approval covers only the frozen day. The report session neither leases nor expires an inbox job. The writer checks the RPC chain ID, Ledger bytecode, gas limits and pending funds before reserving the target. Failed quotes leave ordinary jobs available. Under the target lock the inbox also refuses a quote if an ordinary job took a lease during pricing, even if that job already finished. After a reservation request, a lost reply or interrupted signature requires reconciliation. Never assume an approval is reusable.
+
+A healthy worker with ready jobs but no leases may be waiting for a report. Queue inspection counts ordinary jobs only. With the worker credential, look up the report with `day: null`, then repeat the lookup with the returned day. `completed: false` blocks new leases even when `transaction` is null or report writes have since been disabled. Keep the signed bytes private. Do not remove that row to free the queue.
+
+The inbox trusts its worker to verify the receipt; the acknowledgement is not independent Ledger evidence. An ambiguous reply is not a reason to repeat the reservation, change the transaction, or claim a job. A completion may already have released the database reservation. Stop the writer and check the original hash, block position and frozen bytes using the [report inspection command](peers/README.md#run-the-local-mycelium-day-check-on-a-designated-worker). Only exit 0 verifies publication. The specific failed-transaction diagnostic means the reader checked a failed receipt and the original hash at its block position. Other inspection errors do not establish that the transaction failed. If both stores may have been restored, reconcile with independently retained signing history before any new work.
+
 ## Inspect the queue without claiming work
 
 An operator can inspect the complete queue's counts and its next blocking job without a client's signed job file. `POST /v1/worker/inspect` requires the existing worker bearer token, `Content-Type: application/json`, and exactly `{"target":"my-node"}`. A different target returns 409 `target_mismatch`; extra or missing fields return 400 `invalid_worker_request`. The response is not public. **The worker token still grants full worker authority; this endpoint does not make that credential read-only.** Keep it on operator-controlled machines and send it only to the approved inbox origin.
