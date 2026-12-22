@@ -1,0 +1,252 @@
+@font-face {
+  font-family: Lato;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/lato-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: Lato;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/lato-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: Lato;
+  font-weight: 900;
+  font-display: swap;
+  src: url("./fonts/lato-latin-900-normal.woff2") format("woff2");
+}
+
+/* OyaChat palette and gradients */
+:root {
+  --mark: #000000;
+  --bg: #ffffff;
+  --bar: #f4f4f4;
+  --text: #1e1e1e;
+  --muted: #4a4a4a;
+  --soft: #696974;
+  --line: rgba(0,0,0,0.10);
+  --card: #ffffff;
+  --accent: #ce1e4a;
+  --link: #8f44ad;
+  --brand-gradient: linear-gradient(264deg, #8f44ad 28.97%, #c84875 44.72%, #ff3366 58.88%, #ff7466 72.12%, #f5ad38 86.74%);
+  --button-gradient: linear-gradient(261deg, rgba(245,173,56,0.8) 17.8%, rgba(255,116,102,0.8) 31.58%, rgba(255,51,102,0.8) 44.34%, rgba(200,72,117,0.8) 56.07%, rgba(143,68,173,0.8) 68.83%);
+}
+:root[data-theme="dark"] {
+  --mark: #ffffff;
+  --bg: #0b0d0f;
+  --bar: #1f1f1f;
+  --text: #fff0f3;
+  --muted: #cccccc;
+  --soft: #9b9b9b;
+  --line: rgba(255,255,255,0.12);
+  --card: #1a1a1a;
+  --accent: #ff7466;
+  --link: #f5ad38;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --mark: #ffffff;
+    --bg: #0b0d0f;
+    --bar: #1f1f1f;
+    --text: #fff0f3;
+    --muted: #cccccc;
+    --soft: #9b9b9b;
+    --line: rgba(255,255,255,0.12);
+    --card: #1a1a1a;
+    --accent: #ff7466;
+    --link: #f5ad38;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Lato, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 17px;
+  line-height: 1.55;
+}
+a { color: var(--link); }
+a:focus-visible, button:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+
+.bar {
+  background: var(--bar);
+  min-height: 48px;
+  padding: 6px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text);
+  text-decoration: none;
+}
+.brand::before {
+  content: "";
+  width: 30px;
+  height: 30px;
+  background: var(--mark);
+  mask: url("./oya.svg") center / contain no-repeat;
+}
+.bar nav {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+  font-size: 15px;
+}
+.bar nav a { color: var(--soft); text-decoration: none; padding: 10px 0; }
+.bar nav a:hover { color: var(--text); }
+.theme {
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 8px 12px;
+  cursor: pointer;
+  min-height: 40px;
+}
+
+main { max-width: 960px; margin: 0 auto; padding: 64px 20px 72px; }
+.hero { text-align: center; }
+h1 {
+  margin: 0;
+  /* Keep the tail of the y inside the gradient. */
+  padding-bottom: 0.1em;
+  font-family: Avenir, "Avenir Next", Lato, sans-serif;
+  font-weight: 900;
+  font-size: clamp(42px, 14vw, 132px);
+  line-height: 1.02;
+  background: var(--brand-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+h1 sup {
+  font-size: 0.16em;
+  font-weight: 400;
+  -webkit-text-fill-color: var(--soft);
+  color: var(--soft);
+  vertical-align: top;
+  position: relative;
+  top: 0.9em;
+}
+.tag { margin: 6px 0 0; font-size: 21px; color: var(--muted); }
+.tag span { color: var(--accent); }
+.lead { margin: 26px auto 34px; max-width: 600px; font-size: 19px; color: var(--muted); }
+.button {
+  display: inline-block;
+  min-width: min(266px, 100%);
+  max-width: 100%;
+  padding: 14px clamp(12px, 4vw, 26px);
+  border-radius: 5px;
+  background: var(--button-gradient);
+  background-color: #c84875;
+  color: #ffffff;
+  font-size: clamp(18px, 5.5vw, 23px);
+  font-weight: 700;
+  text-decoration: none;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.35);
+}
+.button:hover { filter: brightness(1.06); }
+.meta { margin: 14px 0 0; font-size: 15px; color: var(--soft); min-height: 24px; }
+.sublinks { margin: 16px 0 0; font-size: 16px; }
+.sublinks a { display: inline-block; padding: 8px 0; margin: 0 10px; }
+
+section { margin-top: 64px; }
+h2 { margin: 0 0 20px; font-size: 24px; font-weight: 900; text-align: center; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 22px; }
+.card h3 { margin: 0 0 8px; font-size: 19px; font-weight: 900; }
+.card p { margin: 0; color: var(--muted); font-size: 16px; }
+.card h3::before {
+  content: "";
+  background: #8f44ad;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 8px;
+}
+.card:nth-child(2) h3::before { background: #ff3366; }
+.card:nth-child(3) h3::before { background: #f5ad38; }
+
+ol.steps {
+  list-style: none;
+  margin: 0 auto;
+  padding: 0;
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+ol.steps li {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 18px 20px;
+}
+.num {
+  font-family: Avenir, "Avenir Next", Lato, sans-serif;
+  font-weight: 900;
+  font-size: 26px;
+  line-height: 1.1;
+  min-width: 26px;
+  background: var(--brand-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+.steps strong { display: block; font-size: 18px; }
+code { font-size: 0.9em; overflow-wrap: anywhere; }
+.command {
+  display: block;
+  margin: 10px 0;
+  padding: 10px 12px;
+  background: var(--bar);
+  border-radius: 5px;
+  user-select: all;
+}
+.steps p { margin: 0; color: var(--muted); font-size: 16px; }
+.center { text-align: center; margin-top: 26px; }
+.note {
+  max-width: 720px;
+  margin: 64px auto 0;
+  background: var(--bar);
+  border-radius: 5px;
+  padding: 20px 22px;
+}
+.note h2 { text-align: left; font-size: 19px; margin-bottom: 6px; }
+.note p { margin: 0; color: var(--muted); font-size: 16px; }
+
+@media (max-width: 760px) {
+  .cards { grid-template-columns: 1fr; gap: 12px; }
+  .bar { gap: 0 10px; padding-top: 12px; }
+  .bar nav { order: 1; justify-content: space-between; width: 100%; }
+  main { padding-block: 40px; }
+  section, .note { margin-top: 42px; }
+  .card { padding: 18px; }
+  ol.steps li { gap: 10px; padding: 16px; }
+  .sublinks a { margin-inline: 6px; }
+}
+
+@media (forced-colors: active) {
+  h1, h1 sup, .num { color: CanvasText; -webkit-text-fill-color: currentColor; }
+  .button { border: 2px solid LinkText; }
+}

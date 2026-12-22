@@ -11,7 +11,7 @@ The default deployment runs Oya and Kubo on your local device, with a portable P
 | Set up a node manually | [Run locally](run-locally.md) — start here, then follow its [inbox hosting](host-inbox.md) step. |
 | Check direct or worker health without a key | [Host status](operator-status.md) — private profile, public identity and bounded loopback health. |
 | Monitor or resume an existing worker | [Local operation](run-locally.md#monitor-stop-and-resume), or [Keychain startup](deploy-with-agent.md#keychain-and-runtime-secrets-are-different) if configured. |
-| Upgrade an existing inbox and worker | [Verified release upgrades](upgrade-node.md) — preview, coordination, Keychain workers and recovery records. |
+| Upgrade an existing inbox and worker | [Verified release upgrades](upgrade-node.md) or [ask an agent to upgrade and switch to Sepolia](deploy-with-agent.md#upgrade-and-switch-to-sepolia). |
 | Maintain or recover the inbox | [Retention, recovery, and migration](host-inbox.md#retention-recovery-and-migration). |
 | Write a message sender | [Submit and track a message](run-locally.md#4-submit-and-track-a-message) and the [inbox API](inbox-api.md). |
 | Use a synchronous API without an inbox | [Advanced direct HTTP setup](run-direct.md). |
@@ -27,7 +27,7 @@ The default deployment runs Oya and Kubo on your local device, with a portable P
 | Develop or validate the runtime | [Install and validate](#install-and-validate). |
 | Publish an image and bundle | [Maintainer release guide](release-image.md). |
 
-The setup guides use the published [current image and matching bundle](release-image.md#published-deployment-release), including Sepolia defaults, and cover Ledger and explicit IPFS-only modes. v0.2.0 images support only the direct API.
+The setup guides use the published [current image and matching bundle](release-image.md#published-deployment-release), including Sepolia defaults, and cover Ledger and explicit IPFS-only modes.
 
 ## Create or verify a signed retrieval receipt
 
@@ -119,7 +119,7 @@ For [IPFS-only operation](#ipfs-only-configuration), set `mode` to `ipfs` on the
 
 ### Release compatibility and existing installations
 
-Releases from `node-v0.4.0` onward include these defaults and updated templates. Older releases, including `node-v0.3.1`, predate them. With older compatible images/bundles, explicitly set `mode`, `chainId`, `ledgerContract`, and `rpcUrl` in private node settings, and `mode`, `chainId`, `ledgerContract`, and the real public `nodeAddress` in inbox execution settings, as shown in [Run locally](run-locally.md) and [Host the inbox](host-inbox.md).
+Use the [worker settings](run-locally.md) and [inbox execution settings](host-inbox.md) from the same release. Match the chain, contract and node public address across hosts.
 
 Preserve existing private configuration, execution identities, keys, volumes, and targets. A deliberate mode/chain/contract/node-account change requires reconciling pending work and creating a new inbox target. A new contract requires the [advanced deployment workflow](#deploy-ledger-on-sepolia), separate authorization, and deployer credentials.
 
@@ -176,7 +176,7 @@ An IPFS success has this shape:
 
 The result confirms the configured IPFS API accepted and pinned the signed bytes; it does not create an onchain record or prove retrieval from an independent peer. Upload failures and timeouts return sanitized errors with `started: true`, without `loggingOutcome` or transaction fields. Content may already have been uploaded, but subsequent requests can proceed without restarting. The same one-operation limit, request budget, signature checks, and shutdown draining apply. There is no new automatic retry or restart policy.
 
-This mode is available in `node-v0.2.0`; `node-v0.1.0` does not support it. Use matching image and deployment files from a release containing this mode. When changing an existing Ledger node to IPFS mode, first drain work and reconcile any uncertain Ledger transaction, then deliberately restart with the new configuration.
+When changing from Ledger to IPFS-only mode, drain work and reconcile any uncertain Ledger transaction first. An inbox needs a fresh target for the new execution identity.
 
 ## Run with Docker Compose
 
@@ -201,7 +201,7 @@ cp -n node/production/docker/runtime.env.example "$OYA_ENV_FILE"
 chmod 600 "$OYA_CONFIG_FILE" "$OYA_ENV_FILE"
 ```
 
-Edit both files before continuing. The current source example explicitly selects the [deployed Sepolia Ledger](#deployed-sepolia-ledger) and public RPC; replace its allowed signer address and supply the node key. Older bundle templates require setting the target values explicitly too. Use an operator-approved Sepolia RPC. To opt out of onchain logging, use the IPFS-only example above. Keep the internal `host` as `0.0.0.0`, `port` as `8787`, and `ipfsUrl` as `http://ipfs:5001`. Container loopback addresses refer to that container, so an RPC running elsewhere needs an address reachable from Docker.
+Edit both files before continuing. The current source example explicitly selects the [deployed Sepolia Ledger](#deployed-sepolia-ledger) and public RPC; replace its allowed signer address and supply the node key. Use an operator-approved Sepolia RPC. To opt out of onchain logging, use the IPFS-only example above. Keep the internal `host` as `0.0.0.0`, `port` as `8787`, and `ipfsUrl` as `http://ipfs:5001`. Container loopback addresses refer to that container, so an RPC running elsewhere needs an address reachable from Docker.
 
 The secret file accepts only `OYA_NODE_PRIVATE_KEY` and optional complete `OYA_RPC_AUTHORIZATION` / `OYA_IPFS_AUTHORIZATION` headers. Only Ledger mode requires the node key; IPFS mode permits an empty file. It keeps the `node.env` filename but is mounted read-only at `/run/secrets/node.env`, not injected through Compose's `env_file`. Use literal, unquoted `KEY=value` lines, with no inline comments or duplicate keys. Blank lines and lines beginning with `#` are allowed. Dollar signs, quotes, spaces, and `=` in values remain literal. Leave authorization values empty or omit them when unused; the bundled Kubo API requires none. Keep agent and Ledger-deployer keys in separate files for their separate tools.
 
@@ -492,7 +492,7 @@ npm --prefix node/production run local -- setup
 
 Setup installs the host and published kernels from `node/production/package-lock.json` and creates missing `config.local.json` and `.env` files with mode `0600`. Repeating it preserves existing files and their permissions. It uses Node.js built-ins and needs Node 22 or newer and npm. The client allowlist placeholder and empty node key must be filled before use; the Sepolia Ledger target is already set. For different file locations, add `--config /absolute/path/to/node.json --env-file /absolute/path/to/node.env`; parent directories must already exist. Relative paths resolve from the directory where you invoked the command. Keep custom files outside the checkout or ignore them in Git.
 
-Edit the ignored `config.local.json` (or copy `config.example.json` there when configuring manually). For default Ledger mode, keep the [deployed Sepolia target](#deployed-sepolia-ledger) or choose an approved Sepolia RPC, replace the sample allowlist with actual client addresses, and set the host-reachable `ipfsUrl`. Older templates require the target values explicitly. For IPFS mode, replace the config with the [IPFS-only configuration](#ipfs-only-configuration), using a loopback host and host-reachable IPFS endpoint. In both modes, `ipfsUrl` must be a Kubo-compatible API, with `/api/v0/add` support; a read-only gateway or unrelated pinning API is insufficient.
+Edit the ignored `config.local.json` (or copy `config.example.json` there when configuring manually). For default Ledger mode, keep the [deployed Sepolia target](#deployed-sepolia-ledger) or choose an approved Sepolia RPC, replace the sample allowlist with actual client addresses, and set the host-reachable `ipfsUrl`. For IPFS mode, replace the config with the [IPFS-only configuration](#ipfs-only-configuration), using a loopback host and host-reachable IPFS endpoint. In both modes, `ipfsUrl` must be a Kubo-compatible API, with `/api/v0/add` support; a read-only gateway or unrelated pinning API is insufficient.
 
 In Ledger mode, the node account must have gas funds and be dedicated to one runtime. The agent signing key is distinct; it does not need gas to sign a message. Store `OYA_NODE_PRIVATE_KEY` in the ignored `node/production/.env`, or inject it through your process supervisor. IPFS mode creates no node signer and needs no node key. Optional `OYA_RPC_AUTHORIZATION` and `OYA_IPFS_AUTHORIZATION` contain complete HTTP Authorization header values. Keep RPC URLs containing credentials in private local config too.
 

@@ -65,12 +65,12 @@ PUBLIC_FILES = {
         'run-direct.md', 'batch-logging.md', 'host-inbox.md', 'inbox-api.md', 'deploy-with-agent.md',
         'release-image.md', 'testnet-ledger.md', 'upgrade-node.md', 'image.txt',
         'docker/compose.http.yaml', 'docker/Caddyfile', 'docker/compose.testing.yaml',
-        'docker/config.example.json', 'docker/runtime.env.example',
+        'docker/config.example.json', 'docker/runtime.env.example', 'docker/compose.mycelium.yaml',
         'inbox/compose.yaml', 'inbox/compose.postgres.yaml', 'inbox/compose.https.yaml',
         'inbox/compose.worker.yaml', 'inbox/compose.keychain-worker.yaml', 'inbox/compose.peers.yaml',
         'inbox/Caddyfile', 'inbox/inbox.example.json', 'inbox/worker.example.json',
         'scripts/deploy-droplet.sh', 'scripts/deploy-droplet-remote.sh',
-        'scripts/keychain-worker.py', 'scripts/upgrade-node.py',
+        'scripts/keychain-worker.py', 'scripts/upgrade-node.py', 'scripts/switch-to-sepolia.py',
         'scripts/operator-history-view.mjs',
         'operator-status.md', 'operator.example.json',
         'scripts/operator-balance.mjs', 'scripts/operator-node.mjs', 'scripts/operator-profile.mjs', 'scripts/operator-status.mjs', 'scripts/operator-view.mjs',
@@ -390,7 +390,7 @@ def release_assets(tag, destination):
     require(match is not None, 'Invalid release.txt manifest.')
     # Named line parsing avoids depending on capture groups in the tag grammar.
     fields = dict(line.split(': ', 1) for line in manifest.strip().splitlines())
-    require(fields['Git tag'] == tag and fields['Image'] == image and manifest.strip() in body,
+    require(fields['Git tag'] == tag and fields['Image'] == image and manifest.strip() in body.replace('\r\n', '\n'),
             'Release manifest identity does not match the selected tag, image, or published notes.')
     require(release_tag_commit(tag) == fields['Git commit'],
             'Git tag commit does not match the release manifest commit.')

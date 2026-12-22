@@ -2,7 +2,8 @@
   {
     "nodeAddress": "0x5e7acbfB8ACC7868E203b849dD041dd9c2f2Df12",
     "url": "https://oya-node-test.duckdns.org/v1/jobs",
-    "target": "oya-node-test"
+    "target": "oya-node-test-sepolia",
+    "mycelium": true
   },
   {
     "nodeAddress": "0xCc1406665517EbB0410d6bc48CcCA640062f3f82",

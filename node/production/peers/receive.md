@@ -2,9 +2,11 @@
 
 An operator can authorize an installed [trusted registry](README.md) on both inbox and worker. Registered nodes then submit the same **version-1 signed jobs** as any other sender: `POST /v1/jobs` queues work and `POST /v1/status` reports execution. The worker publishes the original independently signed `{ text, signer, signature }` to IPFS and logs its CID in Ledger mode, using the existing checkpoints and retry policy. A `queued` response is not completed publication or a confirmed Ledger log.
 
+For full public testnet participation, we recommend [allowing designated Mycelium senders](README.md#identify-mycelium-senders) to submit daily checks. If you only want to add those senders, use `allowedSigners` and skip the registry-wide setup below.
+
 ## Enable registry authorization
 
-Use an image and matching deployment bundle containing this feature. For upgrades, use the reviewed upgrader containing the registry guide and overlay allowlist entries; older helpers reject these new bundle files. Preserve your target, execution settings, explicit `allowedSigners` and worker credentials. Add this optional object to private `inbox.json` and private `worker.json` (not `node.json`):
+Use the [current image and matching bundle](../release-image.md#published-deployment-release). Preserve your target, execution settings, explicit `allowedSigners` and worker credentials. Add this optional object to private `inbox.json` and private `worker.json` (not `node.json`):
 
 ```json
 "peers": { "registryFile": "peer-registry.json" }
@@ -16,7 +18,7 @@ This is a publication and, in Ledger mode, **spending grant**. Review membership
 
 For Compose, add `node/production/inbox/compose.peers.yaml` alongside the existing inbox base and selected PostgreSQL/HTTPS overlays. It mounts `${OYA_INBOX_DIR}/peer-registry.json` read-only at `/config/peer-registry.json`, refusing a missing file. Mount the worker's reviewed snapshot read-only at its configured path using a private Compose override with `bind.create_host_path: false`. Keep paths, image digest and Compose file selection in the existing private operation record. Validate `docker compose config --quiet`, then deliberately recreate both roles in a maintenance window. The ordinary HTTPS route allowlist needs no new routes.
 
-Startup loads a fixed snapshot and never fetches or sends messages. To revoke a member, replace the snapshot and restart **all inbox and worker replicas**. Any explicit grant for that address still applies, including status access. Removing `peers` removes registry-derived grants only. It does not erase jobs or checkpoints or cancel broadcast transactions. Preserve PostgreSQL and reconcile pending work with the ordinary operator recovery procedure. Older runtimes require removing the unknown `peers` object before startup.
+Startup loads a fixed snapshot and never fetches or sends messages. To revoke a member, replace the snapshot and restart **all inbox and worker replicas**. Any explicit grant for that address still applies, including status access. Removing `peers` removes registry-derived grants only. It does not erase jobs or checkpoints or cancel broadcast transactions. Preserve PostgreSQL and reconcile pending work with the ordinary operator recovery procedure.
 
 ## Prepare once, submit explicitly
 
@@ -68,6 +70,6 @@ Change `submit` to `status` to inspect progress. These are ordinary inbox client
 
 Keep the original saved job after any error: admission may have committed. Exact retries before expiry reuse the existing job and return its **current execution status**, not a separate receipt. Changed content under the same target/UUID conflicts (409). Expired submissions fail (400); signed status remains available while the job is retained and the sender is currently authorized. Status uses the protocol's 8,192-byte ceiling even if admission `maxTextBytes` is lowered. Invalid signatures, unauthorized senders and wrong targets fail (403). Ordinary `maxJobs`, rate/body/connection limits, pruning and backup rules apply. See the [inbox API](../inbox-api.md) for states, retention and recovery. Missing status is not proof of non-publication.
 
-The pre-merge peer-specific envelopes, CLI, receipt tables and `/v1/peers/*` handlers have been removed. The `peers` object accepts only `registryFile`; remove `networkId`, `nodeAddress`, `maxMessages` and `retentionMs` from earlier candidate settings. Existing experimental receipt tables are left untouched but no longer read or written. Do not convert historical receipt-only requests into publication jobs. Reconcile any already queued ordinary work before preparing a newly authorized request, to avoid duplicate publication. Old peer envelopes are rejected rather than silently unwrapped.
+The `peers` object accepts only `registryFile`. To avoid duplicate publication, reconcile queued work before preparing a new request.
 
 A v1 job binds target, request ID, expiry and the independently signed message, not a unique receiver or network. Multiple authorized inboxes with the same target can accept it: select destinations deliberately and do not assume cross-node deduplication. This feature adds no scheduler, automatic reply, forwarding or instruction execution.

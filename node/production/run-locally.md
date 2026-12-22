@@ -2,13 +2,13 @@
 
 Check an existing node with [key-free host status](operator-status.md), using a private profile and Node.js 24+.
 
-For opt-in signed publication requests between registered nodes, see [peer reception](peers/receive.md). Enabling an installed registry grants all its members ordinary publication authority.
+For full participation in the public testnet, we recommend adding [designated Mycelium senders](peers/README.md#identify-mycelium-senders) to `allowedSigners` in `node.json` and the inbox’s `inbox.json`. In Ledger mode, your node pays gas for their jobs. [Registry-wide reception](peers/receive.md) grants publication rights to every listed address.
 
 Run Oya and Kubo on your own computer, mini PC, or other local device. Agents send signed messages to an HTTPS inbox backed by PostgreSQL. Your node polls using outbound requests, so it needs no public IP address, router forwarding, tunnel, or inbound message endpoint. The inbox and PostgreSQL can be hosted wherever you choose, together or separately.
 
 For agent-managed setup, secure credential handoff, and optional macOS Keychain-backed worker startup, see [Deploy with an agent](deploy-with-agent.md). The commands below use persistent protected runtime files; the Keychain helper replaces the worker token's storage and startup lifecycle.
 
-Messages remain queued while the local device is asleep or offline. `202` means the inbox saved the job; check its status for publication. New nodes default to verifying signed messages, publishing to IPFS, then logging CIDs to the [deployed Sepolia Ledger](README.md#deployed-sepolia-ledger). This guide uses the published [current image and deployment bundle](https://github.com/oyaprotocol/oya-commitments/releases/latest), which include the Sepolia defaults and templates and support both modes below. Released v0.2.0 images do not contain the inbox or worker. For an existing v0.2.0 installation or local-only clients, use the [advanced direct HTTP guide](run-direct.md).
+Messages remain queued while the local device is asleep or offline. `202` means the inbox saved the job; check its status for publication. New nodes default to verifying signed messages, publishing to IPFS, then logging CIDs to the [deployed Sepolia Ledger](README.md#deployed-sepolia-ledger). This guide uses the published [current image and deployment bundle](https://github.com/oyaprotocol/oya-commitments/releases/latest), which include the Sepolia defaults and templates and support both modes below. For local-only clients, see the [direct HTTP guide](run-direct.md).
 
 | Mode | Completed job | Local requirements |
 | --- | --- | --- |
@@ -84,7 +84,7 @@ Record the printed public agent address. The private key is written only to `age
 
 ## 2. Configure one execution mode
 
-For **default Sepolia Ledger mode**, create `$OYA_LOCAL_DIR/node.json` below. Replace `AGENT_ADDRESS` with the approved public message-signing address from step 1. The [existing Ledger and verification evidence](README.md#deployed-sepolia-ledger) are available for this target. Use an operator-approved Sepolia RPC. These explicit target fields also work with the older image selected above.
+For **default Sepolia Ledger mode**, create `$OYA_LOCAL_DIR/node.json` below. Replace `AGENT_ADDRESS` with the approved public message-signing address from step 1. The [existing Ledger and verification evidence](README.md#deployed-sepolia-ledger) are available for this target. Use an operator-approved Sepolia RPC.
 
 ```json
 {
@@ -187,7 +187,7 @@ Default Ledger completion requires `logged` status. Check the successful receipt
 
 For a shorter deadline, append `--expires-in 3600` to `oya_client prepare` for one hour. The permitted range is 1–604800 integer seconds. Preparation prints the absolute signed deadline in Unix milliseconds. Keep the sender and inbox clocks synchronized; a sender ahead of the inbox can exceed its seven-day maximum. Existing job files retain their deadlines.
 
-To verify offline delivery, run `docker compose stop node`, prepare a different job file, submit it, and observe `queued`. Run `docker compose start node`; that job becomes `published` or `logged`. Unstarted jobs become `expired` on a worker claim after their deadline. Started jobs continue recovery after the deadline. The old hourly agent uses the synchronous API; use it only with the [direct profile](run-direct.md). New senders use this client or the [inbox API](inbox-api.md).
+To verify offline delivery, run `docker compose stop node`, prepare a different job file, submit it, and observe `queued`. Run `docker compose start node`; that job becomes `published` or `logged`. Unstarted jobs become `expired` on a worker claim after their deadline. Started jobs continue recovery after the deadline. The hourly agent uses the synchronous API; use it only with the [direct profile](run-direct.md). New senders use this client or the [inbox API](inbox-api.md).
 
 ## Monitor, stop, and resume
 
@@ -210,9 +210,18 @@ The worker and Kubo restart with Docker unless deliberately stopped. Sleep suspe
 
 One target executes one job at a time. Transient failures retry; ten attempts before a transaction checkpoint produce `failed`. Once a transaction is saved, unknown outcomes remain `processing` with `awaiting_reconciliation` and block later jobs. Recovery checks its receipt and can resend the same signed bytes. It never selects a new nonce or replaces fees automatically. Investigate the saved hash, RPC, funding, and fees; do not delete the row or submit another ID to clear it. A mined revert is terminal. Missing/malformed Ledger events remain unresolved. Results use receipt verification without additional finality confirmations.
 
-For upgrades, use [Verified release upgrades](upgrade-node.md): preview both roles, quiesce every worker, upgrade and verify the inbox, then upgrade/resume the worker. The helper preserves private configuration and execution identity, verifies the selected release, replaces only the application service and retains recovery records. Keychain workers use the helper lifecycle rather than plain Compose recreation. Existing v0.4.0 bundles predate the new upgrade helper; obtain it from a trusted reviewed checkout or a subsequent bundle. Pending work resumes from PostgreSQL; never restore an older database to clear an uncertain transaction. Changing mode, chain, contract, or node account requires a new target after reconciling the old one. Do not share a Ledger account across targets or direct nodes. Moving devices also requires transferring IPFS storage or arranging replication.
+For upgrades, use [Verified release upgrades](upgrade-node.md). You can [ask an agent to upgrade both hosts and switch to Sepolia in one request](deploy-with-agent.md#upgrade-and-switch-to-sepolia). The release helper preserves private configuration and execution identity. Changing mode, chain, contract, or node account requires a new target after reconciling the old one. Use the Keychain helper for Keychain workers. Pending work resumes from PostgreSQL. Never restore an older database to clear an uncertain transaction. Do not share a Ledger account across targets or direct nodes. Moving devices also requires transferring IPFS storage or arranging replication.
 
 To migrate from direct HTTP, stop senders, drain active work, reconcile uncertain transactions, and stop the old node. Requests are not automatically imported. Preserve its IPFS volume: explicitly map the worker's `ipfs-data` to the existing volume or copy the repository before switching. Create a new inbox target; never let the old HTTP signer and new worker run concurrently with the same key.
+
+## Keep a macOS node online
+
+The worker runs only while Docker Desktop runs. These habits keep a Mac node available:
+
+- **Use one account for Docker.** Docker Desktop runs in one macOS user session at a time. If it is open in another account, startup reports "Lingering processes detected." Quit Docker Desktop in the other account, then open it in the node account.
+- **Switch users instead of logging out.** With a dedicated node account, use the Apple menu to switch to your main account. Logging out of the node account stops Docker and the worker.
+- **Prevent sleep while plugged in.** In System Settings → Battery → Options, turn on "Prevent automatic sleeping on power adapter when the display is off," or run `caffeinate -i` in a terminal. Sleep pauses processing; the inbox keeps queuing jobs until their deadlines.
+- **Restart after a reboot.** Log in to the node account so Docker starts, then check health with `curl -fsS "http://127.0.0.1:${OYA_HTTP_PORT:-8787}/healthz"`.
 
 ## Optional source build
 

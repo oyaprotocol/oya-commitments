@@ -121,14 +121,25 @@ async function prepareJob({ registryFile, nodeAddress, textFile, key }, { signal
     const text = messageText(await readBounded(textFile, 8192));
     signal?.throwIfAborted();
     if (typeof key !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error();
-    const wallet = new Wallet(key);
-    const job = await signJob({ address: wallet.address, signMessage: value => {
+    return signPeerJob(pinned, text, new Wallet(key), { signal, check });
+}
+
+/** Prepare the ordinary envelope for an already selected route, without filesystem or network effects. */
+export async function signPeerJob(pinned, text, signer, { signal, check, requestId, expiresAt } = {}) {
+    const job = await signJob({ address: signer.address, signMessage: value => {
         // Both signatures need a synchronous gate, including after the first await.
         check?.();
         signal?.throwIfAborted();
-        return wallet.signMessage(value);
-    } }, pinned.target, text);
+        return signer.signMessage(value);
+    } }, pinned.target, messageText(text), { requestId, expiresAt });
     return validateSaved({ version: 1, destination: pinned, job }, true);
+}
+
+export { saveNew as saveNewPeerJob };
+
+/** The caller owns the durable first-submission decision for this saved envelope. */
+export function submitSavedPeerJob(saved, { transport, signal, check } = {}) {
+    return request(saved, 'send', transport, { signal, check });
 }
 
 /** Send as the selected node, retaining a discoverable recovery file before HTTP. */
@@ -161,7 +172,7 @@ export async function sendToPeer({ registryFile, nodeAddress, keyFile, textFile,
     } catch { fail('invalid_input'); }
     try { await saveNew(outputFile, saved); }
     catch { fail('save_failed'); }
-    return request(saved, 'send', transport);
+    return submitSavedPeerJob(saved, { transport });
 }
 
 /** Reuse the original destination, signatures, ID and deadline without loading a key. */
@@ -178,15 +189,17 @@ export function verifyPeerPublication(saved, { transactionHash, cid }, settings,
 }
 
 /** Observe one saved job, without a new signature or submission. */
-export async function loggedPeerJobStatus(savedFile, settings, { signal, checkSaved } = {}) {
+export async function loggedPeerJobStatus(savedFile, settings, { signal, checkSaved, check, transport } = {}) {
     let config;
     try { config = structuredClone(settings); ledgerEvidenceSettings(config); }
     catch { fail('invalid_evidence_settings'); }
     const saved = await loadSaved(savedFile);
     // A scheduled caller can bind the saved destination and text before showing its signed job to that peer.
     checkSaved?.(saved);
-    const reported = await request(saved, 'status', undefined, { evidence: true, signal });
+    const reported = await request(saved, 'status', transport, { evidence: true, signal, check });
     if (reported.execution !== 'logged') return { reported, evidence: { status: 'not_checked' } };
+    check?.();
+    signal?.throwIfAborted();
     const evidence = await verifyPeerPublication(saved, reported, config, signal);
     // An expected byte digest alone cannot bind a non-raw CID to the retrieved bytes.
     if (evidence.status === 'verified' && evidence.checks.cidBinding !== 'verified') {

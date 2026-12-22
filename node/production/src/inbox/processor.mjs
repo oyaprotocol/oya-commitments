@@ -1,6 +1,6 @@
 import { publishSignedMessage } from '@oyaprotocol/messages';
 import { createTransactionPreparer, decodeLedgerEvent, encodeLedgerCall, ethGetTransactionReceipt,
-    ethSendRawTransaction, ethWaitForTransactionReceipt, requestEthereumJsonRpc } from '@oyaprotocol/ethereum';
+    ethSendRawTransaction, ethWaitForTransactionReceipt, parseTransactionQuantity, requestEthereumJsonRpc } from '@oyaprotocol/ethereum';
 import { hasBytecode } from '../bytecode.mjs';
 import { executionIdentity, validateJob, validateTransaction } from './protocol.mjs';
 
@@ -32,7 +32,26 @@ export async function logCheckpointedCid({ cid, transaction, config, signer, sav
     const identity = executionIdentity(config, signer?.address);
     await checkLedger(config, fetch, signal);
     if (!transaction) {
-        const prepare = createTransactionPreparer({ config: config.rpc, fetch, chainId: config.chainId, signer, limits: config.limits });
+        // A transaction checkpoint requires reconciliation indefinitely. Keep unfunded jobs
+        // on the bounded retry path even when the provider would return a gas estimate.
+        const { result } = await requestEthereumJsonRpc({ config: config.rpc, fetch, method: 'eth_getBalance',
+            params: [identity.nodeAddress, 'pending'], signal });
+        const balance = parseTransactionQuantity(result, 'eth_getBalance result');
+        function insufficientFunds() {
+            log({ event: 'ledger_unfunded', requestId, cid });
+            throw new Error('Node has insufficient gas balance.');
+        }
+        if (balance === 0n) insufficientFunds();
+        // Only the preparer knows the buffered gas limit and fee for this specific call.
+        const checkedSigner = {
+            address: signer.address,
+            signTransaction(tx, operationSignal) {
+                if (balance < tx.value + tx.gasLimit * tx.maxFeePerGas) insufficientFunds();
+                return signer.signTransaction(tx, operationSignal);
+            },
+        };
+        const prepare = createTransactionPreparer({ config: config.rpc, fetch, chainId: config.chainId,
+            signer: checkedSigner, limits: config.limits });
         const prepared = await prepare({ to: config.ledgerContract, data: encodeLedgerCall(cid), value: 0n, signal });
         transaction = { rawTransaction: prepared.rawTransaction, transactionHash: prepared.transactionHash };
         // Only a durable, acknowledged checkpoint permits a subsequent broadcast.

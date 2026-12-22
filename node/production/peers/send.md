@@ -155,7 +155,7 @@ docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
   --entrypoint node "$OYA_NODE_IMAGE" /app/src/peers/client.mjs status /peer/saved.json
 ```
 
-Change `status` to `retry` only after deciding to resubmit the same request. Older images lack this entrypoint. Upgrading a bundle containing this guide requires an updated reviewed upgrader that allows `peers/send.md`.
+Change `status` to `retry` only after deciding to resubmit the same request.
 
 ## Reuse from automation
 

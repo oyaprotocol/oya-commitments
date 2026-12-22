@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { fetchDirectory } from './peer-directory.mjs';
@@ -116,7 +117,7 @@ function serve(profile) {
     server.listen(0, '127.0.0.1', () => console.log(`http://127.0.0.1:${server.address().port}/`));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
     const args = process.argv.slice(2);
     if (args.length !== 2 || args[0] !== '--profile' || !args[1]) {
         console.error('Usage: operator-view.mjs --profile FILE');

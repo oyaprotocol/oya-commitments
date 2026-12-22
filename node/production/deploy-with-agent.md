@@ -1,25 +1,78 @@
 # Deploy a local Oya node with an agent
 
-Check an existing node with [key-free host status](operator-status.md), using a private profile and Node.js 24+.
+- **[Agent-first](#task-to-give-your-agent)** — Copy a prompt into your coding agent. It can help you choose hosting and walk you through setup.
+- **[Human-first](run-locally.md)** — Follow the commands yourself to set up the local worker and [host the inbox](host-inbox.md).
+- **[Upgrade an existing node to Sepolia](#upgrade-and-switch-to-sepolia)** — Give your agent one instruction for both hosts.
 
-For opt-in signed publication requests between registered nodes, see [peer reception](peers/receive.md). Enabling an installed registry grants all its members ordinary publication authority.
+## Upgrade and switch to Sepolia
 
-Start here to have a coding agent set up your first Oya node. The default is **Sepolia Ledger mode**: Oya and Kubo (the IPFS service) run on your device, while an HTTPS inbox and PostgreSQL store incoming work on a host you choose. The worker polls the inbox, verifies authorized signatures, publishes to IPFS, then logs each CID to the [deployed Sepolia Ledger](README.md#deployed-sepolia-ledger). A sender must sign messages with an address approved by both the inbox and worker.
+An ordinary upgrade keeps the current mode. If you request an upgrade **and** a switch from IPFS-only to Sepolia, the agent handles both hosts without asking you to confirm the switch again.
 
-The worker needs an approved RPC and a dedicated node signer funded with Sepolia ETH, separate from the message-signing client key. Explicit IPFS-only operation is also available. For manual setup, use [Run locally](run-locally.md).
+This example authorizes ongoing logging for one local sender and one public test. It uses an existing funded node key and caps [execution gas](gas-policy.md) at 0.006 Sepolia ETH per transaction. Adjust the sender, limits and test permission before sending it.
+
+```text
+Follow node/production/upgrade-node.md to upgrade my IPFS-only node on both
+hosts to the latest verified release and switch it to Sepolia. Use the default
+Sepolia RPC and Ledger, my existing node key and only my local sender.
+Log that sender's messages with a gas limit of 200,000 and a fee cap of
+30 gwei per gas. Send one public test, verify delivery and leave one worker
+running.
+```
+
+The agent uses your private installation record and asks only for missing access, inputs or actions outside your instructions. The [switch procedure](upgrade-node.md#switch-from-ipfs-only-to-sepolia) keeps your node and its data. The inbox needs a new target name because the old name is tied to IPFS-only processing. The agent updates the inbox, worker and local sending instructions together. Other senders need the new name for future requests.
+
+For [daily Mycelium checks](peers/README.md#run-the-local-mycelium-day-check-on-a-designated-worker), include that request and permission for daily signals in the same instruction. The selected image must designate the node signer with the new target and matching inbox URL. Include the node signer among permitted senders for its self-test.
 
 ## Quick start
 
-1. **Make Docker available on your local device.** The agent can check Docker, existing installations, and compatibility before changing anything. It needs permission to run local commands and administer the selected inbox host.
-2. **Choose hosting and a hostname, or give a budget and ask for options.** You can reuse a Linux server or authorize a new one. A free hostname or your own domain works. Account signup, billing verification, and MFA happen in your own trusted interfaces.
-3. **Open a current checkout of this repository in your coding agent and paste the task below.** Fill in what you know; mark missing inputs as undecided. The checkout supplies current instructions and helpers; the current released image and bundle include the Sepolia defaults.
-4. **Provide access through secure credential references when needed.** Use [What you supply](#what-you-supply) and [Keychain and runtime secrets](#keychain-and-runtime-secrets-are-different). Share item names or protected file paths, never secret values in chat. The agent generates application credentials during setup.
-5. **Have the agent verify delivery and leave operating instructions.** Within the authorized broadcast scope, completion means an authorized message queues while the worker is stopped, publishes after it resumes, logs its CID with a verified Ledger receipt, and can be retrieved by that CID. Explicit IPFS-only operation skips the Ledger check. The full [acceptance checks](#acceptance-before-handoff) also cover unauthorized senders, restarts, and backup restoration.
+Your computer runs a **worker** that checks signed messages from senders you approve. It uses Kubo to publish each message to IPFS, a file-sharing network. You can retrieve the message using its content identifier (CID).
+
+A separate **inbox** receives messages over HTTPS and stores them in PostgreSQL. It keeps accepting messages while your computer sleeps. When your computer wakes and the worker is running again, it picks up queued messages that haven't expired.
+
+Start Docker with Compose 2.30 or newer on your Mac or Linux computer. For the inbox, you can use an existing Linux server and hostname or ask the agent for options within your monthly budget.
+
+| Mode | What you need in addition to a sender key | Successful test |
+| --- | --- | --- |
+| Sepolia Ledger (default) | An approved Ethereum connection (RPC) and a separate local node key funded with Sepolia test ETH | `logged` with a verified receipt for the CID on the [Sepolia Ledger](README.md#deployed-sepolia-ledger) |
+| IPFS-only | No Ethereum connection, node key or gas required | `published` with a CID |
+
+For full participation in the public testnet, we recommend [accepting daily checks from designated Mycelium senders](peers/README.md#identify-mycelium-senders). Ask your agent to show you the addresses before you decide. Each approved sender can submit ordinary publication jobs that use your Sepolia gas in Ledger mode. [Enabling the whole registry](peers/receive.md) grants that permission to every listed address.
 
 ## Task to give your agent
 
+1. [Verify and extract the download](release-image.md#published-deployment-release). It includes the setup guides.
+2. Open the folder containing `node/production/` in a coding agent that can run local commands. If you want to use the optional [deployment skill](https://github.com/oyaprotocol/oya-commitments/blob/main/skills/deploy-node/SKILL.md), open a repository checkout instead.
+3. Paste the prompt below as written. You can decide on hosting and permissions as you go. Share only [credential references](#keychain-and-runtime-secrets-are-different) such as Keychain item names or protected file paths. Never paste secrets into chat.
+
 ```text
-Read the repository's skills/deploy-node/SKILL.md and deployment guides.
+Help me set up an Oya Node. Read deploy-with-agent.md, run-locally.md and
+host-inbox.md in node/production/. If working from a repository checkout,
+also follow skills/deploy-node/SKILL.md.
+
+Check compatibility and preserve existing installations, keys and settings.
+Help me choose between Sepolia Ledger and IPFS-only. Ask where to host
+the inbox, which hostname to use and whose messages to accept.
+Explain ongoing costs. Use secure credential references. Ask only for
+permissions I haven't given for provisioning, costs, key generation,
+public test messages or Sepolia gas.
+
+Use the verified download and its pinned image on both hosts. From a
+checkout, use the latest stable release. Complete setup and run the guide's
+acceptance checks within the scope I approve. Report what passed and what
+remains. Leave private instructions for daily use, backups and recovery.
+```
+
+**How to tell it worked**
+
+Ask the agent to show you one signed test message with content you are willing to make public. It should stay `queued` while the worker is stopped, then reach `logged` or `published` after startup. Check that the agent retrieved the same signed message using its CID. The [full checks](#acceptance-before-handoff) also cover unauthorized senders, restarts and backup restoration.
+
+## Advanced deployment options
+
+If you already know your hosting and spending limits, use this detailed Sepolia prompt instead. Fill in the brackets or mark choices as undecided. For IPFS-only setup, use the short prompt above and specify IPFS-only.
+
+```text
+Read the guides in node/production/. In a repository checkout, also follow
+skills/deploy-node/SKILL.md.
 Deploy a Sepolia Ledger local Oya worker and a separately hosted PostgreSQL inbox.
 Use the existing deployed target documented in node/production/README.md:
 chainId 11155111, Ledger 0xe6DeB4B3c31E15DBeA0f932830e2f20Ba2EddAa3,
@@ -36,10 +89,10 @@ Credentials: [Keychain item references or protected file paths; if not ready,
 tell me which credentials and scopes I need and how to store them securely].
 Message senders: [approved public addresses, or generate a local sender key].
 Local worker credential: [Keychain on macOS, or protected runtime files].
-Inspect and preserve any existing installation, keys, and saved target identity;
-do not convert an existing IPFS-only installation. Use the matching current released image
-and bundle. Keep the node key local; configure only its
-real public address in the inbox and replace all client allowlist placeholders.
+Preserve existing keys and data. Keep the current mode unless I request a
+switch. For an upgrade with a switch, follow upgrade-node.md on both hosts.
+Use the same verified release and pinned image on both hosts. Keep the node
+key local. Configure its public address in the inbox and replace sample grants.
 Verify HTTPS, unauthorized access rejection, offline queuing, publication,
 the Ledger receipt/event, content retrieval, restart persistence, and backup
 restoration. If broadcast is not authorized, report that acceptance is incomplete.
@@ -47,11 +100,11 @@ Leave private monitoring, restart, backup, recovery, and resource records.
 Continue within this scope; ask only for missing access or scope changes.
 ```
 
-The [repository skill](https://github.com/oyaprotocol/oya-commitments/blob/main/skills/deploy-node/SKILL.md) provides the agent workflow. Detailed configuration remains in [Run locally](run-locally.md) and [Host the inbox](host-inbox.md). The current bundle includes the Keychain helper, Sepolia templates, and this guide. For explicit IPFS-only setup, replace the task's mode with `ipfs`, omit Ethereum settings in both roles, and skip node signer/funding/broadcast steps.
-
-For an existing installation, use [Verified release upgrades](upgrade-node.md) instead of repeating first-install setup. Preview both roles, preserve explicit execution settings, stop every worker before inbox replacement, and use Keychain lifecycle support when configured. Retain recovery records and reconcile transaction checkpoints before any rollback.
+For an existing installation, use [Verified release upgrades](upgrade-node.md). Follow the [Sepolia switch procedure](upgrade-node.md#switch-from-ipfs-only-to-sepolia) when requested. Retain recovery records and reconcile transaction checkpoints before any rollback.
 
 After setup, use the private handoff record for commands to monitor, send messages, stop/start, and back up your installation. Docker must be running and the local device awake to process jobs. The inbox can accept work while it is offline, subject to queue limits and job deadlines; default client jobs expire after seven days. Keychain-backed workers require the startup helper after a reboot or failure and may prompt for approval. A local IPFS pin alone does not guarantee retrieval while the device sleeps.
+
+Check an existing node with [key-free host status](operator-status.md), using a private profile and Node.js 24+.
 
 The rest of this guide is reference material for the operator and agent: [inputs](#what-you-supply), [credential storage](#keychain-and-runtime-secrets-are-different), [deployment work](#work-the-agent-performs), [acceptance](#acceptance-before-handoff), and [daily operation](#private-handoff-and-daily-operation).
 
@@ -68,7 +121,7 @@ The rest of this guide is reference material for the operator and agent: [inputs
 | Ethereum access | Approve the [default Sepolia RPC and Ledger](README.md#deployed-sepolia-ledger), or supply another approved Sepolia RPC |
 | Broadcast scope | Explicit authorization for testnet transactions and the acceptance checks' gas expenditure |
 
-Keep the node key local and put its public address into the matching inbox execution identity. Deploying a separate contract or spending blockchain funds needs its own established scope. For IPFS-only operation, configure a client signing key, allowlist, and Kubo.
+Keep the node key local and put its public address into the matching inbox execution identity. You can authorize gas expenditure and specify its limits in your deployment request. Deploying a separate contract requires explicit authorization. For IPFS-only operation, configure a client signing key, allowlist, and Kubo.
 
 One inexpensive experimental example is a Linode Nanode with 1 GiB RAM, bundled PostgreSQL, and a free DuckDNS hostname. The provider's plan API and [pricing](https://www.akamai.com/cloud/pricing/cpu) listed a $5/month base price on 2026-10-25, before taxes and usage overages. Recheck price and capacity before purchase. Paid backups and managed databases are additional choices. Measure memory, swap, disk, and queue behavior on the actual host before treating this size as adequate for a workload. An existing server, another VM provider, FreeDNS, or your own domain can use the same deployment assets.
 
@@ -103,7 +156,7 @@ The current released runtime reads application secrets from files:
 
 Use mode 0700 for private directories and 0600 for secret files, outside Git and shared or cloud-synced folders. The worker mounts only its required files read-only. These permissions restrict other users; they do **not** provide Keychain encryption or approval prompts. Programs running as the owning account, host administrators, Docker administrators, and the authorized container can access the relevant files. Read-only mounting prevents container writes; it does not conceal the secret from the application. Disk encryption, when enabled, protects a locked device but not a running application with access.
 
-For macOS operators who prefer Keychain, the current bundle includes [keychain-worker.py](scripts/keychain-worker.py) and its [Compose overlay](inbox/compose.keychain-worker.yaml). Run the commands below from the extracted bundle root containing `node/production/`, or from a current repository checkout. The helper also works with the v0.3.0 runtime, but that older bundle lacks these two files; copy both from the current release while preserving their sibling `scripts/` and `inbox/` directories if keeping an existing v0.3.0 installation. Python 3 is required on the host. The helper stores the worker token in Keychain and, optionally, the Ledger node key; sender/SSH keys and other runtime secrets retain their existing storage.
+For macOS operators who prefer Keychain, the current bundle includes [keychain-worker.py](scripts/keychain-worker.py) and its [Compose overlay](inbox/compose.keychain-worker.yaml). Run the commands below from the extracted bundle root containing `node/production/`, or from a current repository checkout. Python 3 is required on the host. The helper stores the worker token in Keychain and, optionally, the Ledger node key; sender/SSH keys and other runtime secrets retain their existing storage.
 
 The helper's `store` command accepts `worker-secrets.json` through standard input and refuses to overwrite an existing Keychain item. An agent can capture the file over authenticated SSH and pipe its bytes directly to the helper, without a local plaintext copy. The helper uses [Apple's security tool stdin interface](https://github.com/apple-oss-distributions/Security/blob/main/SecurityTool/macOS/security.1), captures its output, and disables default application trust for the new item. Never put the token itself in the shell command. For example, with an existing trusted `inbox-host` SSH alias and the actual remote private path substituted:
 
@@ -114,11 +167,18 @@ ssh inbox-host 'cat /absolute/private/inbox/worker-secrets.json' |
     --account oya-deploy --service oya-deploy-worker
 ```
 
-After sourcing the local worker's private `compose.env`, use these commands instead of plain Compose startup/stop:
+For a Keychain-backed worker, use the helper in place of plain Docker Compose commands. Source the local worker's private `compose.env` before running either command.
+
+**Start the worker**
 
 ```sh
 python3 node/production/scripts/keychain-worker.py start \
   --account oya-deploy --service oya-deploy-worker
+```
+
+**Stop the worker**
+
+```sh
 python3 node/production/scripts/keychain-worker.py stop \
   --account oya-deploy --service oya-deploy-worker
 ```
@@ -145,7 +205,7 @@ On other systems, use the operator's credential manager or protected files with 
 1. **Discover and record.** Read applicable repository instructions and maintain an ExecPlan for deployment across hosts. Inventory the selected Docker context, daemon architecture, relevant containers/volumes, ports, and installation directories. Read only necessary configuration fields; full environment and container dumps can expose secrets. Save private resource IDs, SSH identity, release, targets, paths, and completed steps so another session can resume.
 2. **Verify the release.** Download the same archive on both hosts, compare the published SHA-256 before extraction, and check the immutable image reference. Follow the [release guide](release-image.md). Use `tar -xzpf` under `umask 077` to retain readable public assets. Set the container UID/GID to match private-file ownership. The released Oya image requires Linux amd64; inspect the Docker daemon architecture and use the documented platform override on ARM. Kubo can use its native image.
 3. **Provision within scope.** Recheck provider price, region capacity, existing resource labels/IDs, and any paid add-ons before creation. After a timeout, query for an existing instance before retrying. Allow public TCP 80/443, restrict SSH to the operator's administration network, and leave PostgreSQL and health ports private. Verify the SSH host key through an authenticated provider channel; do not disable host-key verification. An authenticated cloud-init path can install a generated host key whose public half is pinned locally. Protect its private material and user data.
-4. **Configure both roles.** Follow the two role guides. Match the target, signer allowlist, and execution identity, explicitly setting the Sepolia values with older images. Replace client allowlist samples and `REPLACE_WITH_PUBLIC_NODE_ADDRESS` with approved real public addresses. Keep the node key local. Generate database credentials on the inbox host and transfer only the worker credential to the local device over authenticated SSH. The worker setting is `url`, containing the HTTPS origin. Use `databaseTls: false` only for the documented bundled private-network PostgreSQL service; a separate service needs verified TLS. Save separate private `compose.env` files for the two hosts.
+4. **Configure both roles.** Follow the two role guides. Match the target, signer allowlist and execution identity across hosts. Replace client allowlist samples and `REPLACE_WITH_PUBLIC_NODE_ADDRESS` with approved real public addresses. Keep the node key local. Generate database credentials on the inbox host and transfer only the worker credential to the local device over authenticated SSH. The worker setting is `url`, containing the HTTPS origin. Use `databaseTls: false` only for the documented bundled private-network PostgreSQL service; a separate service needs verified TLS. Save separate private `compose.env` files for the two hosts.
 5. **Preserve existing storage.** Back up an existing stopped Kubo volume before reuse. Reference it explicitly as an external volume if changing Compose projects. Never start two Kubo containers against the same repository. Preserve old keys, target identity, database volumes, and project names. Do not rerun initialization over existing secret files or use `down --volumes` to solve startup problems.
 6. **Start and verify.** Check Compose without printing it, start the inbox stack, confirm database health locally, validate public HTTPS, then perform the acceptance sequence below. Keep logs sanitized. An empty public `/` or `/healthz` response is expected: the proxy exposes only the API routes.
 

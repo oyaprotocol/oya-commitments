@@ -24,10 +24,17 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location('upgrade_node', ROOT / 'scripts/upgrade-node.py')
-assert SPEC is not None and SPEC.loader is not None
-upgrade = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(upgrade)
+
+
+def load_script(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / 'scripts' / (name + '.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+upgrade = load_script('upgrade-node')
+verifier = load_script('verify-release')
 OLD = upgrade.IMAGE_REPOSITORY + '@sha256:' + '1' * 64
 NEW = upgrade.IMAGE_REPOSITORY + '@sha256:' + '2' * 64
 CONFIG = 'sha256:' + '3' * 64
@@ -970,10 +977,10 @@ class PureTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE((Path(directory) / 'node/production/image.txt').stat().st_mode), 0o644)
             self.assertEqual(stat.S_IMODE((Path(directory) / 'node/production').stat().st_mode), 0o755)
 
-    def release_fixture(self, reference=None, tag_objects=None):
-        data = {'image.txt': (NEW + '\n').encode(),
-                'release.txt': f'Git tag: {RELEASE}\nGit commit: {COMMIT}\nImage: {NEW}\n'.encode(),
-                'oya-node-v0.4.0.tar.gz': archive()}
+    def release_fixture(self, reference=None, tag_objects=None, *, image=NEW, files=None):
+        data = {'image.txt': (image + '\n').encode(),
+                'release.txt': f'Git tag: {RELEASE}\nGit commit: {COMMIT}\nImage: {image}\n'.encode(),
+                'oya-node-v0.4.0.tar.gz': archive(files)}
         metadata = {'tag_name': RELEASE, 'draft': False, 'prerelease': False,
                     'body': data['release.txt'].decode().strip() + '\nArchive SHA-256: ' + upgrade.sha(data['oya-node-v0.4.0.tar.gz']),
                     'assets': [{'name': name, 'browser_download_url': upgrade.SOURCE + '/releases/download/' + RELEASE + '/' + name,
@@ -988,6 +995,104 @@ class PureTests(unittest.TestCase):
                 return json.dumps((tag_objects or {})[url.rsplit('/', 1)[1]]).encode()
             return json.dumps(metadata).encode() if '/releases/tags/' in url else data[url.rsplit('/', 1)[1]]
         return data, metadata, fetch
+
+    def test_public_release_check_uses_only_public_data_and_removes_downloads(self):
+        config = json.dumps({'os': 'linux', 'architecture': 'amd64', 'config': {'Labels': LABELS}}).encode()
+        config_digest = 'sha256:' + upgrade.sha(config)
+        manifest = json.dumps({'config': {'digest': config_digest}}).encode()
+        image = upgrade.IMAGE_REPOSITORY + '@sha256:' + upgrade.sha(manifest)
+        files = dict.fromkeys(upgrade.PUBLIC_FILES, b'fixture')
+        files['node/production/image.txt'] = image.encode()
+        _, metadata, github = self.release_fixture(image=image, files=files)
+        metadata['body'] = 'Highlights\nSecond line\n\n' + metadata['body']
+
+        def fetch(url, limit, headers=None):
+            if url.endswith('/releases/latest'):
+                return json.dumps(metadata).encode()
+            if url.startswith('https://ghcr.io/token?'):
+                return b'{"token":"fixture"}'
+            if '/manifests/' in url:
+                return manifest
+            if '/blobs/' in url:
+                return config
+            return github(url, limit, headers)
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(tempfile, 'tempdir', directory), \
+                patch.object(verifier.upgrade, 'fetch', side_effect=fetch), \
+                patch.object(subprocess, 'run', side_effect=AssertionError('unexpected subprocess')), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            notes = Path(directory) / 'notes.md'
+            notes.write_bytes(b'Highlights\r\nSecond line\r\n')
+            self.assertEqual(verifier.main(['--release', RELEASE, '--commit', COMMIT, '--notes-file', str(notes)]), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result['config'], config_digest)
+            self.assertEqual(result['image'], image)
+            self.assertEqual(result['bundle_files'], len(files))
+            self.assertEqual(list(Path(directory).iterdir()), [notes])
+
+    def test_public_release_check_distinguishes_complete_notes_from_highlights(self):
+        files = dict.fromkeys(upgrade.PUBLIC_FILES, b'fixture')
+        files['node/production/image.txt'] = NEW.encode()
+        _, metadata, github = self.release_fixture(files=files)
+        generated = 'Highlights\n\n' + metadata['body']
+
+        def fetch(url, limit, headers=None):
+            if url.endswith('/releases/latest'):
+                return json.dumps(metadata).encode()
+            return github(url, limit, headers)
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(verifier.upgrade, 'fetch', side_effect=fetch), \
+                patch.object(verifier.upgrade, 'registry_identity', return_value=CONFIG):
+            notes = Path(directory) / 'notes.md'
+            notes.write_text(generated + '\n', encoding='utf-8')
+            args = ['--release', RELEASE, '--commit', COMMIT]
+            for case, published, exact_status in [
+                ('same', generated, 0),
+                ('before', 'Extra paragraph\n\n' + generated, 1),
+                ('after', generated + '\n\nExtra paragraph', 1),
+            ]:
+                metadata['body'] = '\r\n' + published.replace('\n', '\r\n') + '\r\n'
+                for flag, status in [('--notes-file', 0), ('--exact-notes-file', exact_status)]:
+                    with self.subTest(flag=flag, case=case), contextlib.redirect_stdout(io.StringIO()), \
+                            contextlib.redirect_stderr(io.StringIO()) as errors:
+                        result = verifier.main([*args, flag, str(notes)])
+                        self.assertEqual(result, status, errors.getvalue())
+                        if status:
+                            self.assertIn('complete release notes', errors.getvalue())
+
+    def test_public_release_check_rejects_inconsistent_publication(self):
+        for fault, reason in [('commit', 'commit'), ('missing', 'file list'), ('latest', 'latest'),
+                              ('preview', 'preview'), ('notes', 'missing or changed'), ('registry', 'platform')]:
+            files = dict.fromkeys(upgrade.PUBLIC_FILES, b'fixture')
+            files['node/production/image.txt'] = NEW.encode()
+            if fault == 'missing':
+                del files['node/production/scripts/operator-view.mjs']
+            _, metadata, github = self.release_fixture(files=files)
+            latest = dict(metadata)
+            if fault == 'latest':
+                latest['tag_name'] = 'node-v0.3.1'
+            if fault == 'preview':
+                latest['body'] = 'Preview only — no release was published.\n\n' + latest['body']
+
+            def fetch(url, limit, headers=None):
+                return json.dumps(latest).encode() if url.endswith('/releases/latest') else github(url, limit, headers)
+
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory, \
+                    patch.object(tempfile, 'tempdir', directory), patch.object(verifier.upgrade, 'fetch', side_effect=fetch), \
+                    patch.object(verifier.upgrade, 'registry_identity', return_value=CONFIG) as registry, \
+                    contextlib.redirect_stderr(io.StringIO()) as errors, contextlib.redirect_stdout(io.StringIO()) as output:
+                args = ['--release', RELEASE, '--commit', '9' * 40 if fault == 'commit' else COMMIT]
+                if fault == 'registry':
+                    registry.side_effect = verifier.upgrade.UpgradeError('Image platform mismatch.')
+                if fault == 'notes':
+                    notes = Path(directory) / 'notes.md'
+                    notes.write_text('Changed highlights')
+                    args.extend(['--notes-file', str(notes)])
+                self.assertEqual(verifier.main(args), 1)
+                self.assertIn(reason, errors.getvalue())
+                self.assertNotIn('Changed highlights', errors.getvalue())
+                self.assertEqual(output.getvalue(), '')
+                self.assertFalse(list(Path(directory).glob('oya-verify-release-*')))
 
     def test_release_tag_commit_must_match_manifest_before_extraction(self):
         for annotated in [False, True]:
@@ -1104,6 +1209,245 @@ class PureTests(unittest.TestCase):
             wrong = dict(release, image=NEW)
             with self.assertRaisesRegex(upgrade.UpgradeError, 'digest mismatch'):
                 upgrade.registry_identity(wrong, 'linux/amd64')
+
+
+class SepoliaSwitchTests(unittest.TestCase):
+    def setUp(self):
+        self.switch = load_script('switch-to-sepolia')
+        self.node = '0x' + 'a1' * 20
+        self.client = '0x' + 'b2' * 20
+        self.ledger = dict(mode='ledger', chainId=11155111, ledgerContract=self.switch.LEDGER)
+        self.assertIn(self.switch.LEDGER, (ROOT / 'src/defaults.mjs').read_text().lower())
+
+    def test_operator_selects_target_signers_and_limits(self):
+        for name, gas, fee in [('orchard', 89000, 17), ('linden', 250000, 40000000000)]:
+            with self.subTest(name=name):
+                node = dict(mode='ipfs', allowedSigners=[self.client])
+                route = dict(target=name, url='https://inbox.example.invalid')
+                old = {'node.json': node, 'worker.json': route}
+                new = {'node.json': dict(node, **self.ledger, gasLimit=gas, maxFeePerGasWei=str(fee)),
+                       'worker.json': dict(route, target=name + '-next')}
+                ceilings = dict(gas_limit=gas, fee_cap=fee)
+                check = self.switch.check_settings
+                self.assertEqual(check('worker', old, new, self.node, **ceilings), (name, name + '-next'))
+                for low in [dict(gas_limit=gas-1, fee_cap=fee), dict(gas_limit=gas, fee_cap=fee-1)]:
+                    with self.assertRaises(self.switch.upgrade.UpgradeError):
+                        check('worker', old, new, self.node, **low)
+                new['node.json']['allowedSigners'] = [self.client, self.node]
+                with self.assertRaises(self.switch.upgrade.UpgradeError):
+                    check('worker', old, new, self.node, **ceilings)
+                check('worker', old, new, self.node, grant_self=True, **ceilings)
+
+    def test_inbox_rejects_target_reuse_and_unapproved_grants(self):
+        before = dict(target='orchard', execution={'mode': 'ipfs'}, allowedSigners=[self.client], databaseTls=False)
+        after = dict(before, target='orchard-next', execution=dict(self.ledger, nodeAddress=self.node))
+        def check(candidate):
+            return self.switch.check_settings('inbox', {'inbox.json': before}, {'inbox.json': candidate}, self.node)
+        self.assertEqual(check(after), ('orchard', 'orchard-next'))
+        for change in [dict(target='orchard'), dict(allowedSigners=[self.node]), dict(peers={}),
+                       dict(execution=dict(after['execution'], chainId=1)), dict(databaseTls=True)]:
+            with self.assertRaises(self.switch.upgrade.UpgradeError):
+                check(dict(after, **change))
+
+    def test_private_settings_in_a_checkout_are_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            settings = root / 'private'
+            settings.mkdir(mode=0o700)
+            self.switch.private_directory(settings)
+            (root / '.git').touch()
+            with self.assertRaisesRegex(self.switch.upgrade.UpgradeError, 'outside Git'):
+                self.switch.private_directory(settings)
+
+    def test_switch_preflight_rejects_unresolved_attempts_on_either_host(self):
+        switch = self.switch
+        with tempfile.TemporaryDirectory() as folder, patch.object(switch, 'remote') as remote:
+            root = Path(folder)
+            recovery = root / '.oya-upgrades'
+            recovery.mkdir(mode=0o700)
+            marker = recovery / 'active.json'
+            marker.write_text('existing attempt')
+            for role in ['inbox', 'worker', 'both']:
+                for action in ['preview', 'apply']:
+                    args = self.pair(action)
+                    args.directory = args.candidate = root
+                    args.role = role
+                    with self.subTest(role=role, action=action), self.assertRaisesRegex(
+                            switch.upgrade.UpgradeError, 'Unresolved'):
+                        (switch.both if role == 'both' else switch.run)(args)
+            remote.assert_not_called()
+            self.assertEqual(marker.read_text(), 'existing attempt')
+            self.assertEqual(list(recovery.iterdir()), [marker])
+
+    @contextlib.contextmanager
+    def worker_fixture(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.ExitStack() as stack:
+            root = Path(folder)
+            candidate = root / 'candidate'
+            candidate.mkdir(mode=0o700)
+            paths = dict(OYA_LOCAL_DIR=str(root), OYA_BUNDLE_DIR=str(candidate),
+                         COMPOSE_PROJECT_NAME='private-project-marker', COMPOSE_FILE=str(root / 'config.yaml'))
+            for directory, pin, name, settings in [
+                (root, OLD, 'private-target-marker', dict(mode='ipfs')),
+                (candidate, NEW, 'new-target-marker', dict(self.ledger, gasLimit=50000, maxFeePerGasWei='11')),
+            ]:
+                exports = dict(paths, OYA_NODE_IMAGE=pin)
+                (directory / 'compose.env').write_text(''.join(f'export {k}={shlex.quote(v)}\n' for k, v in exports.items()))
+                (directory / 'worker.json').write_text(json.dumps(dict(target=name, url='https://inbox.example.invalid')))
+                (directory / 'node.json').write_text(json.dumps(dict(settings, allowedSigners=[self.client])))
+            args = argparse.Namespace(action='preview', role='worker', directory=root, candidate=candidate,
+                                      node_address=self.node, grant_self=False, max_gas=50000, max_fee_per_gas_wei=11)
+            tools = self.switch.upgrade
+            stack.enter_context(patch.dict(os.environ, {}, clear=True))
+            stack.enter_context(patch.object(tools, 'json_command', return_value=[{'RepoDigests': [NEW]}]))
+            stack.enter_context(patch.object(tools, 'verify_stopped'))
+            stack.enter_context(patch.object(tools, 'render', return_value={
+                'name': 'fixture', 'services': {'ipfs': {}, 'node': {'image': NEW, 'command': []}}}))
+            yield args
+
+    def test_preview_uses_fake_docker_and_keeps_private_identifiers_out_of_output(self):
+        with self.worker_fixture() as args, contextlib.redirect_stdout(io.StringIO()) as output:
+            root = args.directory
+            self.switch.run(args)
+            for value in ('marker', self.node, self.client, str(root), 'example.invalid'):
+                self.assertNotIn(value, output.getvalue())
+            self.assertFalse((root / '.oya-upgrades').exists())
+            args.expected_policy = '0' * 64
+            with self.assertRaisesRegex(self.switch.upgrade.UpgradeError, 'Hosts disagree'):
+                self.switch.run(args)
+            self.assertFalse((root / '.oya-upgrades').exists())
+
+    def test_remote_failure_preserves_locked_worker_backup_and_leaves_settings_unchanged(self):
+        with self.worker_fixture() as args, contextlib.redirect_stdout(io.StringIO()):
+            root, tools = args.directory, self.switch.upgrade
+            args.action, args.inbox_ready = 'apply', 'new-target-marker'
+            def remote_failure():
+                recovery = root / '.oya-upgrades'
+                marker = json.loads((recovery / 'active.json').read_bytes())
+                attempt = recovery / marker['attempt']
+                self.assertEqual((attempt / 'worker.json').read_bytes(), (root / 'worker.json').read_bytes())
+                with self.assertRaisesRegex(tools.UpgradeError, 'Another upgrade'):
+                    tools.Journal(root, 'worker', NEW)
+                raise tools.UpgradeError('remote failed')
+            with self.assertRaisesRegex(tools.UpgradeError, 'remote failed'):
+                self.switch.run(args, switch_remote_inbox=remote_failure)
+            self.assertEqual(json.loads((root / 'worker.json').read_bytes())['target'], 'private-target-marker')
+            self.assertTrue((root / '.oya-upgrades/active.json').exists())
+
+    def test_policy_compares_targets_signers_and_pin_without_requiring_identical_grant_order(self):
+        inputs = [('orchard', 'orchard-next'), self.node, [self.client, self.node], NEW]
+        policy = self.switch.policy
+        digest = policy(*inputs)
+        self.assertEqual(digest, policy(inputs[0], self.node.upper(), [self.node, self.client], NEW))
+        for index, value in enumerate([('orchard', 'different'), self.client, [self.client], OLD]):
+            changed = list(inputs)
+            changed[index] = value
+            self.assertNotEqual(digest, policy(*changed))
+
+    def pair(self, action):
+        return argparse.Namespace(action=action, role='both', ssh_wrapper=Path('trusted-ssh'),
+                                  inbox_scripts=Path('scripts directory'), inbox_directory=Path('private/inbox'),
+                                  inbox_candidate=Path('candidate inbox'), candidate=Path('candidate worker'),
+                                  node_address=self.node, workers_stopped=action == 'apply', grant_self=True)
+
+    def test_ssh_comparison_rejects_a_different_helper_before_invoking_remote_python(self):
+        switch = self.switch
+        with patch.object(switch.upgrade, 'command', return_value=b'wrong  helper') as command:
+            with self.assertRaisesRegex(switch.upgrade.UpgradeError, 'checksums'):
+                switch.remote(self.pair('preview'), 'preview', 'f' * 64, 'orchard')
+            command.assert_called_once()
+            self.assertEqual(shlex.split(command.call_args.args[0][1]), [
+                'sha256sum', '--', 'scripts directory/upgrade-node.py', 'scripts directory/switch-to-sepolia.py'])
+
+    def test_remote_invocation_quotes_paths_and_withholds_remote_output(self):
+        switch = self.switch
+        args = self.pair('preview')
+        args.inbox_candidate = Path("operator's private directory; hostname")
+        hashes = ''.join(upgrade.sha((ROOT / 'scripts' / name).read_bytes()) + '  ' + name + '\n'
+                         for name in ['upgrade-node.py', 'switch-to-sepolia.py']).encode()
+        with patch.object(switch.upgrade, 'command', side_effect=[
+                hashes, b'inbox IPFS to Sepolia, image sha256:...\nprivate-banner-marker']) as command, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            switch.remote(args, 'preview', 'f' * 64, 'orchard')
+            remote = shlex.split(command.call_args.args[0][1])
+            self.assertEqual(remote[remote.index('--candidate') + 1], str(args.inbox_candidate))
+            self.assertEqual(remote[remote.index('--expected-policy') + 1], 'f' * 64)
+            self.assertNotIn('apply', remote)
+            self.assertEqual(output.getvalue(), '')
+
+    def test_both_hosts_repeat_preview_before_apply_and_recheck_inbox_before_worker_install(self):
+        switch = self.switch
+        preview = ['local preview', 'remote preview', 'https']
+        apply = preview + ['remote apply', 'remote status', 'https', 'local apply']
+        for action, fail_at, expected in [('preview', None, preview), ('apply', None, apply),
+                                          ('apply', 'remote preview', preview[:2]),
+                                          ('apply', 'remote status', apply[:5])]:
+            events = []
+            def record(event):
+                events.append(event)
+                if event == fail_at:
+                    raise switch.upgrade.UpgradeError('simulated mismatch')
+                return 'f' * 64, ('orchard', 'orchard-next')
+            with self.subTest(action=action, failure=fail_at), contextlib.ExitStack() as stack:
+                def local(arg, *, switch_remote_inbox=None):
+                    if switch_remote_inbox:
+                        switch_remote_inbox()
+                    return record('local ' + arg.action)
+                stack.enter_context(patch.object(switch, 'run', side_effect=local))
+                stack.enter_context(patch.object(switch, 'read_private', return_value=b'{"url":"https://inbox.invalid"}'))
+                stack.enter_context(patch.object(switch, 'remote', side_effect=lambda _, step, *a: record('remote ' + step)))
+                stack.enter_context(patch.object(switch, 'check_https', side_effect=lambda _: record('https')))
+                stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                if fail_at:
+                    with self.assertRaises(switch.upgrade.UpgradeError):
+                        switch.both(self.pair(action))
+                else:
+                    switch.both(self.pair(action))
+                self.assertEqual(events, expected)
+
+    def test_public_probe_requires_private_health_and_unauthenticated_worker_rejection(self):
+        switch = self.switch
+        for codes in [(404, 401), (200, 401), (404, 200), (404, 302)]:
+            with self.subTest(codes=codes), patch.object(switch.http.client, 'HTTPSConnection') as connect:
+                connect.return_value.getresponse.side_effect = [argparse.Namespace(status=c) for c in codes]
+                if codes == (404, 401):
+                    switch.check_https('https://inbox.invalid')
+                    calls = connect.return_value.request.call_args_list
+                    self.assertEqual([call.args for call in calls], [('GET', '/healthz'), ('POST', '/v1/worker/inspect')])
+                    self.assertTrue(all('Authorization' not in call.kwargs['headers'] for call in calls))
+                else:
+                    with self.assertRaises(switch.upgrade.UpgradeError):
+                        switch.check_https('https://inbox.invalid')
+
+    def test_health_requires_expected_target_and_running_mycelium_on_designated_worker(self):
+        switch = self.switch
+        live = dict(Config=dict(Image=NEW, Cmd=['--mycelium-days']), State=dict(Running=True, Health=dict(Status='healthy')))
+        worker = dict(self.ledger, role='worker', target='orchard', nodeAddress=self.node, status='idle',
+                      lastPollAt='2026-01-01T00:00:00.000Z', mycelium='running')
+        with patch.object(switch.upgrade, 'inventory', return_value={'node': live}), \
+                patch.object(switch.http.client, 'HTTPConnection') as connect:
+            response = connect.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = json.dumps(worker).encode()
+            switch.check_health(dict(OYA_NODE_IMAGE=NEW), 'worker', 'orchard', self.node)
+            for change in [dict(nodeAddress=self.client), dict(mycelium='interrupted'), dict(target='other')]:
+                response.read.return_value = json.dumps(dict(worker, **change)).encode()
+                with self.assertRaises(switch.upgrade.UpgradeError):
+                    switch.check_health(dict(OYA_NODE_IMAGE=NEW), 'worker', 'orchard', self.node)
+
+    def test_new_arrival_at_shutdown_blocks_backup_and_install(self):
+        switch = self.switch
+        with contextlib.ExitStack() as stack:
+            for name in ['compose', 'verify_stopped', 'backup_database']:
+                stack.enter_context(patch.object(switch.upgrade, name))
+            stack.enter_context(patch.object(switch, 'snapshot', return_value={
+                'old_ipfs': True, 'new_exists': False, 'pending': 1}))
+            journal = unittest.mock.Mock()
+            install = unittest.mock.Mock()
+            with self.assertRaisesRegex(switch.upgrade.UpgradeError, 'queue still active'):
+                switch.switch_inbox({}, {}, ('orchard', 'orchard-next'), journal, install)
+            switch.upgrade.backup_database.assert_not_called()
+            install.assert_not_called()
 
 
 if __name__ == '__main__':
