@@ -9,13 +9,13 @@ RELAY = '/ip4/147.75.1.2/tcp/4001/p2p/R/p2p-circuit/p2p/X'
 
 
 class OyaIpfsCheckTest(unittest.TestCase):
-    def run_check(self, addresses):
+    def run_check(self, addresses, docker_status=0):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'bin').mkdir()
             (root / 'addresses').write_text(''.join(f'{a}\n' for a in addresses))
             docker = root / 'bin/docker'
-            docker.write_text(f'#!/bin/bash\ncat "{root}/addresses"\n')
+            docker.write_text(f'#!/bin/bash\ncat "{root}/addresses"\nexit {docker_status}\n')
             docker.chmod(0o755)
             (root / 'compose.env').write_text('export OYA_HTTP_PORT=8787\n')
             env = {**os.environ, 'PATH': f'{root}/bin:{os.environ["PATH"]}', 'OYA_ENV': str(root / 'compose.env')}
@@ -29,6 +29,12 @@ class OyaIpfsCheckTest(unittest.TestCase):
         result = self.run_check([])
         self.assertEqual(result.returncode, 2)
         self.assertIn('Inconclusive', result.stdout)
+
+    def test_docker_failure_is_inconclusive_not_a_public_address(self):
+        # Exit 1 is reserved for "a public address was seen". A daemon we cannot read is "can't tell".
+        result = self.run_check([], docker_status=1)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('Inconclusive: could not read Kubo addresses', result.stderr)
 
     def test_relay_with_dns_name_is_inconclusive(self):
         result = self.run_check([RELAY, '/dns4/home.example/tcp/4001/p2p/X'])

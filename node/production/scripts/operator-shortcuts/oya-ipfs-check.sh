@@ -3,8 +3,9 @@
 # Usage: oya-ipfs-check.sh
 # Lists announced addresses and flags any direct public IP address (one not
 # reached through a /p2p-circuit relay).
-# Exit codes: 0 none found, 1 direct public IP found, 2 inconclusive (no addresses,
-# or addresses such as DNS names that cannot be classified without a lookup).
+# Exit codes: 0 none found, 1 direct public IP found, 2 inconclusive (Kubo could not
+# be read, no addresses, or addresses such as DNS names that cannot be classified
+# without a lookup). Exit 1 always means a public address was actually seen.
 # Peers that connect directly can still see the connecting address; this only
 # checks what Kubo announces.
 # Settings: OYA_ENV points to the saved compose.env
@@ -14,7 +15,7 @@ OYA_ENV="${OYA_ENV:-$HOME/oya-private/local-inbox-node/compose.env}"
 [ -r "$OYA_ENV" ] || { echo "Cannot read $OYA_ENV. Set OYA_ENV to your saved compose.env." >&2; exit 2; }
 # shellcheck source=/dev/null
 . "$OYA_ENV"
-ADDRS="$(docker compose exec -T ipfs ipfs id -f='<addrs>\n')" || { echo "IPFS is not running." >&2; exit 1; }
+ADDRS="$(docker compose exec -T ipfs ipfs id -f='<addrs>\n')" || { echo "⚠️ Inconclusive: could not read Kubo addresses. Is IPFS running?" >&2; exit 2; }
 printf '%s\n' "$ADDRS" | python3 -c '
 import ipaddress, sys
 direct, unknown, relay, private = [], [], 0, 0
