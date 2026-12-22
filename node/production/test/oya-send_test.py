@@ -2,13 +2,16 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 
 SCRIPT = Path(__file__).parents[1] / 'scripts/operator-shortcuts/oya-send.sh'
 
 
 class OyaSendTest(unittest.TestCase):
-    def run_send(self, submit_status, status_output):
+    def run_send(self, submit_status, status_output, status_command=None):
+        # status_command replaces the default stub line for `status` (which prints status_output).
+        status_line = status_command or f'printf %s {status_output!r}; exit 0'
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'bin').mkdir()
@@ -20,7 +23,7 @@ class OyaSendTest(unittest.TestCase):
                               'case " $* " in\n'
                               '  *" prepare "*) exit 0 ;;\n'
                               f'  *" submit "*) exit {submit_status} ;;\n'
-                              f'  *" status "*) printf %s {status_output!r}; exit 0 ;;\n'
+                              f'  *" status "*) {status_line} ;;\n'
                               'esac\n')
             docker.chmod(0o755)
             (root / 'compose.env').write_text(
@@ -40,6 +43,16 @@ class OyaSendTest(unittest.TestCase):
         self.assertIn('Signed job saved:', result.stdout)
         self.assertIn('same signed file', result.stdout)
         self.assertNotIn('Submitted.', result.stdout)
+
+    def test_stalled_status_check_stops_at_the_deadline(self):
+        # A status call that hangs far past the 2-second limit must not keep the operator waiting.
+        started = time.monotonic()
+        result = self.run_send(0, '', status_command='exec sleep 30')
+        elapsed = time.monotonic() - started
+        self.assertEqual(result.returncode, 3)
+        self.assertIn('Publication not confirmed', result.stdout)
+        self.assertIn('same signed file', result.stdout)
+        self.assertLess(elapsed, 8)
 
     def test_logged_status_exits_zero(self):
         result = self.run_send(0, '{"status": "logged"}')
