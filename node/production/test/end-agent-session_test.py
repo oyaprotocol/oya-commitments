@@ -10,7 +10,10 @@ ACCOUNT = subprocess.run(['id', '-un'], capture_output=True, text=True).stdout.s
 
 
 class EndAgentSessionTest(unittest.TestCase):
-    def run_cleanup(self, answer, running=False, login_items_fail=False, check=None):
+    def run_cleanup(self, answer, running=False, login_items_fail=False, check=None, pgrep_status=None):
+        # pgrep_status overrides the stub's exit code (0 found, 1 not found, 3 internal error).
+        if pgrep_status is None:
+            pgrep_status = 0 if running else 1
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
@@ -22,7 +25,7 @@ class EndAgentSessionTest(unittest.TestCase):
         stubs = {
             'uname': 'echo Darwin',
             'pkill': 'exit 0',
-            'pgrep': 'exit 0' if running else 'exit 1',
+            'pgrep': f'exit {pgrep_status}',
             'sleep': 'exit 0',
             'osascript': ('case "$*" in *"login item"*) exit 1 ;; esac; exit 0' if login_items_fail
                           else 'case "$*" in *"login item"*) echo "" ;; esac; exit 0'),
@@ -48,6 +51,16 @@ class EndAgentSessionTest(unittest.TestCase):
         result, app_data = self.run_cleanup(ACCOUNT, running=True)
         self.assertEqual(result.returncode, 1)
         self.assertTrue(app_data.exists())
+
+    def test_failed_process_check_deletes_nothing(self):
+        for status in (2, 3):
+            with self.subTest(pgrep_status=status):
+                result, app_data = self.run_cleanup(ACCOUNT, pgrep_status=status)
+                self.assertEqual(result.returncode, 1)
+                self.assertTrue((app_data / 'session').exists())
+                self.assertIn('Could not verify that Claude stopped', result.stdout)
+                self.assertIn('Nothing was deleted', result.stdout)
+                self.assertNotIn('local app data removed', result.stdout)
 
     def test_success_reports_local_removal_and_failed_inspection(self):
         result, app_data = self.run_cleanup(ACCOUNT, login_items_fail=True)

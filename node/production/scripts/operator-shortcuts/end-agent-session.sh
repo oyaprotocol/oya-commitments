@@ -26,9 +26,14 @@ printf 'Type this account name (%s) to continue: ' "$ACCOUNT"; read -r ANSWER
 
 osascript -e 'quit app "Claude"' >/dev/null 2>&1; sleep 3
 pkill -x -u "$(id -u)" Claude 2>/dev/null; sleep 1
-if pgrep -x -u "$(id -u)" Claude >/dev/null; then
-  echo "❌ Claude is still running in this account. Nothing was deleted. Quit it and run this again."; exit 1
-fi
+# pgrep: 0 = found, 1 = not found, anything else = the check itself failed.
+# Only "not found" allows the delete below.
+pgrep -x -u "$(id -u)" Claude >/dev/null 2>&1; RUNNING=$?
+case "$RUNNING" in
+  1) ;;
+  0) echo "❌ Claude is still running in this account. Nothing was deleted. Quit it and run this again."; exit 1 ;;
+  *) echo "❌ Could not verify that Claude stopped (pgrep status $RUNNING). Nothing was deleted."; exit 1 ;;
+esac
 rm -rf "$APP_DATA"
 if [ -e "$APP_DATA" ]; then
   echo "❌ Could not remove $APP_DATA."; exit 1
