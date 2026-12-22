@@ -1,0 +1,163 @@
+# Replicate logged Oya messages between Kubo nodes
+
+This ExecPlan is a living document. Maintain it according to [PLANS.md](../PLANS.md). The proposed first release is an opt-in Sepolia pilot.
+
+## Purpose / Big Picture
+
+A publisher should be able to go offline after another node has copied its message. Someone with only the Ledger record should still be able to retrieve the exact signed bytes by their original IPFS content identifier (CID).
+
+Consider three nodes with separate disks. A publishes a message and logs its CID once. B discovers the event, fetches the message from A, verifies it and pins it in B's Kubo repository. A goes offline. C starts with an empty repository and retrieves the same bytes from B. The Ledger still has one event. This is the release acceptance test.
+
+Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-content-providers/) keeps a connection available, Bitswap transfers requested blocks, and a [pin](https://docs.ipfs.tech/how-to/pin-files/) tells the local daemon to retain a block across garbage collection. Oya decides **which CIDs to request and keep**. Each participating operator controls their own disk and peer connections.
+
+## Progress
+
+- [x] 2026-12-22 02:55Z — Inspected the production worker, registry, Ledger discovery, retention, verification and Kubo packaging on `75c927c`.
+- [x] 2026-12-22 02:57Z — Ran the existing focused tests and checked the Kubo CLI's peering behavior.
+- [x] 2026-12-22 03:00Z — Prepared five proposed implementation milestones and their acceptance tests for review.
+- [ ] M1 — Prove direct transfer, pin survival and retrieval after publisher shutdown in an isolated fixture.
+- [ ] M2 — Validate optional peer routes and restore approved connections after restart.
+- [ ] M3 — Discover eligible events and durably record work and gaps.
+- [ ] M4 — Verify, pin, audit and repair signed messages under a storage budget.
+- [ ] M5 — Package the service, document operation and pass the outage and recovery tests.
+
+## Surprises & Discoveries
+
+- [Range retention](../node/production/src/retain-range.mjs) writes verified files to an archive. A saved file and a successful Kubo read can both exist without a pin on the source CID. The [retrieval receipt](../node/production/src/retrieval-attestation.mjs) pins its own separate receipt.
+- `verifyLedgerSnapshot` currently passes only CID and block number to its pre-fetch callback. We need the verified event's publisher at that point to enforce policy before fetching.
+- `ipfs swarm peering --help` says runtime changes disappear when Kubo restarts. A one-time connection during installation would quietly lose peers.
+
+## Decision Log
+
+- 2026-12-22, Codex — Use the existing Ledger as the index and public IPFS for transfer. Every opt-in node can replicate, including nodes without the Mycelium sender role. Readers need no account, signing key, paid pinning service or additional Ledger write.
+- 2026-12-22, Codex — Start with bounded, ordinary signed messages logged by registered publishers. The Ledger accepts arbitrary strings and has no fee gate. This is a local testnet policy. [Q022](../docs/gardener-dialogue.md#q022) and [Q033](../docs/gardener-dialogue.md#q033) describe future fee and availability requirements. Neither is settled protocol policy.
+- 2026-12-22, Codex — Scan finalized history from an explicit start block and show gaps separately. This favors recoverable history over immediate copying. Publishers must keep serving through finalization and transfer. [Q024](../docs/gardener-dialogue.md#q024) motivates full backfill and [Q030](../docs/gardener-dialogue.md#q030) motivates making omissions visible.
+- 2026-12-22, Codex — Run a separate process in the existing node image. It shares the local Kubo API and has its own storage. Replication failures must leave inbox polling, signing, publication and Mycelium scheduling operational.
+
+## Outcomes & Retrospective
+
+The baseline passed 136 tests. The repository already verifies individual records. The first open question is whether a second Kubo instance can reliably serve a reader with an empty cache after a restart and garbage collection. M1 tests that before we build the scheduler. Implementation and live rollout remain pending.
+
+## Context and Orientation
+
+Paths below start at the repository root. Runtime paths beginning with `src/`, `test/`, `scripts/` or `peers/` are relative to [node/production](../node/production/).
+
+1. [src/inbox/processor.mjs](../node/production/src/inbox/processor.mjs) uses [publishSignedMessage](../packages/messages/src/handlers/publish.ts) to publish a JSON object containing `text`, `signer` and `signature` in that exact order. The publisher pins those bytes before logging. [Ledger.sol](../contracts/src/Ledger.sol) emits `Log(node, cidKeccak256Hash, cid)`. The event's node is the caller. The client who signed the message may be a different address.
+2. [discoverLedger](../node/production/src/discover-ledger.mjs) finds transaction hashes and block-wide log indices through an Ethereum RPC endpoint, a service that answers requests for chain data. [verifyLedgerSnapshot](../node/production/src/ledger-evidence.mjs) checks the chain, receipt, event and canonical block before fetching bytes. [verify-ledger.mjs](../node/production/src/verify-ledger.mjs) also checks signed message encoding. Reuse these paths and preserve the existing one-shot tools.
+3. [The worker stack](../node/production/inbox/compose.worker.yaml) keeps Kubo data in a named volume and publishes swarm traffic on TCP and UDP 4001 by default. Kubo's [administrative RPC](https://docs.ipfs.tech/reference/kubo/rpc/) on port 5001 stays private. Only Kubo opens its repository. Each replica uses its own Kubo identity and volume.
+4. [The directory](../node/production/peers/testnet-directory.json) identifies Oya publishers by Ethereum address. A Kubo peer ID identifies a different key used for transport. An inbox hostname may lead to a different machine. Never derive a swarm address from the inbox URL.
+
+## Plan of Work
+
+### M1. Prove the transfer path
+
+Start with `scripts/test-kubo-replication.mjs` and an npm script named `test:replication`. Follow the disposable project and cleanup pattern in [scripts/test-inbox-docker.mjs](../node/production/scripts/test-inbox-docker.mjs). Use the Kubo image pinned in the worker Compose file. Create three separate repositories on an internal Docker network. Disable public bootstrap, discovery, relays and external routing for this fixture. Publish no host ports. Use test-generated peer IDs, a synthetic signer and a local fixture for finalized Ethereum RPC responses.
+
+First exercise Kubo alone. Pin a unique raw block on A, connect B only to A and request the block by CID. Verify the bytes, pin on B, then stop A. Restart B on its original volume, run garbage collection **only in the fixture**, and check B's pin and offline bytes. Start C empty, connected only to B. Require C's initial offline read to miss and its subsequent online read to match A byte for byte. A negative control without B's pin must fail after collection. Capture connection direction and results without dumping identities. Resolve any failed control before building on this transport.
+
+### M2. Give operators control of peering
+
+Add an optional `kubo` object to a directory entry with `peerId` and `addrs`. A multiaddress is an IPFS transport path. Store the transport part alone, such as `/ip4/<public-address>/tcp/4001`, and append `/p2p/<peer-id>` only for dialing. Define the schema in `peers/README.md`. Exercise it with fixtures. Leave live entries untouched until operators supply and approve public details.
+
+Add `src/replication/peers.mjs`. Check the bundled directory for duplicate normalized node addresses, ambiguous peer IDs and malformed routes. For the pilot accept up to four distinct public IP literals per peer over TCP or UDP with QUIC v1. Parse peer IDs and addresses with maintained multiformats libraries, pin dependencies in the production lockfile and reject extra protocols, private or reserved ranges, embedded IDs and invalid ports. The isolated harness injects its own network policy. Keep the deployed validator strict. Existing directory records without Kubo fields remain eligible publishers. Preserve routing and Mycelium parsing in `scripts/peer-directory.mjs`, `src/public-settings.mjs` and `src/peers/send.mjs`.
+
+Dial only operator-selected entries with validated routes. Skip the local peer ID. Reconcile the desired set with `/api/v0/swarm/peering/ls` and use `/api/v0/swarm/peering/add` for missing peers on startup and every minute. Track actual swarm connections separately from desired peers. Reconcile after Kubo restarts. Preserve operator-managed connections and existing `Peering.Peers` settings. Document that stopping replication stops reconciliation and existing runtime peering can last until Kubo restarts.
+
+A home node may omit its addresses and dial a reachable peer outbound. Both sides can exchange blocks over that connection. Direct peers can see a connecting IP. Never auto-publish discovered addresses. If both peers are unreachable, report degraded connectivity and retry. Public [Bitswap](https://docs.ipfs.tech/concepts/bitswap/) retrieval may succeed through other providers. A successful read alone cannot identify its source.
+
+### M3. Turn finalized Ledger events into durable work
+
+Implement `src/replication/scan.mjs` and `src/replication/store.mjs`. Bind a private SQLite journal to the configured chain ID, Ledger address, starting block, local Kubo peer ID and sorted eligible publisher addresses from the bundled registry. All registered publishers are eligible regardless of whether a peer route is available. A sender grant, a Mycelium designation and a transport connection each serve different purposes. Replication must never change publication permissions.
+
+Read the finalized block with `eth_getBlockByNumber("finalized", false)`. On first run scan forward from the configured inclusive start. Use the deployment block or earlier for full backfill. A later starting point gives partial history. On subsequent runs verify the last committed block hash against the same height before resuming. Pause on the wrong chain, an unavailable finality tag, a retreating finalized head or conflicting hashes. Preserve all pins and evidence for reconciliation.
+
+Share the query code in `src/discover-ledger.mjs` and position validation in `src/ledger-log-positions.mjs`. Return the block number and validated block hash to the scanner while preserving discovery's existing public output. Start with 1,024 blocks and 32 candidates per page. Bisect over-limit responses. For a single dense block, persist all positions in one transaction if they fit the existing 128 KiB response cap. A block that still exceeds the cap stops the cursor at the preceding block and reports the gap. Never silently truncate or skip a failing page.
+
+Recheck the page end hash. Commit its positions and the next block number together, including for empty ranges. Use a unique event key of chain, contract, transaction hash and block-global log index. Record the observed block number and hash too. Scanning can continue while an earlier transfer is waiting. Commit a new position only once and keep separate references when multiple events name the same CID. A scan reflects the selected RPC's answers. It cannot detect a provider silently omitting events.
+
+### M4. Verify content, retain it and repair gaps
+
+In `src/replication/replicate.mjs`, process each position through `verifyLedgerSnapshot`. Extend its optional `shouldFetchContent` callback with a third argument containing the authenticated event node and canonical block hash. Preserve the existing first two arguments. Require the expected height, hash and registered event node before any content request. Require a canonical CIDv1 raw block with a 32-byte SHA-256 digest. Reject other codecs before traversal. Classify malformed claims, unregistered publishers, batches and unsupported formats separately from missing bytes.
+
+For a raw block the CID commits directly to the bytes. Reject content larger than 128 KiB, including streamed responses without a length. Reuse the verifier's deadlines, redirect refusal, response cap and exact digest check. Request the verified bytes with `returnContent: true`. Extract the byte-level signed message check from `src/verify-ledger.mjs` into a shared pure function. Verify the client signature with `verifySignedMessage`, require exactly the publisher's serialization and reject extra fields. Never execute message text. A verified event alone is insufficient to authorize a pin.
+
+Implement the following sequence in `src/replication/kubo.mjs` and the journal. Keep the verifier read-only.
+
+1. Reserve the verified byte count against the configured limit, once per unique CID. Commit a `pin_pending` row before changing Kubo. A pre-existing local pin can satisfy this work and counts against the logical budget.
+2. Check local pin status. For a missing pin, use Kubo's `/api/v0/pin/add` for the checked raw CID only. A single raw block has no children. Preserve all existing pins. Require the exact expected CID in the result.
+3. Verify a direct or recursive pin with `/api/v0/pin/ls`. Read back with `/api/v0/block/get` in offline mode and compare the digest. Mark `pinned` and record the verification time only after both checks pass. The M1 fixture must prove this read cannot silently refetch a missing block.
+4. Audit pins on a rolling daily schedule. Check the oldest verified copies first. Requeue a missing pin or missing block using its original event. Quarantine conflicting bytes and report the discrepancy. Never overwrite a conflicting archive or automatically unpin data.
+
+Retry timeouts, absent providers and uncertain writes with bounded exponential backoff from 30 seconds to one hour, using persistent due times. Recheck chain evidence and policy before each new fetch. Alternate first attempts with due retries and audits so a gap cannot starve new work. Record deterministic invalid content as rejected. Treat RPC inconsistency as a verification gap. Deduplicate storage by CID only after verifying each event's eligibility.
+
+### M5. Operate and observe an independent replica
+
+Add `src/replication/main.mjs` with `once`, `run` and `status`. Use the SQLite exclusive locking pattern from `src/mycelium/journal.mjs` in a separate database. Transactionally claim work and reconcile interrupted claims at startup. A second writer must fail before contacting peers. Keep `status` available during a run through an atomically replaced, owner-only summary with an observation timestamp. Mark a running service stale after two missed one-minute heartbeats. Stop taking work on shutdown, bound cancellation and leave unfinished work retryable.
+
+Package the new modules via `node/production/.dockerignore` and the existing Dockerfile. Test the built image and release bundle with `test/publish-image.test.mjs`. Put the operator procedure in the bundled `peers/README.md`, link it from `node/production/README.md` and add the fixture command to `docs/testing.md`. Use a separate non-root container sharing Kubo's network namespace, with the approved settings read-only and only the replication state directory writable. Never mount the Kubo volume, Docker socket, worker credentials or node signer into that process. Keep it outside the worker Compose project so normal upgrades can inventory their existing services. Stop the replica before replacing Kubo and reattach it to the new container after checking its identity.
+
+During the daily audit, report the latest local pin and offline read result for each verified [Mycelium](../node/production/src/mycelium/check.mjs) signal. Match the exact signal text to its UTC day, chain, contract, signed sender and receiving publisher. Record the event position, CID, check time and result without storing the message text. Operators can compare results from separate nodes using the event position. The replica needs no access to the sender's private journal.
+
+In the fixture, select a verified signal by transaction hash and publisher. After A goes offline, let C request that CID and check the signed bytes. Report that independent read separately from B's local audit and the sender's original daily report. Simulate a delayed recovery too. A later successful read must preserve any original timeout or refusal.
+
+A read records access at a point in time, as discussed in [Q031](../docs/gardener-dialogue.md#q031) and [Q036](../docs/gardener-dialogue.md#q036). It cannot establish continuous storage or independent ownership of a disk. Keep signing receipts a separate operator action.
+
+## Concrete Steps
+
+Run every command from the repository root. Use Node.js 24, npm, Python 3 and OpenSSL. Install dependencies in a development checkout. The first installation and Docker image pulls need network access. Tests use temporary fixtures and require no operator credentials, provider account, live chain, real funds or production IPFS repository.
+
+    npm --prefix node/production ci --ignore-scripts --no-audit --no-fund
+    node --test node/production/test/discover-ledger.test.mjs node/production/test/ledger-evidence.test.mjs node/production/test/peer-directory.test.mjs node/production/test/mycelium-days.test.mjs node/production/test/retrieval-attestation.test.mjs
+
+The preceding tests are the baseline. The following commands are **implementation targets**. Create the named scripts and tests in their milestones. Run the relevant line after each milestone and repeat the full set before review.
+
+    npm --prefix node/production run test:replication
+    node --test node/production/test/replication-peers.test.mjs node/production/test/peer-directory.test.mjs
+    node --test node/production/test/replication-scan.test.mjs node/production/test/discover-ledger.test.mjs
+    node --test node/production/test/replication-pins.test.mjs node/production/test/ledger-evidence.test.mjs
+    node --test node/production/test/replication-runtime.test.mjs node/production/test/publish-image.test.mjs
+    npm --prefix node/production test
+    git diff --check
+
+The `test:replication` command needs Docker with Linux containers and Compose. In M5 extend the M1 harness to run the built image, feed one synthetic signed message and matching event through the fixture RPC and exercise the actual scanner and replica process. Supply the fixture RPC over loopback or a trusted test TLS connection. Remove only resources owned by this run on success, failure or interruption.
+
+## Validation and Acceptance
+
+| Milestone | Evidence required |
+| --- | --- |
+| M1 | A is offline, B has restarted and collected unpinned blocks, and fresh C can retrieve the exact bytes only when B retained the block. Confirm distinct repositories and no public fallback. |
+| M2 | Older entries still parse. Invalid, duplicate, private and self routes produce no dial. An outbound-only peer exchanges a block. A Kubo restart restores approved peering without dropping operator peers or changing message grants. |
+| M3 | Test empty pages, a 33-log block, oversized responses, cursor crashes, duplicate indices, two events for one CID, missing receipts, wrong chains and changed block hashes. A missing first message coexists with a later verified copy. Restoring its provider closes the gap. |
+| M4 | Test malformed signatures, noncanonical JSON, oversized responses, non-raw CIDs and unauthorized publishers. Expect zero pin calls. Lose the reply after a successful pin and restart. Expect one reservation, one effective copy and a verified offline read. Remove a fixture pin and prove repair. |
+| M5 | Kill and restart the replica, exhaust its budget and disconnect a peer. Check accurate status, redacted errors, worker responsiveness and unchanged original Mycelium results. Count exactly one original Ledger event and zero submissions or transaction broadcasts from the replica. |
+
+Before implementation handoff, review the complete diff and generated fixtures for secrets and machine-specific references. Repeat failed cases after fixes. Record actual results, resource use and outstanding limitations in this plan.
+
+## Idempotence and Recovery
+
+Keep event progress and CID reservations in the same private database. On restart inspect any `pin_pending` CID locally first. Finish a landed pin after verification or resume its existing reservation. A full budget pauses new admissions and reports the oldest outstanding work. Resume after increasing the approved budget. Persist existing reservations across retries.
+
+On a chain, Kubo identity or publisher-set change, stop and compare the saved binding with trusted settings. Preserve the old journal. For an approved change, start a new journal at the intended history boundary, account for retained pins and rescan. Never silently reset coverage or claim old results under a new policy. Keep historical summaries scoped to their original registry.
+
+To disable the feature, stop its process. Keep pins and state. Back up a closed journal and the stopped Kubo repository separately. A journal alone cannot restore missing bytes. If all providers disappear, leave the gap visible until an original copy or verified backup becomes available. An operator can return the exact bytes to Kubo and let normal verification retry. No new job or transaction is necessary.
+
+## Artifacts and Notes
+
+Baseline on `75c927c` with Node.js 24.21.0 reported 136 passed and zero failed. The CLI behavior was checked with `ipfs swarm peering --help`. No replication tests exist yet.
+
+Record the fixture's synthetic CID, expected digest, block interval, initial cold miss, publisher shutdown, replica restart, offline digest, third-node result and negative control. Keep real peer addresses and private installation records outside Git.
+
+## Interfaces and Dependencies
+
+The proposed CLI runs in the release image at `/app/src/replication/main.mjs`. The journal uses Node's built-in `node:sqlite`. Require an owned mode-0700 state directory and mode-0600 regular settings file outside the checkout. For development the harness should exercise these invocations from the repository root, setting `SETTINGS` and `STATE_DIR` to absolute paths in its disposable fixture.
+
+    node node/production/src/replication/main.mjs once "$SETTINGS" "$STATE_DIR"
+    node node/production/src/replication/main.mjs run "$SETTINGS" "$STATE_DIR"
+    node node/production/src/replication/main.mjs status "$STATE_DIR"
+
+Run the first command to completion, launch the second as a managed child, then run the third while the child is active. Terminate the child gracefully and verify another writer can resume.
+
+- Reuse the validated evidence settings for chain ID, Ledger address, RPC and IPFS endpoints, optional separate authorizations and timeouts. Wrap them under `evidence`. Pin the pilot to the deployed Sepolia identity from `src/defaults.mjs`. Keep the Kubo endpoint on loopback. Give it the necessary pin and peering access through a trusted local connection. A read-only evidence proxy cannot perform these operations.
+- Require `startBlock`, `maxPinnedBytes`, `maxEvents` and `peerNodes` alongside `evidence`. Use a nonnegative safe block number, positive safe integer caps and an explicit list of registered Oya addresses for peering. An empty list permits ordinary IPFS discovery. Reject unknown settings. Bound the event journal separately with `maxEvents` and pause before committing a page that exceeds it.
+- The byte limit covers retained payloads. Kubo can cache unpinned blocks during verification. Check the private journal filesystem's free space and the local Kubo repository's reported usage against its storage limit before fetching. Pause new downloads on low space or unavailable capacity data. Never open the Kubo volume directly.
+- `once` processes one bounded scan page and at most 32 due items. `run` repeats with one transfer at a time and a 30-second idle poll. Keep each network operation deadline-bound. `status` performs no network or signing operations. Report the start, finalized head, scanned height, unique verified pins, reserved bytes, pending, rejected, missing, oldest gap, last audit and peer connection counts. Distinguish a caught-up cursor from complete coverage of eligible records returned in that interval.
