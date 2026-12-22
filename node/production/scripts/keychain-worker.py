@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keychain-backed worker token lifecycle; no third-party Python dependencies."""
+"""Keychain-backed worker token (and optional Ledger node key) lifecycle; no third-party Python dependencies."""
 import argparse
 import fcntl
 import json
@@ -39,6 +39,12 @@ def worker_token(value):
     return value
 
 
+def node_private_key(value):
+    if not isinstance(value, str) or not re.fullmatch(r'0x[0-9a-fA-F]{64}', value):
+        raise OperationError('Invalid node key.')
+    return value
+
+
 def store(account, service, stream):
     try:
         document = json.loads(stream.read(4097))
@@ -50,6 +56,24 @@ def store(account, service, stream):
     # security's interactive protocol accepts commands on stdin. No token in argv,
     # no shell, no verbose mode, no default application trust, no item overwrite.
     command = f'add-generic-password -a {account} -s {service} -T "" -w {token}\n'
+    execute(['/usr/bin/security', '-i'], input=command)
+
+
+def store_node_key(account, service, stream):
+    # Accept the existing private node.env through stdin. Only the node key moves to
+    # Keychain; other runtime secrets need the file-backed node.env instead.
+    try:
+        raw = stream.read(4097)
+        if len(raw) > 4096:
+            raise ValueError()
+        entries = [line for line in raw.splitlines()
+                   if line.strip() and not line.lstrip().startswith('#')]
+        if len(entries) != 1 or not entries[0].startswith('OYA_NODE_PRIVATE_KEY='):
+            raise ValueError()
+        key = node_private_key(entries[0].split('=', 1)[1])
+    except (ValueError, TypeError):
+        raise OperationError('Provide a node.env containing only OYA_NODE_PRIVATE_KEY through standard input.') from None
+    command = f'add-generic-password -a {account} -s {service} -T "" -w {key}\n'
     execute(['/usr/bin/security', '-i'], input=command)
 
 
@@ -68,7 +92,7 @@ def remove_secret(path):
         path.unlink()
 
 
-def operate(action, account, service, environment):
+def operate(action, account, service, environment, node_key_service=None):
     env = dict(environment)
     required = ['OYA_LOCAL_DIR', 'COMPOSE_FILE', 'COMPOSE_PROJECT_NAME']
     if any(not env.get(key) for key in required):
@@ -80,6 +104,9 @@ def operate(action, account, service, environment):
     private_directory(runtime)
     secret = runtime / 'worker.json'
     env['OYA_WORKER_SECRET_FILE'] = str(secret)
+    node_secret = runtime / 'node.env'
+    if node_key_service:
+        env['OYA_NODE_SECRET_FILE'] = str(node_secret)
     overlay = str(Path(__file__).resolve().parent.parent / 'inbox/compose.keychain-worker.yaml')
     files = env['COMPOSE_FILE'].split(os.pathsep)
     if overlay not in files:
@@ -104,19 +131,26 @@ def operate(action, account, service, environment):
                 if details['restart'] != 'no':
                     raise OperationError('Stop the existing worker before switching to Keychain startup.')
                 remove_secret(secret)
+                remove_secret(node_secret)
                 print('Worker already running; Keychain was not accessed.')
                 return
         compose('stop', 'node')
         compose('rm', '--force', 'node')
         remove_secret(secret)
+        remove_secret(node_secret)
         if action == 'stop':
             print('Worker stopped and removed; temporary credential removed. Kubo remains available.')
             return
         token = worker_token(execute(['/usr/bin/security', 'find-generic-password',
             '-a', account, '-s', service, '-w']).strip())
+        key = node_key_service and node_private_key(execute(['/usr/bin/security', 'find-generic-password',
+            '-a', account, '-s', node_key_service, '-w']).strip())
         try:
             with open(secret, 'x', opener=lambda p, flags: os.open(p, flags, 0o600)) as output:
                 json.dump({'workerToken': token}, output)
+            if key:
+                with open(node_secret, 'x', opener=lambda p, flags: os.open(p, flags, 0o600)) as output:
+                    output.write(f'OYA_NODE_PRIVATE_KEY={key}\n')
             compose('up', '-d', '--wait', '--wait-timeout', '120', 'node')
         except BaseException:
             # A failed startup must not leave an unverified worker processing jobs.
@@ -128,14 +162,17 @@ def operate(action, account, service, environment):
             raise
         finally:
             remove_secret(secret)
+            remove_secret(node_secret)
         print('Worker healthy; temporary host credential removed. Use this helper after stopping or rebooting.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['store', 'start', 'stop'])
+    parser.add_argument('action', choices=['store', 'store-node-key', 'start', 'stop'])
     parser.add_argument('--account', required=True, type=credential_name)
     parser.add_argument('--service', required=True, type=credential_name)
+    parser.add_argument('--node-key-service', type=credential_name,
+                        help='Optional Keychain item holding the Ledger node key (same account)')
     args = parser.parse_args()
     if sys.platform != 'darwin' or os.getuid() == 0:
         raise OperationError('Run this helper as a non-root macOS user.')
@@ -143,8 +180,12 @@ def main():
     if args.action == 'store':
         store(args.account, args.service, sys.stdin)
         print('Worker token stored in Keychain; no plaintext file written.')
+    elif args.action == 'store-node-key':
+        # The node key item is named by --service here, like the worker token item.
+        store_node_key(args.account, args.service, sys.stdin)
+        print('Node key stored in Keychain; no plaintext file written.')
     else:
-        operate(args.action, args.account, args.service, os.environ)
+        operate(args.action, args.account, args.service, os.environ, args.node_key_service)
 
 
 if __name__ == '__main__':
