@@ -1,6 +1,5 @@
 import { createBatchLogger } from './batch-logging.mjs';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { isMain } from './is-main.mjs';
 import { createTransactionPreparer, requestEthereumJsonRpc } from '@oyaprotocol/ethereum';
 import { hasBytecode } from './bytecode.mjs';
 import { loadConfig } from './config.mjs';
@@ -71,7 +70,7 @@ async function main() {
     await startNode(config, signer, { handleSignals: true });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (await isMain(import.meta)) {
     main().catch(() => {
         // RPC URLs, IPFS headers, and wallet errors may contain secrets.
         console.error('Node startup failed. Check config and secrets; Ledger mode also requires a signer and RPC/Ledger availability.');
