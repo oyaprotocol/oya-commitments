@@ -63,7 +63,7 @@ Add `src/replication/peers.mjs`. Check the bundled directory for duplicate norma
 
 Dial only operator-selected entries with validated routes. Skip the local peer ID. Reconcile the desired set with `/api/v0/swarm/peering/ls` and use `/api/v0/swarm/peering/add` for missing peers on startup and every minute. Track actual swarm connections separately from desired peers. Reconcile after Kubo restarts. Preserve operator-managed connections and existing `Peering.Peers` settings. Document that stopping replication stops reconciliation and existing runtime peering can last until Kubo restarts.
 
-A home node may omit its addresses and dial a reachable peer outbound. Both sides can exchange blocks over that connection. Direct peers can see a connecting IP. Never auto-publish discovered addresses. If both peers are unreachable, report degraded connectivity and retry. Public [Bitswap](https://docs.ipfs.tech/concepts/bitswap/) retrieval may succeed through other providers. A successful read alone cannot identify its source.
+A home node may omit its addresses and dial a reachable peer outbound. Both sides can exchange blocks over that connection. Direct peers can see a connecting IP. Never auto-publish discovered addresses. If both peers are unreachable, report degraded connectivity and retry. Public [Bitswap](https://docs.ipfs.tech/concepts/bitswap/) retrieval may succeed through other providers. A successful read alone cannot identify its source. By default Kubo also advertises the CIDs it pins, with this node's peer ID and addresses, through public routing. Say so in the operator procedure. State how a reader who has only the Ledger record finds a replica during the pilot.
 
 ### M3. Turn finalized Ledger events into durable work
 
