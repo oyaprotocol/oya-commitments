@@ -102,6 +102,12 @@ For a worker already managed by `keychain-worker.py`, append both existing refer
 --keychain-account oya-deploy --keychain-service oya-deploy-worker
 ```
 
+If the helper also manages the Ledger node key, add its item name too:
+
+```sh
+--keychain-node-key-service oya-deploy-node-key
+```
+
 These are item names, not credential values. Detection of a helper-managed/missing token mount requires the explicit references. Quiesce and apply use the existing helper's stop/start lifecycle, retain `restart: "no"`, and remove temporary token files after startup or cleanup. Startup may request macOS approval; the upgrader does not weaken access controls or move the token into a persistent plaintext file. Never substitute ordinary `docker compose up` for Keychain startup. Changing credential modes is a separate operation. A file-backed worker may also use `restart: "no"`; disabling restart alone does not select Keychain mode or require Keychain references.
 
 ## 3. Upgrade the inbox first
