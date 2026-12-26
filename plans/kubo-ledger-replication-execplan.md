@@ -65,7 +65,9 @@ Dial only operator-selected entries with validated routes. Skip the local peer I
 
 A home node may omit its addresses and dial a reachable peer outbound. Both sides can exchange blocks over that connection. Direct peers can see a connecting IP. Never auto-publish discovered addresses. If both peers are unreachable, report degraded connectivity and retry. Public [Bitswap](https://docs.ipfs.tech/concepts/bitswap/) retrieval may succeed through other providers. A successful read alone cannot identify its source. By default Kubo also advertises the CIDs it pins, with this node's peer ID and addresses, through public routing. Say so in the operator procedure. State how a reader who has only the Ledger record finds a replica during the pilot.
 
-### M3. Turn finalized Ledger events into durable work
+### M3. Record every matching Ledger log before moving on
+
+Scan finalized Ethereum blocks in order. Save all matching log positions and the next block to scan in one database transaction. Leave content retrieval to M4. To test the split, make the first message unavailable and the second available. Restart after saving both positions. The replica must copy the second message while keeping the first scheduled for retry.
 
 Implement `src/replication/scan.mjs` and `src/replication/store.mjs`. Bind a private SQLite journal to the configured chain ID, Ledger address, starting block, local Kubo peer ID and sorted eligible publisher addresses from the bundled registry. All registered publishers are eligible regardless of whether a peer route is available. A sender grant, a Mycelium designation and a transport connection each serve different purposes. Replication must never change publication permissions.
 
