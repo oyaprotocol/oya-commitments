@@ -67,7 +67,7 @@ A home node may omit its addresses and dial a reachable peer outbound. Both side
 
 ### M3. Record every matching Ledger log before moving on
 
-Scan finalized Ethereum blocks in order. Save all matching log positions and the next block to scan in one database transaction. Leave content retrieval to M4. To test the split, make the first message unavailable and the second available. Restart after saving both positions. The replica must copy the second message while keeping the first scheduled for retry.
+Scan finalized Ethereum blocks in order. Save all matching log positions and the next block to scan in one database transaction. Leave content retrieval to M4. Record two logs for different messages with a stub that fails the test if called to fetch content. Restart and check that both positions are still pending and the scan resumes at the next block.
 
 Implement `src/replication/scan.mjs` and `src/replication/store.mjs`. Bind a private SQLite journal to the configured chain ID, Ledger address, starting block, local Kubo peer ID and sorted eligible publisher addresses from the bundled registry. All registered publishers are eligible regardless of whether a peer route is available. A sender grant, a Mycelium designation and a transport connection each serve different purposes. Replication must never change publication permissions.
 
