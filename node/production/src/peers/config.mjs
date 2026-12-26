@@ -41,7 +41,7 @@ export async function loadPeers(config, configFile) {
     const records = JSON.parse(await readBounded(resolve(dirname(resolve(configFile)), config.peers.registryFile), 1048576));
     if (!Array.isArray(records) || records.length > 1000) throw new Error('Invalid peer registry.');
     const members = records.map(record => {
-        if (!record || !['nodeAddress', 'url', 'target'].every(key => typeof record[key] === 'string' && record[key].length > 0 && record[key].length <= 4096)) throw new Error('Invalid peer record.');
+        if (!record || !['nodeAddress', 'url'].every(key => typeof record[key] === 'string' && record[key].length > 0 && record[key].length <= 4096)) throw new Error('Invalid peer record.');
         isMyceliumNode(record);
         return address(record.nodeAddress);
     });

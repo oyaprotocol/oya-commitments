@@ -29,7 +29,7 @@ async function fixture(t) {
     assert.doesNotThrow(() => parseConfig(nodeConfig, { env: {} }));
     await writeFile(join(directory, 'node.json'), JSON.stringify(nodeConfig));
     const text = join(directory, 'text'), registry = join(directory, 'registry.json');
-    const record = { nodeAddress: recipient.address, url: 'https://peer.example/v1/jobs', target: 'test' };
+    const record = { nodeAddress: recipient.address, url: 'https://peer.example/v1/jobs' };
     await writeFile(config, JSON.stringify({ url: 'https://inbox.example', target: 'test',
         peers: { registryFile: 'registry.json' } }));
     await writeFile(secrets, `OYA_NODE_PRIVATE_KEY=${node.privateKey}\nOYA_RPC_AUTHORIZATION=private-rpc-marker\n`, { mode: 0o600 });
@@ -76,7 +76,7 @@ test('node defaults sign as installation node, sync recovery before HTTP, and ne
         const saved = await json(join(f.outbox, files[0]));
         assert.equal(files[0], `${saved.job.requestId}.json`);
         assert.deepEqual(saved.job, JSON.parse(options.body));
-        await validateJob(saved.job, { target: 'test', allowedSigners: [node.address] });
+        await validateJob(saved.job, { target: recipient.address.toLowerCase(), allowedSigners: [node.address] });
         assert.equal(saved.job.message.signer.toLowerCase(), node.address.toLowerCase());
         const raw = await readFile(join(f.outbox, files[0]), 'utf8');
         for (const secret of [node.privateKey, agent.privateKey, 'private-rpc-marker']) assert.ok(!raw.includes(secret));
@@ -236,7 +236,7 @@ test('two-argument CLI handles lost acknowledgement and restart recovery without
     const f = await fixture(t);
     const admitted = new Map(), received = [];
     let disconnect = true;
-    const server = createInboxServer({ config: { target: 'test', allowedSigners: [node.address] }, workerToken: 'unused', store: {
+    const server = createInboxServer({ config: { target: recipient.address.toLowerCase(), allowedSigners: [node.address] }, workerToken: 'unused', store: {
         async enqueue(job) { admitted.set(job.requestId, { requestId: job.requestId, status: 'queued' }); return admitted.get(job.requestId); },
         async status(job) { return admitted.get(job.requestId); },
     } });

@@ -103,16 +103,20 @@ export function openDayJournal(directory, identity, { existingOnly = false, repo
         function reportDay(day, target, bytes = frozen(day)) {
             const plan = decode(day, stmt('SELECT plan FROM days WHERE day=?').get(day).plan);
             const self = Array.isArray(plan?.roster) ? plan.roster.filter(r => r?.nodeAddress === owner.sender) : [];
+            // A pre-address-routing plan stored the queue on its own roster entry.
+            // Never infer a missing binding from today's worker or signer.
+            const legacy = self[0]?.target;
+            const queue = legacy === undefined ? plan?.localQueue : legacy;
             const matchesDay = value => value?.version === 1 && value.day === day && value.sender === owner.sender &&
                 value.chainId === owner.chainId && value.ledgerContract === owner.ledgerContract;
             let report;
             try { report = JSON.parse(bytes); } catch { /* damaged frozen row */ }
             if (!matchesDay(plan) || !matchesDay(report) || !Array.isArray(report.validated) || !Array.isArray(report.unconfirmed) ||
-                self.length !== 1 || typeof self[0].target !== 'string') {
+                self.length !== 1 || typeof queue !== 'string' || !queue || (legacy !== undefined && plan.localQueue !== undefined)) {
                 throw new MyceliumRuntimeError('checkpoint_damaged', 'Invalid frozen Mycelium day or target.');
             }
-            if (target !== undefined && target !== self[0].target) throw new MyceliumRuntimeError('identity_mismatch', 'Mycelium report target changed.');
-            return { frozen: bytes, cid: receiptBlockCid(Buffer.from(bytes)), target: self[0].target };
+            if (target !== undefined && target !== queue) throw new MyceliumRuntimeError('identity_mismatch', 'Mycelium report target changed.');
+            return { frozen: bytes, cid: receiptBlockCid(Buffer.from(bytes)), target: queue };
         }
         function reportAttempt(target) {
             if (db.isTransaction) throw new MyceliumRuntimeError('journal_conflict', 'Report checkpoint requires its own commit.');

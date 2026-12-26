@@ -30,7 +30,7 @@ export function peerDestination(record) {
         !/^https?:\/\/[^/\s?#@\\]+\/v1\/jobs$/.test(record.url)) throw new Error();
     const url = new URL(record.url);
     if (url.pathname !== '/v1/jobs' || url.username || url.password || url.search || url.hash) throw new Error();
-    return { nodeAddress: address(record.nodeAddress), origin: inboxUrl(url.origin), target: targetName(record.target) };
+    return { nodeAddress: address(record.nodeAddress), origin: inboxUrl(url.origin) };
 }
 
 async function selectDestination(registryFile, nodeAddress) {
@@ -39,7 +39,7 @@ async function selectDestination(registryFile, nodeAddress) {
     if (!Array.isArray(records) || records.length > 1000) throw new Error();
     // Validate every address before selection; duplicate selected addresses are ambiguous even if identical.
     const matches = records.filter(record => {
-        if (!object(record) || !['nodeAddress', 'url', 'target'].every(key =>
+        if (!object(record) || !['nodeAddress', 'url'].every(key =>
             typeof record[key] === 'string' && record[key].length > 0 && record[key].length <= 4096)) throw new Error();
         isMyceliumNode(record);
         return address(record.nodeAddress) === selected;
@@ -54,13 +54,16 @@ function messageText(text) {
 }
 
 async function validateSaved(saved, checkExpiry) {
-    if (!keys(saved, 'destination,job,version') || saved.version !== 1 ||
+    if (!keys(saved, 'destination,job,version') || ![1, 2].includes(saved.version) ||
         !keys(saved.destination, 'nodeAddress,origin,target')) throw new Error();
     const pinned = saved.destination;
-    const checked = peerDestination({ nodeAddress: pinned.nodeAddress, url: `${pinned.origin}/v1/jobs`, target: pinned.target });
-    if (checked.origin !== pinned.origin || checked.nodeAddress !== pinned.nodeAddress) throw new Error();
+    const checked = peerDestination({ nodeAddress: pinned.nodeAddress, url: `${pinned.origin}/v1/jobs` });
+    // A v1 queue name can itself look like an address. Only v2 requires address routing.
+    const target = targetName(pinned.target);
+    if (checked.origin !== pinned.origin || checked.nodeAddress !== pinned.nodeAddress ||
+        (saved.version === 2 && target !== checked.nodeAddress)) throw new Error();
     messageText(saved.job?.message?.text);
-    await validateJob(saved.job, { target: pinned.target, allowedSigners: [saved.job.message.signer], checkExpiry: false });
+    await validateJob(saved.job, { target, allowedSigners: [saved.job.message.signer], checkExpiry: false });
     if (checkExpiry && saved.job.expiresAt <= Date.now()) fail('job_expired');
     if (checkExpiry && saved.job.expiresAt > Date.now() + 7 * 86400_000) throw new Error();
     return saved;
@@ -125,14 +128,15 @@ async function prepareJob({ registryFile, nodeAddress, textFile, key }, { signal
 }
 
 /** Prepare the ordinary envelope for an already selected route, without filesystem or network effects. */
-export async function signPeerJob(pinned, text, signer, { signal, check, requestId, expiresAt } = {}) {
+export async function signPeerJob({ nodeAddress, origin }, text, signer, { signal, check, requestId, expiresAt } = {}) {
+    const target = address(nodeAddress);
     const job = await signJob({ address: signer.address, signMessage: value => {
         // Both signatures need a synchronous gate, including after the first await.
         check?.();
         signal?.throwIfAborted();
         return signer.signMessage(value);
-    } }, pinned.target, messageText(text), { requestId, expiresAt });
-    return validateSaved({ version: 1, destination: pinned, job }, true);
+    } }, target, messageText(text), { requestId, expiresAt });
+    return validateSaved({ version: 2, destination: { nodeAddress: target, origin, target }, job }, true);
 }
 
 export { saveNew as saveNewPeerJob };

@@ -38,9 +38,9 @@ async function meter(t, f, hash, cid, calls) {
     return `http://127.0.0.1:${server.address().port}`;
 }
 
-export function reportInspectionCase(t, harness) {
-    return t.test('installed keyless worker inspects the original report without claiming its queued self-job', async t => {
-        const setup = await setupReportWriter(t, harness), { f, execution, store, service, roster, day, cid, backup: old } = setup;
+export function reportInspectionCase(t, harness, legacy = false) {
+    return t.test('installed keyless worker inspects the original report without claiming its queued self-job' + (legacy ? ' (legacy)' : ''), async t => {
+        const setup = await setupReportWriter(t, harness, undefined, { legacy }), { f, execution, store, service, roster, day, cid, backup: old } = setup;
         const { reporter } = f, { chainId, ledgerContract, nodeAddress } = execution, { target } = store.config;
         const root = await mkdtemp(join(await realpath(tmpdir()), 'report-inspection-')), app = join(root, 'app');
         t.after(() => rm(root, { recursive: true, force: true }));

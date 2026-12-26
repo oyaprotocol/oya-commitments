@@ -2,7 +2,7 @@
 
 Check an existing node with [key-free host status](operator-status.md), using a private profile and Node.js 24+.
 
-For opt-in signed publication requests between registered nodes, see [peer reception](peers/receive.md). Enabling an installed registry grants all its members ordinary publication authority.
+For full participation in the public testnet, we recommend adding [designated Mycelium senders](peers/README.md#identify-mycelium-senders) to `allowedSigners` in `node.json` and the inbox’s `inbox.json`. In Ledger mode, your node pays gas for their jobs. [Registry-wide reception](peers/receive.md) grants publication rights to every listed address.
 
 Run Oya and Kubo on your own computer, mini PC, or other local device. Agents send signed messages to an HTTPS inbox backed by PostgreSQL. Your node polls using outbound requests, so it needs no public IP address, router forwarding, tunnel, or inbound message endpoint. The inbox and PostgreSQL can be hosted wherever you choose, together or separately.
 

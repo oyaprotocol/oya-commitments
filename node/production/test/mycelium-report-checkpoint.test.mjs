@@ -43,6 +43,20 @@ function legacy(t) {
     return { directory, open, sql, tx, owner, plan, bytes, cid };
 }
 
+test('never infer a missing or ambiguous report queue from the current worker', t => {
+    const { open, sql, owner, plan } = legacy(t);
+    const execution = { mode: 'ledger', chainId: owner.chainId, ledgerContract, nodeAddress: owner.sender };
+    for (const changed of [{ ...plan, roster: [{ nodeAddress: owner.sender }] }, { ...plan, localQueue: 'other' }]) {
+        sql(db => db.prepare('UPDATE days SET plan=? WHERE day=?').run(encode(day, changed), day));
+        const journal = open();
+        try {
+            for (const queue of ['self', 'other', owner.sender]) {
+                assert.throws(() => journal.freshReport(day, execution, queue), { code: 'checkpoint_damaged' });
+            }
+        } finally { journal.close(); }
+    }
+});
+
 test('inspection refuses the legacy journal without adding a witness column', t => {
     const { directory, owner, sql } = legacy(t);
     for (const reportAccess of ['inspect', 'publish']) assert.throws(() => openDayJournal(directory, owner, { reportAccess }), /schema/);

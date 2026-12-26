@@ -33,8 +33,8 @@ export async function designatedWorkerSettings({ config, signer, worker, directo
         throw new MyceliumSetupError('The worker signer is not designated in the bundled Mycelium registry.');
     }
     const self = routes.find(route => route.nodeAddress === address);
-    if (self.target !== worker.target || self.origin !== inboxUrl(worker.url)) {
-        throw new MyceliumSetupError('The worker inbox origin and target must match its designated registry entry.');
+    if (self.origin !== inboxUrl(worker.url)) {
+        throw new MyceliumSetupError('The worker inbox origin must match its designated registry entry.');
     }
     try {
         if (!isAbsolute(directory)) throw new Error();
@@ -50,7 +50,8 @@ export async function prepareMyceliumWorker(options) {
     // No worker token, transaction signer or writer endpoint credentials go to the observer.
     const messageSigner = Object.freeze({ address: signer.address, signMessage: value => signer.signMessage(value) });
     const { runMyceliumDays } = await import('./days.mjs');
-    return signal => runMyceliumDays({ directory, roster, signer: messageSigner, settings, signal });
+    const localQueue = workerTarget(options.worker);
+    return signal => runMyceliumDays({ directory, roster, localQueue, signer: messageSigner, settings, signal });
 }
 
 async function readMyceliumEvidence(evidenceFile, { chainId, ledgerContract }) {

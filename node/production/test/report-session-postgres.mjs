@@ -125,6 +125,13 @@ async function installation(t, harness, options) {
 }
 
 export async function reportSessionCases(t, harness) {
+    for (const legacy of [false, true]) await t.test(`changed queue stops before approval (legacy=${legacy})`, async t => {
+        const s = await installation(t, harness, { legacy });
+        s.issue();
+        await json(join(s.root, 'worker.json'), { target: 'another-queue', url: s.service.url });
+        assert.deepEqual(await s.launch('changed local queue'), []);
+        assert.equal(await s.report(), null);
+    });
     for (const size of [131072, 131073]) await t.test(`approval for ${size} frozen bytes`, async t => {
         const s = await installation(t, harness), original = s.open();
         let plan;

@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { keccak256 } from 'ethers';
 import { createInboxClient } from '../src/inbox/http.mjs';
 import { logCheckpointedCid } from '../src/inbox/processor.mjs';
-import { executionIdentity } from '../src/inbox/protocol.mjs';
+import { digest, executionIdentity } from '../src/inbox/protocol.mjs';
 import { runOne } from '../src/inbox/worker.mjs';
 import { verifyLedgerSnapshot } from '../src/ledger-evidence.mjs';
 import { runMyceliumDays } from '../src/mycelium/days.mjs';
@@ -51,7 +51,7 @@ async function servePins(t, f, traffic) {
     return `http://127.0.0.1:${server.address().port}`;
 }
 
-export async function setupReportWriter(t, { newStore, serve }, identity, { backlogDays = 0 } = {}) {
+export async function setupReportWriter(t, { newStore, serve }, identity, { backlogDays = 0, legacy = false } = {}) {
     const f = await services(t, identity), { config, reporter } = f;
     // The real inbox checks signed job expiry against wall time. Advance the day fixture from today.
     const firstDay = new Date().toISOString().slice(0, 10), start = Date.parse(firstDay) + backlogDays * 86400_000;
@@ -64,11 +64,11 @@ export async function setupReportWriter(t, { newStore, serve }, identity, { back
     t.after(() => rm(root, { recursive: true, force: true }));
     await mkdir(directory, { mode: 0o700 });
     // Leave the original signed self-signal in the real inbox through the observation cutoff.
-    const roster = [{ ...f.nodes[0], target, url: service.url + '/v1/jobs' }];
+    const roster = [{ ...f.nodes[0], url: service.url + '/v1/jobs' }];
     async function freeze(at, transport) {
         let now = at;
         const c = new AbortController();
-        await assert.rejects(runMyceliumDays({ directory, roster, settings: f.settings, now: () => now, transport,
+        await assert.rejects(runMyceliumDays({ directory, roster, localQueue: target, settings: f.settings, now: () => now, transport,
             signer: { address: reporter.address, signMessage: value => reporter.signMessage(value) }, signal: c.signal,
             sleep: () => { if (now === at) now += 3600000; else c.abort(); } }), { name: 'AbortError' });
     }
@@ -82,6 +82,17 @@ export async function setupReportWriter(t, { newStore, serve }, identity, { back
     const traffic = [];
     config.ipfs = { ...config.ipfs, url: await servePins(t, f, traffic), maxRetries: 2 };
     const path = join(directory, 'days.sqlite'), backup = join(root, 'before.sqlite');
+    if (legacy) {
+        // Recreate the old checked plan envelope without changing the frozen bytes.
+        const db = new DatabaseSync(path);
+        try {
+            const { data } = JSON.parse(db.prepare('SELECT plan FROM days WHERE day=?').get(day).plan);
+            assert.equal(data.localQueue, target);
+            delete data.localQueue;
+            data.roster[0].target = target;
+            db.prepare('UPDATE days SET plan=? WHERE day=?').run(JSON.stringify({ data, checksum: digest([day, data]) }), day);
+        } finally { db.close(); }
+    }
     await copyFile(path, backup); // All SQLite owners are closed at this cut.
     const { job } = JSON.parse(await readFile(join(directory, 'jobs', `${day}-${execution.nodeAddress}`, 'job.json'), 'utf8'));
     assert.equal((await store.status(job)).attempts, 0);

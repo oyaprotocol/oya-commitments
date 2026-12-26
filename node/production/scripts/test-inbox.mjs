@@ -223,7 +223,7 @@ test('PostgreSQL inbox persists offline work and fences competing workers and tr
     }
 
     await reportWriterCases(t, { newStore, serve });
-    await reportInspectionCase(t, { newStore, serve });
+    for (const legacy of [false, true]) await reportInspectionCase(t, { newStore, serve }, legacy);
     await reportSessionCases(t, { newStore, serve });
 
     await t.test('inspection snapshots are target-scoped, bounded and do not advance expired or leased work', async () => {

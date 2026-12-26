@@ -36,6 +36,8 @@ Start Docker with Compose 2.30 or newer on your Mac or Linux computer. For the i
 | Sepolia Ledger (default) | An approved Ethereum connection (RPC) and a separate local node key funded with Sepolia test ETH | `logged` with a verified receipt for the CID on the [Sepolia Ledger](README.md#deployed-sepolia-ledger) |
 | IPFS-only | No Ethereum connection, node key or gas required | `published` with a CID |
 
+For full participation in the public testnet, we recommend [accepting daily checks from designated Mycelium senders](peers/README.md#identify-mycelium-senders). Ask your agent to show you the addresses before you decide. Each approved sender can submit ordinary publication jobs that use your Sepolia gas in Ledger mode. [Enabling the whole registry](peers/receive.md) grants that permission to every listed address.
+
 ## Task to give your agent
 
 1. [Verify and extract the download](release-image.md#published-deployment-release). It includes the setup guides.
@@ -103,8 +105,6 @@ For an existing installation, use [Verified release upgrades](upgrade-node.md). 
 After setup, use the private handoff record for commands to monitor, send messages, stop/start, and back up your installation. Docker must be running and the local device awake to process jobs. The inbox can accept work while it is offline, subject to queue limits and job deadlines; default client jobs expire after seven days. Keychain-backed workers require the startup helper after a reboot or failure and may prompt for approval. A local IPFS pin alone does not guarantee retrieval while the device sleeps.
 
 Check an existing node with [key-free host status](operator-status.md), using a private profile and Node.js 24+.
-
-For opt-in signed publication requests between registered nodes, see [peer reception](peers/receive.md). Enabling an installed registry grants all its members ordinary publication authority.
 
 The rest of this guide is reference material for the operator and agent: [inputs](#what-you-supply), [credential storage](#keychain-and-runtime-secrets-are-different), [deployment work](#work-the-agent-performs), [acceptance](#acceptance-before-handoff), and [daily operation](#private-handoff-and-daily-operation).
 

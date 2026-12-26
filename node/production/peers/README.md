@@ -2,19 +2,31 @@
 
 `testnet-directory.json` is the public address book maintained through reviewed PRs to `oyaprotocol/oya-commitments`. We trust the addresses and endpoints accepted into this repository. Enroll only real nodes with confirmed public routing information.
 
-Each entry contains the node's public Ethereum `nodeAddress`, its HTTPS `url` ending in `/v1/jobs`, and its inbox `target` (the destination name required by the existing signed-job protocol). For example, **not an enrolled node**:
+To route a message, supply the public Ethereum `nodeAddress` and the HTTPS `url` ending in `/v1/jobs`. The optional `mycelium` flag designates a daily sender. Example (not an enrolled node):
 
 ```json
 [
   {
     "nodeAddress": "0x1111111111111111111111111111111111111111",
-    "url": "https://node.example/v1/jobs",
-    "target": "example-node"
+    "url": "https://node.example/v1/jobs"
   }
 ]
 ```
 
 To add, remove or update a node, edit the list and open a normal PR. Include only public routing information, never keys, worker tokens or private service URLs. There are no registry revisions, hashes, enrollment proofs or custom CI gates.
+
+## Address routing and upgrades
+
+The [peer sender](send.md) signs the lowercase recipient address as the v1 job’s `target`. The URL tells it where to deliver that job. A `target` left in an older registry cannot override the address.
+
+Upgrade the receiving inbox and worker together **before** using the new sender. In Ledger mode, the inbox checks its configured node address and the worker checks its own signer. Keep their existing local queue name. An IPFS-only installation has no Ledger signer and accepts only an exact local target match. See [receiver settings](receive.md) before enrolling one.
+
+Keep the matching registry snapshot for older tools. An older named inbox can reject a new address job. Use the saved file rather than signing a second submission. After rollback, older `status` and `retry` commands reject this release’s v2 files with `invalid_saved_job`. Keep this release available to run those commands on v2 files.
+
+Before upgrading or rolling back, let an active Mycelium check finish. Look for `$OYA_LOCAL_DIR/mycelium/reports/YYYY-MM-DD.json` for the check’s UTC day. The worker exports it after freezing the results.
+
+- Upgrading earlier can mark pending checks pinned to an old queue name `not_authorized`, even when the signal was sent and only the status lookup remains.
+- Rolling back before results freeze can block later checks. The older worker needs a queue name to resume the unfinished plan and logs `mycelium_interrupted` without it. Run this release again to finish the day and export the report.
 
 ## Load the bundled list
 
@@ -34,11 +46,23 @@ Release bundles include the registry, this guide and the helper. The helper need
 
 ## Identify Mycelium senders
 
-From the repository root, run `node node/production/scripts/peer-directory.mjs mycelium` to list the Mycelium sender addresses in the bundled registry. To accept signals from a sender, add its address to `allowedSigners` on both the inbox and the worker. This permits publication and, in Ledger mode, spending gas.
+For full participation in the public testnet, **we recommend adding designated Mycelium addresses to `allowedSigners`**. Their daily signals test whether your node can receive and publish a signed message. Receiving signals is optional and does not make your node a Mycelium sender.
+
+Check that the sender’s bundled registry lists your node address and current inbox URL. Listing your node tells senders where to reach it, not whose messages it accepts.
+
+From the repository or extracted bundle root, list the addresses marked `"mycelium": true` in your release:
+
+```sh
+node node/production/scripts/peer-directory.mjs mycelium
+```
+
+Review each address before granting access. **An approved sender can submit any valid signed publication job, not just one daily signal.** In Ledger mode, your node pays the gas for those transactions.
+
+Append the addresses you approve to `allowedSigners` in both the [inbox’s `inbox.json`](../host-inbox.md) and the [worker’s `node.json`](../run-locally.md). Keep your existing signers. For a running installation, recreate both services during a maintenance window. Review the list after upgrades because registry changes do not update explicit grants.
 
 ## Run the local Mycelium day check on a designated worker
 
-Use the **existing inbox worker** from [Run locally](../run-locally.md), with the matching image and extracted bundle. `mycelium` above must list the worker's node signer. An empty list means this release has no designated sender. The worker checks the official registry **in its image**, not `worker.peers.registryFile`. Its inbox origin and target must match its entry. Use the deployed Sepolia Ledger and one worker per signer. Direct, IPFS-only and batch runtimes do not support this option.
+Use the **existing inbox worker** from [Run locally](../run-locally.md), with the matching image and extracted bundle. `mycelium` above must list the worker's node signer. An empty list means this release has no designated sender. The worker checks the official registry **in its image**, not `worker.peers.registryFile`. Its inbox origin must match the URL listed for that signer. Use the deployed Sepolia Ledger and one worker per signer. Direct, IPFS-only and batch runtimes do not support this option.
 
 While enabled, the worker attempts at most one ordinary signed signal per listed node per UTC day, including its own inbox. Obtain approval for the signals and the receivers' normal gas expenditure. To accept a sender, grant only that address on both inbox and worker. The overlay adds no grants. The check writes a **local report**, not a report transaction.
 
@@ -81,6 +105,8 @@ docker run --rm --pull=never --network none --read-only --user "$OYA_CONTAINER_U
 This copies the exact frozen bytes from the matching journal to `reports/YYYY-MM-DD.json` without a key. A missing or unfinished day and a conflicting file are refused. If restore prints a `Reason`, use the matching row in the table above.
 
 **Report publication is a supervised source integration.** The installed observer does not start a publisher. A compatible inbox can [coordinate report writes](../inbox-api.md#mycelium-report-writes) when explicitly enabled. Approval permits pinning the report on IPFS **before** the gas check. A failed quote or lost race can leave that copy public without a Ledger entry and consume the approval. A failed quote leaves ordinary jobs available. Stop and reconcile a lost reservation reply even if you have no transaction hash.
+
+Keep the original worker queue for publication and inspection. New day plans save it separately from the address used to sign peer jobs. Older plans use the queue in the local node’s roster entry. If neither is recorded, keep the local report. Do not edit the journal to assign a queue retroactively.
 
 **If an unsigned day blocks later Ledger reports:** From the journal’s `reports/` directory, set `DAY` to the earlier UTC date and run `wc -c < "$DAY.json"`. The supervised publisher accepts at most 131,072 bytes, including the final newline. If that file is larger, the observer can still export later days locally, but the publisher cannot skip the unsigned day. Keep the original files and journal. Another approval will not make the report fit.
 
