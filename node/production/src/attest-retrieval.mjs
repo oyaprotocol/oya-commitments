@@ -1,7 +1,7 @@
+import { isMain } from './is-main.mjs';
 import { constants } from 'node:fs';
 import fs, { open } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import { Wallet } from 'ethers';
 import { installationNodeKey } from './peers/local.mjs';
 import { readEvidenceJson } from './ledger-evidence.mjs';
@@ -67,7 +67,7 @@ export async function runRetrievalCli(args, { env = process.env, fetchImpl = fet
     return attestRetrieval(args[1], settings, { signer, fetchImpl, now });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (await isMain(import.meta)) {
     try { console.log(JSON.stringify(await runRetrievalCli(process.argv.slice(2)))); }
     catch (error) {
         // Endpoint errors and signer errors can contain private settings.

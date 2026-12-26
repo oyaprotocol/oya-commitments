@@ -1,4 +1,5 @@
-import { readFile, realpath } from 'node:fs/promises';
+import { isMain } from '../src/is-main.mjs';
+import { readFile } from 'node:fs/promises';
 
 const registry = new URL('../peers/testnet-directory.json', import.meta.url);
 const upstream = 'https://raw.githubusercontent.com/oyaprotocol/oya-commitments/main/node/production/peers/testnet-directory.json';
@@ -41,7 +42,7 @@ async function readUpstream() {
     return parseDirectory(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size)));
 }
 
-if (process.argv[1] && import.meta.filename === await realpath(process.argv[1]).catch(() => null)) {
+if (await isMain(import.meta)) {
     const [command = 'list', ...args] = process.argv.slice(2);
     if (!((command === 'list' && args.length <= 1) || (command === 'fetch' && args.length === 0))) {
         console.error('Usage: peer-directory.mjs [list [FILE] | fetch]');

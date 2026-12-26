@@ -1,6 +1,5 @@
+import { isMain } from '../is-main.mjs';
 import { loadPeers, publicationSigners } from '../peers/config.mjs';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { readJson, parseInboxConfig, databaseOptions, token } from './config.mjs';
 import { InboxStore } from './store.mjs';
 import { createInboxServer } from './http.mjs';
@@ -37,6 +36,6 @@ export async function main(args = process.argv.slice(2)) {
     process.on('SIGTERM', stop);
     process.on('SIGINT', stop);
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (await isMain(import.meta)) {
     main().catch(() => { console.error('Inbox startup failed. Check configuration, secrets and PostgreSQL availability.'); process.exitCode = 1; });
 }

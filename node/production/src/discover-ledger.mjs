@@ -1,5 +1,5 @@
-import { isAbsolute, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { isMain } from './is-main.mjs';
+import { isAbsolute } from 'node:path';
 import { blockQuantity, logPositions, topic } from './ledger-log-positions.mjs';
 import { evidenceJson, ledgerEvidenceSettings, readEvidenceBytes, readEvidenceJson } from './ledger-evidence.mjs';
 
@@ -39,7 +39,7 @@ export async function discoverLedger(from, to, input, maxRecords = Infinity) {
 
 export class ChunkError extends Error {}
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (await isMain(import.meta)) {
     const [from, to, override, ...extra] = process.argv.slice(2);
     try {
         const settings = override ?? process.env.OYA_LEDGER_EVIDENCE_SETTINGS;

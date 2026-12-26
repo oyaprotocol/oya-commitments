@@ -1,7 +1,5 @@
+import { isMain } from '../is-main.mjs';
 import { createServer } from 'node:http';
-import { setTimeout as delay } from 'node:timers/promises';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { parseConfig } from '../config.mjs';
 import { loadSecrets } from '../secrets.mjs';
 import { createLocalSigner } from '../signer.mjs';
@@ -132,6 +130,6 @@ async function main() {
         process.off('SIGTERM', stop);
     }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (await isMain(import.meta)) {
     main().catch(() => { console.error('Worker startup failed. Check node and inbox configuration and secrets.'); process.exitCode = 1; });
 }

@@ -1,6 +1,6 @@
+import { isMain } from './is-main.mjs';
 import { lstat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { ChunkError, discoverLedger } from './discover-ledger.mjs';
 import { checkSavedContent, readEvidenceJson, verifyLedgerSnapshot } from './ledger-evidence.mjs';
 import { saveContent } from './verify-ledger.mjs';
@@ -41,7 +41,7 @@ export async function retainRange(from, to, settings, directory) {
     return { from, to, complete: results.every(r => ['saved', 'already_saved'].includes(r.outcome)), results };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (await isMain(import.meta)) {
     try {
         const [from, to, settings, directory, ...extra] = process.argv.slice(2);
         if (!directory || !settings || extra.length || ![from, to].every(v => /^(0|[1-9][0-9]*)$/.test(v))) throw new Error();

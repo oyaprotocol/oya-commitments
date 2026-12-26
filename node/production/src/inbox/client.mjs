@@ -1,6 +1,5 @@
+import { isMain } from '../is-main.mjs';
 import { open, readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { Wallet } from 'ethers';
 import { MAX_JOB_LIFETIME_MS, signJob, targetName } from './protocol.mjs';
 import { readWorkerToken, validateInspection } from './inspection.mjs';
@@ -64,7 +63,7 @@ export async function main(args = process.argv.slice(2)) {
         console.log(JSON.stringify(result, null, 2));
     } else throw new Error('Usage: client keygen KEY_FILE | prepare KEY_FILE TARGET TEXT_FILE JOB_FILE [--expires-in SECONDS] | submit|status INBOX_URL JOB_FILE | inspect INBOX_URL TARGET TOKEN_FILE | evidence LOG_FILE SETTINGS_FILE');
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (await isMain(import.meta)) {
     main().catch(error => {
         console.error(`Inbox client failed${error.status ? ` (HTTP ${error.status})` : ''}. Check arguments, file access, signatures and service availability.`);
         process.exitCode = 1;
