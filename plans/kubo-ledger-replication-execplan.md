@@ -83,12 +83,13 @@ In `src/replication/replicate.mjs`, process each position through `verifyLedgerS
 
 For a raw block the CID commits directly to the bytes. Reject content larger than 128 KiB, including streamed responses without a length. Reuse the verifier's deadlines, redirect refusal, response cap and exact digest check. Request the verified bytes with `returnContent: true`. Extract the byte-level signed message check from `src/verify-ledger.mjs` into a shared pure function. Verify the client signature with `verifySignedMessage`, require exactly the publisher's serialization and reject extra fields. Never execute message text. A verified event alone is insufficient to authorize a pin.
 
-Implement the following sequence in `src/replication/kubo.mjs` and the journal. Keep the verifier read-only.
+Implement three steps in `src/replication/kubo.mjs` and the journal. Keep the verifier read-only.
 
 1. Reserve the verified byte count against the configured limit, once per unique CID. Commit a `pin_pending` row before changing Kubo. A pre-existing local pin can satisfy this work and counts against the logical budget.
 2. Check local pin status. For a missing pin, use Kubo's `/api/v0/pin/add` for the checked raw CID only. A single raw block has no children. Preserve all existing pins. Require the exact expected CID in the result.
 3. Verify a direct or recursive pin with `/api/v0/pin/ls`. Read back with `/api/v0/block/get` in offline mode and compare the digest. Mark `pinned` and record the verification time only after both checks pass. The M1 fixture must prove this read cannot silently refetch a missing block.
-4. Audit pins on a rolling daily schedule. Check the oldest verified copies first. Requeue a missing pin or missing block using its original event. Quarantine conflicting bytes and report the discrepancy. Never overwrite a conflicting archive or automatically unpin data.
+
+**Daily audit and repair.** Check the oldest verified copies first on a rolling daily schedule. Repeat the pin and offline read checks from step 3. If a pin or block is missing, requeue the original event and reuse its reservation. Quarantine conflicting bytes and report the discrepancy. Never overwrite a conflicting archive or automatically unpin data.
 
 Retry timeouts, absent providers and uncertain writes with bounded exponential backoff from 30 seconds to one hour, using persistent due times. Recheck chain evidence and policy before each new fetch. Alternate first attempts with due retries and audits so a gap cannot starve new work. Record deterministic invalid content as rejected. Treat RPC inconsistency as a verification gap. Deduplicate storage by CID only after verifying each event's eligibility.
 
