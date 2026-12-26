@@ -4,7 +4,7 @@ This ExecPlan is a living document. Maintain it according to [PLANS.md](../PLANS
 
 ## Purpose / Big Picture
 
-A publisher should be able to go offline after another node has copied its message. Someone with only the Ledger record should still be able to retrieve the exact signed bytes by their original IPFS content identifier (CID).
+A publisher should be able to go offline after another node has copied its message. A reader with the Ledger record and the pilot peer directory should still be able to retrieve the exact signed bytes by their original IPFS content identifier (CID). The directory lists peers to try, not which messages they hold.
 
 Consider three nodes with separate disks. A publishes a message and logs its CID once. B discovers the event, fetches the message from A, verifies it and pins it in B's Kubo repository. A goes offline. C starts with an empty repository and retrieves the same bytes from B. The Ledger still has one event. This is the release acceptance test.
 
