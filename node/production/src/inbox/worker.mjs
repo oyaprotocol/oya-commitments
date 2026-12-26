@@ -1,11 +1,13 @@
 import { isMain } from '../is-main.mjs';
 import { createServer } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 import { parseConfig } from '../config.mjs';
 import { loadSecrets } from '../secrets.mjs';
 import { createLocalSigner } from '../signer.mjs';
 import { readJson, inboxUrl, positive, token } from './config.mjs';
-import { executionIdentity, validId } from './protocol.mjs';
+import { executionIdentity, isAddressTarget, validId } from './protocol.mjs';
 import { workerTarget } from '../public-settings.mjs';
+import { observeMycelium } from '../mycelium/runtime-error.mjs';
 import { workerHealthy } from '../health.mjs';
 import { createInboxClient, json } from './http.mjs';
 import { processWork } from './processor.mjs';
@@ -13,6 +15,7 @@ import { parsePeers, loadPeers, publicationSigners } from '../peers/config.mjs';
 
 // Synchronous log callbacks must not change job state or interrupt cleanup.
 const safeLogger = log => record => { try { log(record); } catch {} };
+class WorkerSetupError extends Error {}
 
 export async function runOne({ api, config, target, allowedSigners, signer, fetch, signal, log = () => {}, state = {} }) {
     if (config.batchLogging) throw new Error('Batch logging is supported only by the direct runtime.');
@@ -101,12 +104,30 @@ export function createWorkerHealthServer({ config, signer, target, state, signal
 }
 
 async function main() {
-    const [nodeFile, nodeSecretsFile, workerFile, workerSecretsFile, ...extra] = process.argv.slice(2);
-    if (!workerSecretsFile || extra.length) throw new Error('Usage: worker NODE_JSON NODE_SECRETS WORKER_JSON WORKER_SECRETS_JSON');
+    const args = process.argv.slice(2);
+    if (args[0] === '--check-mycelium-report') {
+        if (args.length !== 8) throw new WorkerSetupError('Usage: worker --check-mycelium-report NODE_JSON WORKER_JSON WORKER_SECRETS_JSON JOURNAL_DIRECTORY EVIDENCE_JSON SENDER DAY');
+        const { checkMyceliumReport, MyceliumSetupError } = await import('../mycelium/worker.mjs');
+        const controller = new AbortController(), stop = () => controller.abort();
+        process.on('SIGINT', stop);
+        process.on('SIGTERM', stop);
+        try { console.log(JSON.stringify(await checkMyceliumReport(args.slice(1), controller.signal))); }
+        catch (error) {
+            throw new WorkerSetupError(error instanceof MyceliumSetupError ? error.message : 'Cannot inspect the Mycelium report. Check the public identity, configuration and worker credential.');
+        } finally {
+            process.off('SIGINT', stop);
+            process.off('SIGTERM', stop);
+        }
+        return;
+    }
+    const [nodeFile, nodeSecretsFile, workerFile, workerSecretsFile, ...extra] = args;
+    if (!workerSecretsFile || (extra.length && (extra.length !== 3 || extra[0] !== '--mycelium-days'))) {
+        throw new WorkerSetupError('Usage: worker NODE_JSON NODE_SECRETS WORKER_JSON WORKER_SECRETS_JSON [--mycelium-days JOURNAL_DIRECTORY EVIDENCE_JSON]');
+    }
     const secrets = await loadSecrets(nodeSecretsFile);
     const input = await readJson(nodeFile);
     const config = parseConfig(input, { env: secrets });
-    if (config.batchLogging) throw new Error('Batch logging is supported only by the direct runtime.');
+    if (config.batchLogging) throw new WorkerSetupError('Batch logging is supported only by the direct runtime, not the inbox worker.');
     const worker = await readJson(workerFile);
     const target = workerTarget(worker);
     const peers = await loadPeers({ peers: parsePeers(worker.peers) }, workerFile);
@@ -115,6 +136,17 @@ async function main() {
     const pollIntervalMs = positive(worker.pollIntervalMs, 5000, 60000);
     if (pollIntervalMs < 1000) throw new Error('Polling interval must be at least one second.');
     const signer = config.mode === 'ledger' ? createLocalSigner(secrets.OYA_NODE_PRIVATE_KEY) : undefined;
+    if (signer && isAddressTarget(target) && target !== signer.address.toLowerCase()) {
+        throw new WorkerSetupError('An address-shaped Ledger queue must match the worker signer.');
+    }
+    let runDays;
+    if (extra.length) {
+        const { prepareMyceliumWorker, MyceliumSetupError } = await import('../mycelium/worker.mjs');
+        try { runDays = await prepareMyceliumWorker({ config, worker, signer, directory: extra[1], evidenceFile: extra[2] }); }
+        catch (error) {
+            throw new WorkerSetupError(error instanceof MyceliumSetupError ? error.message : 'Cannot load the Mycelium day check. Check the worker image and opt-in settings.');
+        }
+    }
     const controller = new AbortController();
     const state = { status: 'starting', target, mode: config.mode, completed: 0 };
     const server = createWorkerHealthServer({ config, signer, target, state, signal: controller.signal });
@@ -122,14 +154,18 @@ async function main() {
     const stop = () => controller.abort();
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
+    const log = safeLogger(record => console.log(JSON.stringify(record)));
+    const observation = runDays && observeMycelium(runDays, controller.signal, state, log);
     try { await runWorker({ api, config, target, allowedSigners, signer, signal: controller.signal,
-        pollIntervalMs, state, log: record => { try { console.log(JSON.stringify(record)); } catch {} } }); }
+        pollIntervalMs, state, log }); }
     finally {
+        controller.abort();
+        await observation;
         await new Promise(resolveClosed => server.close(resolveClosed));
         process.off('SIGINT', stop);
         process.off('SIGTERM', stop);
     }
 }
 if (await isMain(import.meta)) {
-    main().catch(() => { console.error('Worker startup failed. Check node and inbox configuration and secrets.'); process.exitCode = 1; });
+    main().catch(error => { console.error(error instanceof WorkerSetupError ? error.message : 'Worker startup failed. Check node and inbox configuration and secrets.'); process.exitCode = 1; });
 }

@@ -1,0 +1,24 @@
+{
+  "schema": "oya-gardener-feedback/v1",
+  "id": "2026-12-22-override-coverage-0e3482",
+  "summary": "Check what a dependency override covers before opening the PR. A selector can miss the next affected pin, and a clean lockfile audit can say little about bundled code.",
+  "evidence": [
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/333#discussion_r5026585673",
+      "lesson": "On #333, the AI reviewer pointed out that my exact selector would stop matching if WalletConnect moved to another affected version."
+    },
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/333#discussion_r5026653575",
+      "lesson": "I bounded the selector by the advisory and reported that WalletConnect bundled the helpers. I would distinguish testing an installed copy from testing the code the consumer runs."
+    }
+  ],
+  "evaluation": "On the next transitive security overrides, check whether review still uncovers missed pins or tests of the wrong copy. Keep the check if it catches those issues before review. Narrow or remove it if it encourages overly broad overrides or unsupported runtime claims.",
+  "changes": [
+    {
+      "target": "dependencies",
+      "before_sha256": "5518a756c4e8a2b5bed66d3f9961fe7d115b87327184e86fda31d0004d8188cd",
+      "before_guidance": "",
+      "after_guidance": "For transitive security overrides, compare the selector with the advisory bounds and consumer constraints. Would another affected pin slip through? Check whether the consumer loads the installed copy or bundles its own. Distinguish lockfile results from runtime coverage and state any material uncertainty."
+    }
+  ]
+}

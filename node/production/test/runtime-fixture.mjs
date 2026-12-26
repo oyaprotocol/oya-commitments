@@ -53,6 +53,7 @@ export async function fixture(t, overrides = {}) {
         switch (method) {
             case 'eth_chainId': result = state.chainId; break;
             case 'eth_getCode': result = state.code; break;
+            case 'eth_getBalance': result = state.balance ?? '0xde0b6b3a7640000'; break;
             case 'eth_getTransactionCount': result = `0x${state.mined.toString(16)}`; break;
             case 'eth_getBlockByNumber': result = { baseFeePerGas: '0x1', gasLimit: '0x1c9c380' }; break;
             case 'eth_maxPriorityFeePerGas': result = '0x1'; break;

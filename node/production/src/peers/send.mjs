@@ -7,6 +7,7 @@ import { nodeSendSettings, prepareOutbox } from './local.mjs';
 import { getAddress, Wallet } from 'ethers';
 import { readBounded } from './config.mjs';
 import { inboxUrl } from '../inbox/config.mjs';
+import { isMyceliumNode } from '../public-settings.mjs';
 import { createInboxClient } from '../inbox/http.mjs';
 import { InboxError, signJob, targetName, validateJob } from '../inbox/protocol.mjs';
 
@@ -24,12 +25,12 @@ function address(value) {
     return result;
 }
 
-function destination(record) {
+export function peerDestination(record) {
     if (!object(record) || typeof record.url !== 'string' || record.url.length > 4096 ||
         !/^https?:\/\/[^/\s?#@\\]+\/v1\/jobs$/.test(record.url)) throw new Error();
     const url = new URL(record.url);
     if (url.pathname !== '/v1/jobs' || url.username || url.password || url.search || url.hash) throw new Error();
-    return { nodeAddress: address(record.nodeAddress), origin: inboxUrl(url.origin), target: targetName(record.target) };
+    return { nodeAddress: address(record.nodeAddress), origin: inboxUrl(url.origin) };
 }
 
 async function selectDestination(registryFile, nodeAddress) {
@@ -38,12 +39,13 @@ async function selectDestination(registryFile, nodeAddress) {
     if (!Array.isArray(records) || records.length > 1000) throw new Error();
     // Validate every address before selection; duplicate selected addresses are ambiguous even if identical.
     const matches = records.filter(record => {
-        if (!object(record) || !['nodeAddress', 'url', 'target'].every(key =>
+        if (!object(record) || !['nodeAddress', 'url'].every(key =>
             typeof record[key] === 'string' && record[key].length > 0 && record[key].length <= 4096)) throw new Error();
+        isMyceliumNode(record);
         return address(record.nodeAddress) === selected;
     });
     if (matches.length !== 1) throw new Error();
-    return destination(matches[0]);
+    return peerDestination(matches[0]);
 }
 
 function messageText(text) {
@@ -52,13 +54,16 @@ function messageText(text) {
 }
 
 async function validateSaved(saved, checkExpiry) {
-    if (!keys(saved, 'destination,job,version') || saved.version !== 1 ||
+    if (!keys(saved, 'destination,job,version') || ![1, 2].includes(saved.version) ||
         !keys(saved.destination, 'nodeAddress,origin,target')) throw new Error();
     const pinned = saved.destination;
-    const checked = destination({ nodeAddress: pinned.nodeAddress, url: `${pinned.origin}/v1/jobs`, target: pinned.target });
-    if (checked.origin !== pinned.origin || checked.nodeAddress !== pinned.nodeAddress) throw new Error();
+    const checked = peerDestination({ nodeAddress: pinned.nodeAddress, url: `${pinned.origin}/v1/jobs` });
+    // A v1 queue name can itself look like an address. Only v2 requires address routing.
+    const target = targetName(pinned.target);
+    if (checked.origin !== pinned.origin || checked.nodeAddress !== pinned.nodeAddress ||
+        (saved.version === 2 && target !== checked.nodeAddress)) throw new Error();
     messageText(saved.job?.message?.text);
-    await validateJob(saved.job, { target: pinned.target, allowedSigners: [saved.job.message.signer], checkExpiry: false });
+    await validateJob(saved.job, { target, allowedSigners: [saved.job.message.signer], checkExpiry: false });
     if (checkExpiry && saved.job.expiresAt <= Date.now()) fail('job_expired');
     if (checkExpiry && saved.job.expiresAt > Date.now() + 7 * 86400_000) throw new Error();
     return saved;
@@ -119,14 +124,26 @@ async function prepareJob({ registryFile, nodeAddress, textFile, key }, { signal
     const text = messageText(await readBounded(textFile, 8192));
     signal?.throwIfAborted();
     if (typeof key !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error();
-    const wallet = new Wallet(key);
-    const job = await signJob({ address: wallet.address, signMessage: value => {
+    return signPeerJob(pinned, text, new Wallet(key), { signal, check });
+}
+
+/** Prepare the ordinary envelope for an already selected route, without filesystem or network effects. */
+export async function signPeerJob({ nodeAddress, origin }, text, signer, { signal, check, requestId, expiresAt } = {}) {
+    const target = address(nodeAddress);
+    const job = await signJob({ address: signer.address, signMessage: value => {
         // Both signatures need a synchronous gate, including after the first await.
         check?.();
         signal?.throwIfAborted();
-        return wallet.signMessage(value);
-    } }, pinned.target, text);
-    return validateSaved({ version: 1, destination: pinned, job }, true);
+        return signer.signMessage(value);
+    } }, target, messageText(text), { requestId, expiresAt });
+    return validateSaved({ version: 2, destination: { nodeAddress: target, origin, target }, job }, true);
+}
+
+export { saveNew as saveNewPeerJob };
+
+/** The caller owns the durable first-submission decision for this saved envelope. */
+export function submitSavedPeerJob(saved, { transport, signal, check } = {}) {
+    return request(saved, 'send', transport, { signal, check });
 }
 
 /** Send as the selected node, retaining a discoverable recovery file before HTTP. */
@@ -159,7 +176,7 @@ export async function sendToPeer({ registryFile, nodeAddress, keyFile, textFile,
     } catch { fail('invalid_input'); }
     try { await saveNew(outputFile, saved); }
     catch { fail('save_failed'); }
-    return request(saved, 'send', transport);
+    return submitSavedPeerJob(saved, { transport });
 }
 
 /** Reuse the original destination, signatures, ID and deadline without loading a key. */
@@ -176,14 +193,18 @@ export function verifyPeerPublication(saved, { transactionHash, cid }, settings,
 }
 
 /** Observe one saved job, without a new signature or submission. */
-export async function loggedPeerJobStatus(savedFile, settings) {
+export async function loggedPeerJobStatus(savedFile, settings, { signal, checkSaved, check, transport } = {}) {
     let config;
     try { config = structuredClone(settings); ledgerEvidenceSettings(config); }
     catch { fail('invalid_evidence_settings'); }
     const saved = await loadSaved(savedFile);
-    const reported = await request(saved, 'status', undefined, { evidence: true });
+    // A scheduled caller can bind the saved destination and text before showing its signed job to that peer.
+    checkSaved?.(saved);
+    const reported = await request(saved, 'status', transport, { evidence: true, signal, check });
     if (reported.execution !== 'logged') return { reported, evidence: { status: 'not_checked' } };
-    const evidence = await verifyPeerPublication(saved, reported, config);
+    check?.();
+    signal?.throwIfAborted();
+    const evidence = await verifyPeerPublication(saved, reported, config, signal);
     // An expected byte digest alone cannot bind a non-raw CID to the retrieved bytes.
     if (evidence.status === 'verified' && evidence.checks.cidBinding !== 'verified') {
         return { reported, evidence: { ...evidence, status: 'partial', reason: 'content_integrity_unsupported' } };

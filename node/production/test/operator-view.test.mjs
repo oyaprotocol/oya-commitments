@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +13,16 @@ import { createWorkerHealthServer } from '../src/inbox/worker.mjs';
 import { renderLatestEvents } from '../scripts/operator-view.mjs';
 
 const cli = fileURLToPath(new URL('../scripts/operator-view.mjs', import.meta.url));
+
+test('viewer validates arguments when the bundle path contains a symlink', async t => {
+    const dir = await mkdtemp(join(tmpdir(), 'operator-view-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const linked = join(dir, 'commands');
+    await symlink(fileURLToPath(new URL('../scripts/', import.meta.url)), linked);
+    const result = spawnSync(process.execPath, [join(linked, 'operator-view.mjs')], { encoding: 'utf8', timeout: 5000 });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /Usage: operator-view/);
+});
 
 test('refuses missing or invalid profiles before listening', () => {
     for (const args of [[], ['--profile', 'absent-private-profile']]) {

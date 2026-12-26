@@ -39,7 +39,7 @@ Collect these before editing:
 5. Implement commitment-specific logic in `agent-library/agents/<agent-name>/agent.js`.
 6. Update `agent-library/agents/<agent-name>/agent.json`, keeping the top-level ERC-8004 `type` and setting `commitmentType` to `standard` for template-based commitments or `freeform` for legacy/custom rule sets. `standard` is strongly encouraged, especially for production.
 7. Add or update module-local test/simulation scripts in that same module folder.
-8. Validate with `node agent/scripts/validate-agent.mjs --module=<agent-name>` and module-specific tests/simulations under `agent-library/agents/<agent-name>/`.
+8. [Install the runner and agent-library dependencies](../../agent/README.md#install-dependencies), then validate with `node agent/scripts/validate-agent.mjs --module=<agent-name>` and module-specific tests/simulations under `agent-library/agents/<agent-name>/`.
 9. Summarize changed files, validation commands, and any suggested new shared rule templates.
 
 ## Pull Request Expectations

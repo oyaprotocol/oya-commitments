@@ -1,6 +1,6 @@
 # Optional batch logging (direct runtime, source milestone)
 
-The default remains one IPFS publication and one Ledger log per message. This opt-in feature is for `src/main.mjs` in Ledger mode only. The PostgreSQL inbox and local worker do **not** batch: worker entrypoints reject this setting. IPFS-only mode rejects it too. Published images and the older direct setup guide do not imply support for this source milestone.
+The default remains one IPFS publication and one Ledger log per message. This opt-in feature is for `src/main.mjs` in Ledger mode only. The PostgreSQL inbox and local worker do **not** batch: worker entrypoints reject this setting. IPFS-only mode rejects it too.
 
 ## Configure
 

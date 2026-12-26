@@ -17,6 +17,7 @@ src/**
 !src/defaults.mjs
 !src/public-settings.mjs
 !src/health.mjs
+!src/is-main.mjs
 !src/main.mjs
 !src/ledger-evidence.mjs
 !src/verify-ledger.mjs
@@ -34,5 +35,13 @@ src/**
 !src/peers/client.mjs
 !src/peers/local.mjs
 !src/peers/test-loop.mjs
+!src/mycelium/
+!src/mycelium/report-slot.mjs
+!src/mycelium/recover-report.mjs
+!src/mycelium/check.mjs
+!src/mycelium/days.mjs
+!src/mycelium/journal.mjs
+!src/mycelium/runtime-error.mjs
+!src/mycelium/worker.mjs
 !peers/
 !peers/testnet-directory.json

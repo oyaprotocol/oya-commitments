@@ -1,10 +1,10 @@
 # Testnet Ledger acceptance
 
-Use this checklist after review to demonstrate the inbox → IPFS → Ledger workflow. Obtain broadcast authorization and use a [release from v0.4.0 onward](release-image.md#published-deployment-release) containing the receipt-identity hardening tested below.
+Use this checklist to demonstrate the inbox → IPFS → Ledger workflow. Obtain broadcast authorization and use the [current image and matching bundle](release-image.md#published-deployment-release).
 
 ## Establish inputs before starting
 
-Use **Sepolia chain `11155111`, Ledger `0xe6DeB4B3c31E15DBeA0f932830e2f20Ba2EddAa3`**. The [canonical reference](README.md#deployed-sepolia-ledger) records source/runtime verification and the default RPC `https://ethereum-sepolia-rpc.publicnode.com`. Obtain operator approval for the RPC or supply another approved Sepolia endpoint. These defaults are included in v0.4.0.
+Use **Sepolia chain `11155111`, Ledger `0xe6DeB4B3c31E15DBeA0f932830e2f20Ba2EddAa3`**. The [canonical reference](README.md#deployed-sepolia-ledger) records source/runtime verification and the default RPC `https://ethereum-sepolia-rpc.publicnode.com`. Obtain operator approval for the RPC or supply another approved Sepolia endpoint.
 
 Record, privately, explicit operator authorization to broadcast on the selected Ethereum testnet, its expected chain ID and approved RPC, the Ledger address and evidence that it is the intended deployment, the dedicated node's public address, and the reviewed image digest/commit. Supply its signing key through the existing protected local secret file, not chat, command-line arguments or Git. Use testnet-only funds and separate agent/deployer accounts. Never share the node signing account with another worker or direct runtime.
 
@@ -28,13 +28,20 @@ The focused tests use real signing and kernel parsing with mock RPC/IPFS and sim
 
 Only after all operator inputs and broadcast authorization are established, use the `oya_client` helper and private mounts from [Run locally](run-locally.md#4-submit-and-track-a-message). Replace the example origin and `ledger-test` with the approved test inbox and target. Prepare an innocuous, nonsecret ASCII message in `/private/message.txt` using that guide's private-directory mapping.
 
+Use a new job filename for this test (`ledger-job.json` below):
+
 ```sh
-oya_client prepare /private/agent-key ledger-test /private/message.txt /private/ledger-job.json
-oya_client submit https://inbox.example.com /private/ledger-job.json
+oya_client prepare /private/agent-key ledger-test /private/message.txt /private/ledger-job.json &&
+  oya_client submit https://inbox.example.com /private/ledger-job.json
+```
+
+After the submission attempt, poll that saved job's status:
+
+```sh
 oya_client status https://inbox.example.com /private/ledger-job.json
 ```
 
-Poll the saved job's status. Acceptance requires all of:
+Acceptance requires all of:
 
 1. Job status `logged`, with the expected CID and transaction hash.
 2. A successful receipt for that exact hash on the approved chain, from the dedicated node to the approved Ledger, with no contract-creation address. Preserve block number/hash and event index in private evidence.

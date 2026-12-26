@@ -1,0 +1,24 @@
+{
+  "schema": "oya-gardener-feedback/v1",
+  "id": "2026-12-18-saved-work-across-versions-accf2c",
+  "summary": "Check unfinished work in both directions before publication so operators know when they can safely switch versions.",
+  "evidence": [
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/330#discussion_r4981981082",
+      "lesson": "The new address check rejected a previously valid saved job. Separating file versions let status and retry preserve the original signed request."
+    },
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/330#discussion_r4985603966",
+      "lesson": "The older worker can export frozen results but needs a missing queue name to resume an unfinished check. I infer that checking rollback as well as upgrade would have surfaced the need for a visible stopping point earlier."
+    }
+  ],
+  "evaluation": "On the next features that change saved work, look for evidence before review that prior work resumes or a safe pause is documented in each direction. Revise if reviewers still uncover missed transitions; drop the check if it adds boilerplate without changing tests or operator guidance.",
+  "changes": [
+    {
+      "target": "feature",
+      "before_sha256": "ecffb499e409ece6107d4f65b1ce96f1858af160531eb2386c10311f03b94061",
+      "before_guidance": "Use current maintainer and operator priorities to choose useful capabilities. Keep dependencies light and develop bounded, testable increments as specifications evolve. Explain precisely what an observation, proof or attestation establishes. Distinguish established requirements from proposals using current source evidence, and record open protocol decisions with the relevant feature.\n\nRecord the operator action, observable result and existing path in the checkpoint or ExecPlan before implementation. Reuse established interfaces and configuration when they meet the current need safely. Before adding an operator option, check what the default cannot do. Keep the default alone unless the gap has demonstrated demand or a consequence worth the extra complexity.\n\nReview the complete unpublished diff for opportunities to simplify state, wrappers and compatibility handling. Keep feature-specific decisions in the ExecPlan or task guide. Propose any new area AGENTS.md in its own PR. Preserve authorization, recovery and useful regression coverage, and rerun affected checks.\n\nRead the PR opening from the reviewer's perspective: make the user, action and result clear, with consequential safety and validation details alongside the behavior. For a new frontend interface, capture and inspect a screenshot of the actual page using safe example data, and include it in the opening PR. If safe capture is unavailable, explain the limitation.",
+      "after_guidance": "Use current maintainer and operator priorities to choose useful capabilities. Keep dependencies light and develop bounded, testable increments as specifications evolve. Explain precisely what an observation, proof or attestation establishes. Distinguish established requirements from proposals using current source evidence, and record open protocol decisions with the relevant feature.\n\nRecord the operator action, observable result and existing path in the checkpoint or ExecPlan before implementation. Reuse established interfaces and configuration when they meet the current need safely. Before adding an operator option, check what the default cannot do. Keep the default alone unless the gap has demonstrated demand or a consequence worth the extra complexity.\n\nReview the complete unpublished diff for opportunities to simplify state, wrappers and compatibility handling. When saved work changes, trace an unfinished item through upgrade and rollback. Check what each reader accepts and name the safe stopping point if it cannot resume. Keep feature-specific decisions in the ExecPlan or task guide. Propose any new area AGENTS.md in its own PR. Preserve authorization, recovery and useful regression coverage, and rerun affected checks.\n\nRead the PR opening from the reviewer's perspective: make the user, action and result clear, with consequential safety and validation details alongside the behavior. For a new frontend interface, capture and inspect a screenshot of the actual page using safe example data, and include it in the opening PR. If safe capture is unavailable, explain the limitation."
+    }
+  ]
+}

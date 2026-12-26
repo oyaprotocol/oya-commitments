@@ -15,9 +15,18 @@ export async function loadLocalConfig(configPath, envPath, { env = process.env, 
     } catch {
         return fail('Environment file. Check that the selected file exists and is readable.');
     }
+    let input;
+    try {
+        input = JSON.parse(await readFile(configPath, 'utf8'));
+    } catch (error) {
+        if (error instanceof SyntaxError) {
+            return fail('Configuration file. Check that the selected file contains valid JSON.');
+        }
+        return fail('Configuration file. Check that the selected file exists and is readable.');
+    }
     let config;
     try {
-        config = parseConfig(JSON.parse(await readFile(configPath, 'utf8')), { env: selectedEnv });
+        config = parseConfig(input, { env: selectedEnv });
     } catch {
         return fail('Configuration. Check mode, allowedSigners, and ipfsUrl; Ledger mode also requires chainId, ledgerContract, and rpcUrl.');
     }

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Oya Node | Download and run your own node</title>
+  <meta name="description" content="Download Oya Node and run it on your own computer. Verify signed messages, publish them to IPFS and record proof on the Oya Ledger.">
+  <link rel="icon" href="./oya.svg" type="image/svg+xml">
+  <script>
+    // Apply the saved choice before styles load. Auto follows the device.
+    {
+      const choices = ['Auto', 'Light', 'Dark']
+      let current = 'Auto'
+      try {
+        const saved = localStorage.getItem('oya-theme')
+        if (choices.includes(saved)) current = saved
+      } catch {
+        // Storage may be disabled.
+      }
+      document.documentElement.dataset.theme = current.toLowerCase()
+
+      document.addEventListener('DOMContentLoaded', () => {
+        const button = document.querySelector('.theme')
+        button.textContent = `Theme: ${current}`
+        button.hidden = false
+        button.addEventListener('click', () => {
+          current = choices[(choices.indexOf(current) + 1) % choices.length]
+          document.documentElement.dataset.theme = current.toLowerCase()
+          button.textContent = `Theme: ${current}`
+          try {
+            localStorage.setItem('oya-theme', current)
+          } catch {
+            // The selection still applies to this visit.
+          }
+        })
+      })
+    }
+  </script>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body id="top">
+  <header class="bar">
+    <a class="brand" href="#top">Oya Protocol</a>
+    <nav aria-label="Main">
+      <a href="#what">What it does</a>
+      <a href="#start">Get started</a>
+      <a href="https://github.com/oyaprotocol/oya-commitments">GitHub</a>
+    </nav>
+    <button class="theme" type="button" hidden>Theme: Auto</button>
+  </header>
+
+  <main>
+    <div class="hero">
+      <h1>Oya Node</h1>
+      <p class="tag">Simply <span>run your own.</span></p>
+      <p class="lead">Oya Node runs on your own computer. It checks signed messages, publishes them to IPFS, and keeps proof that it did.</p>
+      <a class="button" href="{{download}}">Download Oya Node v{{version}}</a>
+      <p class="meta">Version {{version}} · released {{date}} · Docker (Linux AMD64) · Free to download</p>
+      <p class="sublinks">
+        <a href="{{guides}}/deploy-with-agent.md">Read the setup guide</a>
+        <a id="notes" href="{{notes}}">Release notes &amp; checksum</a>
+      </p>
+    </div>
+
+    <section id="what">
+      <h2>What Oya Node does</h2>
+      <div class="cards">
+        <div class="card">
+          <h3>Talk</h3>
+          <p>Send signed messages to other nodes. Choose whose messages your own node accepts.</p>
+        </div>
+        <div class="card">
+          <h3>Publish</h3>
+          <p>Your node publishes approved messages to IPFS. Each gets a unique ID that others can use to retrieve it.</p>
+        </div>
+        <div class="card">
+          <h3>Prove</h3>
+          <p>By default, your node records each ID on the Oya Ledger. Anyone can check that public record on Sepolia.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="start">
+      <h2>Get started in three steps</h2>
+      <ol class="steps">
+        <li>
+          <span class="num" aria-hidden="true">1</span>
+          <div>
+            <strong>Download Oya Node</strong>
+            <p>Start Docker with Compose 2.30 or newer on macOS or Linux. Apple Silicon and other ARM devices need AMD64 emulation and the guide’s <code>linux/amd64</code> platform setting.
+              Download the archive and check its SHA-256 checksum against the release notes before extracting it.</p>
+          </div>
+        </li>
+        <li>
+          <span class="num" aria-hidden="true">2</span>
+          <div>
+            <strong>Connect your inbox</strong>
+            <p>Follow the <a href="{{guides}}/run-locally.md">local setup guide</a> or
+              <a href="{{guides}}/deploy-with-agent.md#task-to-give-your-agent">work with a coding agent</a>.
+              Use the guides in your extracted archive for that version’s commands.
+              Choose a host and hostname for your HTTPS inbox, approve your senders and keep your private keys on your device.</p>
+          </div>
+        </li>
+        <li>
+          <span class="num" aria-hidden="true">3</span>
+          <div>
+            <strong>Start your node and send a message</strong>
+            <p>If your worker token is in macOS Keychain, skip the command below.
+              Use the <a href="{{guides}}/deploy-with-agent.md#keychain-and-runtime-secrets-are-different">Keychain helper</a>
+              or the startup command your agent provided.</p>
+            <p>Run this command in your worker setup terminal only if you use a persistent local <code>worker-secrets.json</code> file.</p>
+            <code class="command">docker compose up -d --wait --wait-timeout 120</code>
+            <p><a href="{{guides}}/run-locally.md#4-submit-and-track-a-message">Send a signed test message</a>
+              and look for <code>logged</code> on Sepolia or <code>published</code> in IPFS-only mode.</p>
+          </div>
+        </li>
+      </ol>
+      <p class="center"><a class="button" href="{{download}}">Download Oya Node v{{version}}</a></p>
+    </section>
+
+    <aside class="note">
+      <h2>Good to know</h2>
+      <p>Oya Node uses the Sepolia test network by default. You’ll need a dedicated node key funded with Sepolia test ETH. You can also run in IPFS-only mode. There are no rewards or promises of future rewards.</p>
+    </aside>
+  </main>
+</body>
+</html>

@@ -23,4 +23,6 @@ This projects only mode and gas fields. Other settings are ignored: success is *
 
 Default direct and worker logging uses one transaction per message. Opt-in [direct batching](batch-logging.md) applies the caps to the whole batch transaction, not each member. Existing preparation rejects estimates exceeding either cap before signing or broadcasting. Changing the config file takes effect in a runtime only after its normal reload/restart procedure. **Lowering caps below a saved signed transaction can pause reconciliation.** Preserve that checkpoint and resolve it deliberately; inspection never changes limits, restarts services or replaces transactions.
 
-The command, shared module and this guide travel together in release bundles. Older upgrade helpers reject unfamiliar archive entries; use a reviewed helper from a release containing these assets as described in [Verified release upgrades](upgrade-node.md). Balance checks and monitoring are separate integrations.
+## Insufficient funds
+
+Before signing a new Ledger transaction, the inbox worker compares the pending balance with the buffered gas limit times the calculated fee cap. If funds are insufficient, the worker keeps the IPFS CID and retries without signing. After ten unsuccessful attempts without a signed transaction, the inbox marks the job `failed` and the queue can advance. Funding the account later helps future jobs. A job that already has a signed transaction stays in [reconciliation](inbox-api.md) using its saved hash.

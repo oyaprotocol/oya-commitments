@@ -11,7 +11,7 @@ if [[ ${4:-} == --dry-run ]]; then build_mode=--load; fi
 repository=$1
 release=$2
 [[ $repository =~ ^ghcr\.io/[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9._-]*$ ]] || fail 'Use a lowercase GHCR owner/image repository, without a tag.'
-[[ $release =~ ^node-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail 'Use a release tag such as node-v0.1.0.'
+[[ $release =~ ^node-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail 'Use a node-vMAJOR.MINOR.PATCH release tag.'
 for executable in git docker node tar; do command -v "$executable" >/dev/null || fail "Missing dependency: $executable"; done
 runtime=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 root=$(git -C "$runtime" rev-parse --show-toplevel)
@@ -52,7 +52,7 @@ cp "$staging/source/compose.yaml" "$staging/source/README.md" \
     "$staging/source/host-inbox.md" "$staging/source/inbox-api.md" "$staging/source/deploy-with-agent.md" \
     "$staging/source/batch-logging.md" "$staging/source/release-image.md" "$staging/source/testnet-ledger.md" "$staging/source/upgrade-node.md" "$bundle/"
 cp "$staging/source/docker/compose.http.yaml" "$staging/source/docker/Caddyfile" \
-    "$staging/source/docker/compose.testing.yaml" \
+    "$staging/source/docker/compose.testing.yaml" "$staging/source/docker/compose.mycelium.yaml" \
     "$staging/source/docker/config.example.json" "$staging/source/docker/runtime.env.example" "$bundle/docker/"
 for file in compose.yaml compose.postgres.yaml compose.https.yaml compose.peers.yaml compose.worker.yaml compose.keychain-worker.yaml Caddyfile inbox.example.json worker.example.json; do
     cp "$staging/source/inbox/$file" "$bundle/inbox/"
@@ -61,14 +61,15 @@ mkdir -p "$staging/bundle/agent-library/agents/hourly-message-test"
 git -C "$root" show "$revision:agent-library/agents/hourly-message-test/agent.mjs" \
     > "$staging/bundle/agent-library/agents/hourly-message-test/agent.mjs"
 cp "$staging/source/scripts/deploy-droplet.sh" "$staging/source/scripts/deploy-droplet-remote.sh" "$bundle/scripts/"
-cp "$staging/source/scripts/keychain-worker.py" "$staging/source/scripts/upgrade-node.py" "$bundle/scripts/"
+cp "$staging/source/scripts/keychain-worker.py" "$staging/source/scripts/upgrade-node.py" \
+    "$staging/source/scripts/switch-to-sepolia.py" "$bundle/scripts/"
 # Dependency-free host operator CLI; operators need only Node.js.
 cp "$staging/source/operator-status.md" "$staging/source/operator.example.json" "$bundle/"
 for file in operator-balance.mjs operator-history-view.mjs operator-node.mjs operator-profile.mjs operator-status.mjs operator-view.mjs; do
     cp "$staging/source/scripts/$file" "$bundle/scripts/"
 done
 mkdir -p "$bundle/src"
-for file in defaults.mjs ledger-log-positions.mjs public-settings.mjs health.mjs; do
+for file in defaults.mjs ledger-log-positions.mjs public-settings.mjs health.mjs is-main.mjs; do
     cp "$staging/source/src/$file" "$bundle/src/"
 done
 cp "$output/image.txt" "$bundle/image.txt"
@@ -88,7 +89,7 @@ for (const name of readdirSync(directory).filter(name => name.endsWith('.md'))) 
     const path = join(directory, name);
     const text = readFileSync(path, 'utf8')
         .replaceAll(`${releases}/latest)`, `${releases}/tag/${tag})`)
-        .replace(/^export OYA_NODE_RELEASE=.*$/gm, `export OYA_NODE_RELEASE="${tag}"`);
+        .replace(/^OYA_NODE_RELEASE=.*$/gm, `OYA_NODE_RELEASE="${tag}"`);
     writeFileSync(path, text);
 }
 NODE

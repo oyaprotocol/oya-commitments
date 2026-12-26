@@ -34,7 +34,9 @@ IDs are lowercase UUIDv4. `message.signature` is an Ethereum personal-message si
 
 Message text must be nonempty ASCII without NUL (`U+0000`) and at most 8,192 bytes under the default inbox limit. Status uses the 8,192-byte protocol ceiling even after admission `maxTextBytes` is lowered, with the same signature, current authorization and stored-envelope checks. PostgreSQL cannot store NUL in the inbox's `jsonb` payload; the API rejects it as `invalid_signed_job` before storage. The bundled client's `prepare` command rejects unsupported text before writing a signed job file; it preserves whitespace and trailing newlines in accepted text.
 
-Use `signJob` in `src/inbox/protocol.mjs` or the bundled client to avoid encoding differences. The server rejects extra envelope/message fields. The stored payload fingerprint is independent of object key order. Exact re-submission under the same target/ID returns the existing job. Different contents under that ID return 409. An expired submission returns 400; use status to inspect an already accepted expired envelope. Anyone possessing the complete signed file can replay/read that same request until access is revoked; keep it private before intended publication.
+[Peer sends](peers/README.md#address-routing-and-upgrades) use the lowercase recipient address as the signed `target`. Ledger inboxes accept that address in addition to their local queue name. The worker verifies it against its own signer. IPFS-only installations require the exact configured name. Claims and queue inspection always use the local name. PostgreSQL keeps the original signed envelope under the local queue and request ID.
+
+Use `signJob` in `src/inbox/protocol.mjs` or the bundled client to avoid encoding differences. The server rejects extra envelope/message fields. The stored payload fingerprint is independent of object key order. Exact re-submission under the same queue/ID returns the existing job. Different contents under that ID return 409. An expired submission returns 400; use status to inspect an already accepted expired envelope. Anyone possessing the complete signed file can replay/read that same request until access is revoked; keep it private before intended publication.
 
 Public results contain request ID, state, attempts, timestamps, and available CID/transaction hash/result/error. They exclude leases, tokens, raw transaction bytes, and message content. States are `queued`, `processing`, `published`, `logged`, `failed`, and `expired`. `processing` may include `execution_retry` or `awaiting_reconciliation`. The attempt counter counts claims, including crash recovery.
 
@@ -49,6 +51,14 @@ node node/production/src/discover-ledger.mjs 1000 1099 evidence.json
 ```
 
 For repeated discovery, set `OYA_LEDGER_EVIDENCE_SETTINGS` to the absolute path of your private verifier settings file. Then pass just the block range. A settings file on the command line always wins. Discovery does not search the working directory or load a node signing key.
+
+If you already know the canonical CID (lowercase Base32 CIDv1 with a SHA-256 digest) but not the transaction hash, set `CID` to that identifier and use the Ledger’s CID index:
+
+```sh
+node node/production/src/discover-ledger.mjs --cid "$CID" 1000 1099 evidence.json
+```
+
+Discovery sends the indexed hash of the CID string to the configured RPC. Treat the lookup as visible to that provider. It can find a small number of matches even in a block too large to enumerate. Each returned position includes the expected `cid`; keep that field when verifying. Repeated claims have separate positions. The same response limit applies if the matching events alone are too large.
 
 The command prints a JSON array in block and log order. Save one object from the array as `log.json` and run `node node/production/src/verify-ledger.mjs log.json evidence.json` to check its receipt and retrieve its content. Discovery reports candidate locations from your configured RPC. It does not contact IPFS. A matching log may contain unsupported content, and a chain reorganization may invalidate a candidate. An empty array means the RPC returned no matching logs for this query, not proof that history is complete.
 
@@ -86,7 +96,7 @@ From the repository root, with production dependencies installed:
 node node/production/src/verify-ledger.mjs log.json evidence.json
 ```
 
-`node node/production/src/inbox/client.mjs evidence log.json evidence.json` is an alias of the same job-independent verifier. The former PR interface accepting a saved job and inbox settings is replaced; old job/settings files fail validation. Programmatic consumers import `verifyLedgerEvidence(record, settings)` from `src/ledger-evidence.mjs`. Neither interface reads inbox status or checks job association. A later node-specific adapter can supply independently known expectations.
+`node node/production/src/inbox/client.mjs evidence log.json evidence.json` is an alias of the same job-independent verifier. Programmatic consumers import `verifyLedgerEvidence(record, settings)` from `src/ledger-evidence.mjs`. Neither interface reads inbox status or checks job association. A later node-specific adapter can supply independently known expectations.
 
 To keep the verified bytes, run from a trusted working directory outside Git containing `log.json` and `evidence.json`. Set `VERIFY_LEDGER` to the absolute path of the checkout’s `node/production/src/verify-ledger.mjs`:
 
@@ -164,6 +174,28 @@ Worker request bodies must be JSON objects (not null, arrays, or scalars); claim
 
 Renew takes `{requestId, lease}`. Checkpoint takes `{requestId, lease, checkpoint}` where checkpoint contains only `cid` or only `transaction`. Completion takes `{requestId, lease, result}`. Retry takes `{requestId, lease}` and lets the database decide whether to retry, fail after ten pre-transaction attempts, or keep a transaction awaiting reconciliation. Stale/expired leases return 409. Worker tokens are privileged: a holder can read queued messages and report execution results. This is operator-controlled infrastructure, not proof of work by an untrusted executor.
 
+### Mycelium report writes
+
+The report writer uses the existing worker bearer token, never a database password. `myceliumReportWrites` is an optional boolean in the **inbox** configuration and defaults to `false`. Only a Ledger target can enable it. The setting permits report coordination; it does not designate a sender, start a publisher, or authorize a restart after a restore. The ordinary daily observer continues to create local files only.
+
+`POST /v1/worker/report` takes `{target, execution, day}`. Use the inbox’s stored `execution` identity: `{mode: "ledger", chainId, ledgerContract, nodeAddress}`. Send `chainId` as a JSON number and both addresses in lowercase. A quoted chain ID or mixed-case address returns HTTP 409 `execution_identity_mismatch`.
+
+A null day discovers an outstanding or last-completed day without disclosing its transaction. A matching day returns its CID, saved transaction and completion flag. The reply includes `writesEnabled` and `claimRevision`, the target’s ordinary lease count as a decimal string. Without explicit write support a fresh writer stops before uploading.
+
+Three authenticated POSTs under `/v1/worker/report/` carry the same `target`, `execution`, `day`, and `cid`:
+
+| Endpoint | Additional field | Acknowledged result (also includes `target`, `day`, `cid`) |
+| --- | --- | --- |
+| `reserve` | `claimRevision` from the lookup before pricing, and `previous`: null for no prior report, otherwise the last completed `{day, transactionHash}` checked against the signer journal | `reserved`: boolean. `false` means the target is busy or another job acquired a lease. Duplicate reservations or a changed report history return 409. |
+| `checkpoint` | `transaction`: the original `{rawTransaction, transactionHash}` | `saved`: the committed hash. Do not broadcast until it matches the independently saved signer hash. |
+| `complete` | `result`: `{status, cid, transactionHash}`; a verified revert has `status: failed` and `error: transaction_reverted` | `completed`: the same hash, and `status`. A revert is not a published report. |
+
+A report approval covers only the frozen day. The report session neither leases nor expires an inbox job. The writer checks the RPC chain ID, Ledger bytecode, gas limits and pending funds before reserving the target. Failed quotes leave ordinary jobs available. Under the target lock the inbox also refuses a quote if an ordinary job took a lease during pricing, even if that job already finished. After a reservation request, a lost reply or interrupted signature requires reconciliation. Never assume an approval is reusable.
+
+A healthy worker with ready jobs but no leases may be waiting for a report. Queue inspection counts ordinary jobs only. With the worker credential, look up the report with `day: null`, then repeat the lookup with the returned day. `completed: false` blocks new leases even when `transaction` is null or report writes have since been disabled. Keep the signed bytes private. Do not remove that row to free the queue.
+
+The inbox trusts its worker to verify the receipt; the acknowledgement is not independent Ledger evidence. An ambiguous reply is not a reason to repeat the reservation, change the transaction, or claim a job. A completion may already have released the database reservation. Stop the writer and check the original hash, block position and frozen bytes using the [report inspection command](peers/README.md#run-the-local-mycelium-day-check-on-a-designated-worker). Only exit 0 verifies publication. The specific failed-transaction diagnostic means the reader checked a failed receipt and the original hash at its block position. Other inspection errors do not establish that the transaction failed. If both stores may have been restored, reconcile with independently retained signing history before any new work.
+
 ## Inspect the queue without claiming work
 
 An operator can inspect the complete queue's counts and its next blocking job without a client's signed job file. `POST /v1/worker/inspect` requires the existing worker bearer token, `Content-Type: application/json`, and exactly `{"target":"my-node"}`. A different target returns 409 `target_mismatch`; extra or missing fields return 400 `invalid_worker_request`. The response is not public. **The worker token still grants full worker authority; this endpoint does not make that credential read-only.** Keep it on operator-controlled machines and send it only to the approved inbox origin.
@@ -174,7 +206,7 @@ With production dependencies installed, run from the repository root:
 node node/production/src/inbox/client.mjs inspect https://inbox.example.org my-node TOKEN_FILE
 ```
 
-Replace the example origin, target and `TOKEN_FILE` with your installation's values. The protected token file contains only the existing worker token, optionally followed by a newline; do not supply an environment file or a signing key. The command never reads signing keys or sends the token in command-line arguments. HTTPS is required except on loopback; redirects are rejected. Exit 0 means a valid snapshot was retrieved, **not** that the worker is running or the queue is healthy. Invalid inputs, unavailable services and malformed responses exit 1 with a generic error. An older inbox without this endpoint returns HTTP 404; upgrade through the ordinary reviewed release process rather than using `claim` to inspect it.
+Replace the example origin, target and `TOKEN_FILE` with your installation's values. The protected token file contains only the existing worker token, optionally followed by a newline; do not supply an environment file or a signing key. The command never reads signing keys or sends the token in command-line arguments. HTTPS is required except on loopback; redirects are rejected. Exit 0 means a valid snapshot was retrieved, **not** that the worker is running or the queue is healthy. Invalid inputs, unavailable services and malformed responses exit 1 with a generic error. If inspection fails, check the inbox and proxy routes. Using `claim` would take work from the queue.
 
 The bounded JSON response includes:
 

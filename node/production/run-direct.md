@@ -2,9 +2,9 @@
 
 Check an existing node with [key-free host status](operator-status.md), using a private profile and Node.js 24+.
 
-For the default deployment, use [Run a live node locally](run-locally.md): a local worker receives external messages through a PostgreSQL inbox. This older direct-HTTP guide remains useful for local-only clients and existing v0.2.0 installations. It has no durable queue and accepts messages only while the computer is online.
+Use the direct HTTP API for local clients that can connect while the computer is online. To queue messages while the node is offline, [run a local worker with a PostgreSQL inbox](run-locally.md).
 
-Run the production node and Kubo locally with Docker Compose, persistent IPFS storage, and an optional hourly message agent. This guide uses the published **v0.2.0 Linux amd64 image** in either mode:
+Run the production node and Kubo locally with Docker Compose and persistent IPFS storage. The [current image and deployment bundle](https://github.com/oyaprotocol/oya-commitments/releases/latest) include an optional hourly message agent and support both modes below.
 
 | Mode | Successful publication | Additional requirements |
 | --- | --- | --- |
@@ -13,14 +13,14 @@ Run the production node and Kubo locally with Docker Compose, persistent IPFS st
 
 Full mode uses an RPC provider; it does not synchronize an Ethereum full node. Both modes verify agent signatures and enforce the signer allowlist. The Ledger example below uses Ethereum Sepolia for a live test without spending mainnet ETH. Agents need signing keys but no gas funds; the Ledger node pays transaction gas.
 
-New node configurations use the [deployed Sepolia Ledger target](README.md#deployed-sepolia-ledger) by default. This guide's v0.2.0 image/bundle predate those defaults: set the explicit chain, contract, and RPC shown below. Preserve saved settings when updating an installation.
+New node configurations use the [deployed Sepolia Ledger target](README.md#deployed-sepolia-ledger) by default. Preserve saved settings when updating an installation.
 
 The API stays at `http://127.0.0.1:8787`, available to clients on your local computer. Kubo joins the public IPFS network. No domain, HTTPS proxy, cloud account, or LLM API key is required for this setup. The [Droplet installer](deploy-droplet.md) is for a remote Linux host and is not used here.
 
 ## Prerequisites and availability
 
 - macOS with Docker Desktop, or Linux with Docker Engine; use Linux containers and Compose **2.30 or newer**. Commands below use Bash or zsh, `curl`, and `tar`, as a non-root user. Check `docker version` and `docker compose version` with Docker running.
-- The published v0.2.0 image is amd64. Apple Silicon uses Docker Desktop's amd64 emulation; both native arm64 source builds and amd64 emulation passed the runtime integration checks. This guide selects amd64 explicitly for the node and agent. Kubo uses its native platform. A source build is an alternative in the [Compose guide](README.md#run-with-docker-compose).
+- The node and hourly agent use the published Linux amd64 image. On Apple Silicon, enable amd64 emulation in Docker Desktop. Kubo uses its native platform. See the [Compose guide](README.md#run-with-docker-compose) for a source build.
 - Keep Docker running and the host computer awake and online during service. Sleep, network changes, or stopping Docker interrupt availability. On laptops, closing the lid may suspend service. The node and hourly agent require deliberate startup after Docker or the host computer restarts.
 - Allow disk space for Docker and growing pinned content. Keep keys/configuration outside the checkout and shared or cloud-synced folders. Preserve the Docker volume when upgrading or restarting.
 - A local pin retains content on this computer; it does not arrange permanent replicas elsewhere. If this is the only available copy, content may be unreachable while the host computer is offline. See [IPFS persistence](https://docs.ipfs.tech/concepts/persistence/).
@@ -29,32 +29,27 @@ Use this guide for a first installation. Stop if a command fails. If the chosen 
 
 ## 1. Download the matching release files
 
-Run on your local computer. These example directories are outside the source checkout; choose different locations before starting if needed.
+Choose new directories outside the checkout. The commands select a release once and keep the private settings in a stable location across upgrades.
 
 ```sh
-export OYA_LOCAL_BUNDLE="$HOME/oya-bundles/node-v0.2.0"
-export OYA_LOCAL_DIR="$HOME/oya-private/local-v0.2.0"
-
+OYA_NODE_RELEASE="${OYA_NODE_RELEASE:-$(curl -fsSL https://github.com/oyaprotocol/oya-commitments/releases/latest/download/release.txt | sed -n 's/^Git tag: //p')}"
+: "${OYA_NODE_RELEASE:?Could not resolve a release tag}"
+export OYA_LOCAL_BUNDLE="$HOME/oya-bundles/$OYA_NODE_RELEASE"
+export OYA_LOCAL_DIR="$HOME/oya-private/local-direct"
+umask 077
 mkdir -p "$(dirname "$OYA_LOCAL_BUNDLE")" "$(dirname "$OYA_LOCAL_DIR")"
 mkdir "$OYA_LOCAL_BUNDLE"
-umask 077
 mkdir -m 700 "$OYA_LOCAL_DIR"
 mkdir -m 700 "$OYA_LOCAL_DIR/agent-private"
-
-curl -fL \
-  https://github.com/oyaprotocol/oya-commitments/releases/download/node-v0.2.0/oya-node-v0.2.0.tar.gz \
-  -o "$OYA_LOCAL_BUNDLE/oya-node-v0.2.0.tar.gz"
-tar -xzpf "$OYA_LOCAL_BUNDLE/oya-node-v0.2.0.tar.gz" -C "$OYA_LOCAL_BUNDLE"
-chmod -R a+rX "$OYA_LOCAL_BUNDLE/node" "$OYA_LOCAL_BUNDLE/agent-library"
-cat "$OYA_LOCAL_BUNDLE/node/production/image.txt"
+archive="$OYA_LOCAL_BUNDLE/oya-$OYA_NODE_RELEASE.tar.gz"
+curl -fL "https://github.com/oyaprotocol/oya-commitments/releases/download/$OYA_NODE_RELEASE/oya-$OYA_NODE_RELEASE.tar.gz" -o "$archive"
 ```
 
-The `-p` flag preserves archived permissions even with `umask 077`. The v0.2.0 archive itself has owner-only permissions, so the `chmod` step also makes its public configuration and agent source readable by containers running under a different UID. Apply it only to the two extracted public trees shown above. Keep `$OYA_LOCAL_DIR` and its keys private; leave `umask 077` in effect for subsequent configuration files. Newer bundles have public file permissions recorded in the archive and need only `tar -xzpf`.
+Calculate the archive checksum with `shasum -a 256 "$archive"` on macOS or `sha256sum "$archive"` on Linux. Compare it with the SHA-256 in that tag's release notes. Continue only if they match. Extract with `-p` to keep the public files readable by containers under `umask 077`.
 
-The [v0.2.0 release](https://github.com/oyaprotocol/oya-commitments/releases/tag/node-v0.2.0) pins:
-
-```text
-ghcr.io/oyaprotocol/oya-node@sha256:560714a91cbb438e43bc8f0e0854d9e01b76eb304a673d8f13d56822a687fa81
+```sh
+tar -xzpf "$archive" -C "$OYA_LOCAL_BUNDLE"
+cat "$OYA_LOCAL_BUNDLE/node/production/image.txt"
 ```
 
 Keep the bundle and private directory in these locations. The commands below record their absolute paths. The bundle supplies Compose files and agent source; Node.js and ethers run inside the image, so the host computer needs neither npm dependencies nor a Node.js installation. Deploying a new Ledger contract separately requires the tools described in the Ledger deployment guide.
@@ -134,7 +129,7 @@ The empty `node.env` is a required readable mount, not a missing credential. No 
 
 Use the [already deployed Sepolia Ledger](README.md#deployed-sepolia-ledger). Use the public RPC below with operator approval, or supply another approved Sepolia endpoint.
 
-Create this explicit configuration for compatibility with the older runtime, then fill the allowlist using step 4 before starting:
+Create the Ledger configuration below. Fill the allowlist in step 4 before starting the node.
 
 ```sh
 cat > "$OYA_CONFIG_FILE" <<'JSON'
@@ -272,7 +267,7 @@ It sends immediately and then approximately once per hour, logging `test_message
 Load the saved settings in each new terminal. Use your chosen private directory if different. Existing installations should keep their saved settings, original directories, and Compose project name; changing the project name selects a different IPFS volume:
 
 ```sh
-source "$HOME/oya-private/local-v0.2.0/compose.env"
+source "$HOME/oya-private/local-direct/compose.env"
 docker compose ps
 docker compose logs --tail=100 node
 docker stats --no-stream

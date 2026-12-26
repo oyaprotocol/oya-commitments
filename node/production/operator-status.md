@@ -67,7 +67,7 @@ The list shows up to ten recent direct transactions in the order Blockscout repo
 
 Run `node node/production/scripts/operator-node.mjs balance --profile FILE --json`. For a Ledger installation, set `rpcUrl` explicitly in the selected node JSON. Use HTTPS, or HTTP on loopback. The query checks the chain ID before sending the public node address. It reports exact decimal `balanceWei` and `blockNumber` plus `observedAt` (local UTC observation time). The block is not a finality guarantee.
 
-For an authenticated RPC service, set `balanceRpc` in the private profile to an object containing `url` and `authorization` (the full read-only Authorization header value). The URL must exactly match the configured `rpcUrl`. Do not put the header on the command line. Older operator CLIs reject profiles containing this field; remove it before using an older CLI.
+For an authenticated RPC service, set `balanceRpc` in the private profile to an object containing `url` and `authorization` (the full read-only Authorization header value). The URL must exactly match the configured `rpcUrl`. Do not put the header on the command line.
 
 Zero is an observed balance. A timeout, wrong chain or invalid reply returns exit 1 and a null balance. An IPFS installation returns `not_applicable` without contacting RPC. Invalid configuration returns exit 2. The command neither unlocks the node key nor uses the runtime’s authorization header.
 
@@ -87,6 +87,4 @@ Watching health does not fetch the registry. Reload the registry page for a fres
 
 The request, including its body, has one five-second deadline, a 64-KiB response limit and no redirects. Worker polls must be younger than `operationTimeoutMs + 60000` milliseconds. Timestamps more than five seconds ahead are rejected. Check clock synchronization for `future` and worker logs for `stale`, `retrying` or `inbox_unavailable`. Starting, shutting down and explicitly reported stopped states remain distinct. Reconcile a prior transaction for `transaction_outcome_unknown`, or durable batch state for `batch_blocked`, before restarting or retrying work.
 
-Older Ledger workers without public health identity return `legacy_unverified`, exit 1, and upgrade guidance even when reachable. Upgrade to a release containing the additive worker health identity. Legacy direct health without a `role` field is recognized by its direct state/busy schema; an explicit wrong role fails. Existing local-node and runtime APIs remain available.
-
-For releases containing new public files, use the reviewed matching [upgrade helper](upgrade-node.md). Older helpers reject unfamiliar bundle files. Status does not modify installation records or private settings.
+If a Ledger worker omits its public execution identity, status returns `legacy_unverified` and exits with code 1. Check the running image and configuration before relying on its health response. Status leaves installation records and private settings unchanged.

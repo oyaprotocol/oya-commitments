@@ -15,6 +15,20 @@ export function publicAddress(value) {
     return value.toLowerCase();
 }
 
+export function isMyceliumNode(record) {
+    if (!Object.hasOwn(record, 'mycelium')) return false;
+    if (typeof record.mycelium !== 'boolean') {
+        throw new Error('The mycelium registry field must be a boolean.');
+    }
+    return record.mycelium === true;
+}
+
+export function myceliumAddresses(records) {
+    const addresses = records.map(record => publicAddress(record.nodeAddress));
+    if (new Set(addresses).size !== records.length) throw new Error('Ambiguous registry address.');
+    return records.filter(isMyceliumNode).map(record => record.nodeAddress);
+}
+
 // Identity projection shared with runtime parsing. Runtime additionally validates
 // checksums, authorizers, transports and transaction settings before execution.
 export function publicNodeSettings(input) {

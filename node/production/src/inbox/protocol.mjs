@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { targetName } from '../public-settings.mjs';
-import { verifyMessage, Transaction } from 'ethers';
+import { keccak256, verifyMessage, Transaction } from 'ethers';
 import { createSignedMessageAuthorizer } from '@oyaprotocol/messages';
 import { encodeLedgerCall } from '@oyaprotocol/ethereum';
 
@@ -23,9 +23,17 @@ export async function signJob(wallet, target, text, { requestId = randomUUID(), 
         message: { text, signer: wallet.address, signature: await wallet.signMessage(text) } };
     return { ...job, requestSignature: await wallet.signMessage(jobText(job)) };
 }
-export async function validateJob(job, { target, allowedSigners, maxTextBytes = 8192, checkExpiry = true, now = Date.now() }) {
+export const isAddressTarget = value => typeof value === 'string' && /^0x[0-9a-f]{40}$/.test(value);
+
+// The local queue name is not a substitute for a different Ledger signer.
+function matchesDestination(value, target, execution) {
+    if (execution?.mode === 'ledger' && isAddressTarget(value)) return value === execution.nodeAddress;
+    return typeof value === 'string' && value === target;
+}
+
+export async function validateJob(job, { target, execution, allowedSigners, maxTextBytes = 8192, checkExpiry = true, now = Date.now() }) {
     try {
-        if (!job || job.version !== 1 || job.target !== target || !validId(job.requestId) ||
+        if (!job || job.version !== 1 || !matchesDestination(job.target, target, execution) || !validId(job.requestId) ||
             !Number.isSafeInteger(job.expiresAt) || job.expiresAt < 1 ||
             Object.keys(job).sort().join() !== 'expiresAt,message,requestId,requestSignature,target,version' ||
             Object.keys(job.message).sort().join() !== 'signature,signer,text' ||
@@ -44,6 +52,7 @@ export function executionIdentity(config, nodeAddress) {
 }
 export function validateTransaction(transaction, cid, identity, limits) {
     try {
+        if (keccak256(transaction.rawTransaction) !== transaction.transactionHash) throw new Error();
         const tx = Transaction.from(transaction.rawTransaction);
         if (identity.mode !== 'ledger' || tx.type !== 2 || tx.hash !== transaction.transactionHash ||
             tx.chainId !== BigInt(identity.chainId) || tx.from?.toLowerCase() !== identity.nodeAddress ||

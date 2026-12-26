@@ -1,6 +1,6 @@
 # Host the PostgreSQL inbox
 
-For opt-in signed publication requests between registered nodes, see [peer reception](peers/receive.md). Enabling an installed registry grants all its members ordinary publication authority.
+For full participation in the public testnet, we recommend adding [designated Mycelium senders](peers/README.md#identify-mycelium-senders) to `allowedSigners` in `inbox.json` and the worker’s `node.json`. In Ledger mode, your node pays gas for their jobs. [Registry-wide reception](peers/receive.md) grants publication rights to every listed address.
 
 The inbox is a small Oya HTTP service backed by ordinary PostgreSQL. Host it on a VM, a container platform, a home server with reachable HTTPS, or another location you control. PostgreSQL can be in the same Compose stack or on a separate self-hosted/managed service. The local Oya worker needs only outbound HTTPS to the inbox, with no tunnel or direct database access. This guide replaces cloud-hosted node deployment as the default architecture.
 
@@ -8,11 +8,11 @@ To have an agent provision and verify this setup using secure credential referen
 
 The inbox stores signed message bodies, job status, and transaction checkpoints. Treat its database and worker token as trusted infrastructure. A database administrator can alter execution state; this is not an untrusted queue protocol. Keep node, deployer, and agent private keys off this host. PostgreSQL contains prepared signed Ledger transactions, which can be broadcast, but cannot authorize other transactions without the node key.
 
-This guide uses the published [current image and deployment bundle](https://github.com/oyaprotocol/oya-commitments/releases/latest). Use the same release for the [local worker](run-locally.md). Its templates include the [default deployed Sepolia Ledger](README.md#deployed-sepolia-ledger); replace the public-node placeholder and client allowlist as described below. v0.2.0 images support only the direct API and cannot serve an inbox.
+This guide uses the published [current image and deployment bundle](https://github.com/oyaprotocol/oya-commitments/releases/latest). Use the same release for the [local worker](run-locally.md). Its templates include the [default deployed Sepolia Ledger](README.md#deployed-sepolia-ledger); replace the public-node placeholder and client allowlist as described below.
 
 ## Prepare the host
 
-The download selects a release once. For the other host, set `OYA_NODE_RELEASE` to the same tag before running these commands.
+The download selects a release once. On the other host, set `OYA_NODE_RELEASE` to that tag in the install shell without exporting it.
 
 Use Linux Docker/Compose 2.30+, Bash or zsh, `curl`, and `tar` as a non-root operator. The published Oya image is Linux amd64; an ARM host needs amd64 emulation or an [optional native source build](run-locally.md#optional-source-build). You need a DNS hostname pointing to the inbox host and inbound TCP 80/443 for Caddy. Restrict administrative access through your normal host controls. Do not expose PostgreSQL port 5432 publicly. Only the local node runs Kubo or holds a funded signing key.
 
@@ -21,7 +21,7 @@ Use a separate terminal from the local worker, including when both roles share a
 ```sh
 docker version
 docker compose version
-export OYA_NODE_RELEASE="${OYA_NODE_RELEASE:-$(curl -fsSL https://github.com/oyaprotocol/oya-commitments/releases/latest/download/release.txt | sed -n 's/^Git tag: //p')}"
+OYA_NODE_RELEASE="${OYA_NODE_RELEASE:-$(curl -fsSL https://github.com/oyaprotocol/oya-commitments/releases/latest/download/release.txt | sed -n 's/^Git tag: //p')}"
 : "${OYA_NODE_RELEASE:?Could not resolve a release tag}"
 export OYA_BUNDLE_DIR="$HOME/oya-bundles/$OYA_NODE_RELEASE"
 umask 077
@@ -75,11 +75,11 @@ Edit `inbox.json`. Set the target name and replace the sample public agent allow
 }
 ```
 
-Replace `REPLACE_WITH_PUBLIC_NODE_ADDRESS` with the dedicated funded Sepolia node signer's **public address**. Keep its private key on the worker. Set the mode, chain, and contract explicitly as shown for compatibility with older images. See the [canonical target and verification evidence](README.md#deployed-sepolia-ledger).
+Replace `REPLACE_WITH_PUBLIC_NODE_ADDRESS` with the dedicated funded Sepolia node signer's **public address**. Keep its private key on the worker. See the [canonical target and verification evidence](README.md#deployed-sepolia-ledger).
 
 To opt out of onchain logging, use `execution: {"mode":"ipfs"}` instead and the matching IPFS-only worker configuration. Remove chain, contract, and node-address fields entirely; IPFS mode rejects Ethereum fields. Configure the client allowlist in both roles.
 
-A target's execution identity is immutable in the database. Preserve saved settings when updating an installation. Reconcile pending jobs before deliberately changing identity and use a new target for the new configuration. The worker rejects mismatched execution identities, signatures, or local allowlists.
+A target's execution identity is immutable in the database. Ordinary upgrades preserve it. For a requested [switch from IPFS-only to Sepolia](upgrade-node.md#switch-from-ipfs-only-to-sepolia), reconcile pending jobs and use a new target on both hosts. The worker rejects mismatched execution identities, signatures, or local allowlists.
 
 ## Choose PostgreSQL hosting
 
@@ -111,6 +111,8 @@ export COMPOSE_FILE="$OYA_BUNDLE_DIR/node/production/inbox/compose.yaml:$OYA_BUN
 Use a dedicated empty database and account allowed to create and update its own tables and indexes. PostgreSQL 17 is covered by the integration tests. Generate the files above, then edit only `databaseUrl` in `inbox-secrets.json` to the supplied connection URL; the unused `postgres-password` file is not mounted without the overlay. Percent-encode special characters in URL passwords. Keep `databaseTls: true` for remote databases. Do not add URL query options such as `sslmode`: they are rejected to prevent overriding TLS verification.
 
 If your provider uses a private CA, add `"databaseCaFile": "/run/secrets/postgres-ca.pem"` to `inbox.json`, mount that CA file read-only with a private Compose override, and add the override to `COMPOSE_FILE`. Otherwise the standard trusted CAs are used. Verify hostname and certificate validity. Use the provider's direct PostgreSQL endpoint or a session-compatible connection service that supports transactions and schema creation. The app keeps up to five connections per inbox process, uses parameterized queries, and requires durable database commits. Do not disable PostgreSQL `fsync` or use asynchronous failover that may lose acknowledged transaction checkpoints.
+
+The inbox schema now uses a report table, a lease counter on the target and a PL/pgSQL trigger. Use a supported PostgreSQL version with `CREATE OR REPLACE TRIGGER` and a role that owns the inbox tables and can alter them and create functions and triggers. Initialization applies the schema even when report writes are disabled, so an older worker cannot take a lease past a pending reservation. Before upgrading, stop writers, back up the database and verify the migration on an isolated copy. Before approving a report, run `SHOW transaction_isolation` as the inbox role and confirm `read committed`. Otherwise the reservation fails after the report may already be public on IPFS. Keep pending report records when restoring or changing versions.
 
 ## Start and check
 
@@ -157,6 +159,10 @@ docker compose run --rm --no-deps inbox /config/inbox.json /run/secrets/inbox.js
 
 Schedule that command with your chosen scheduler if appropriate; it is not scheduled automatically. Pending/processing jobs are never pruned. Status becomes unavailable for pruned records, so archive completed results first if long-term history matters. Monitor database size, pending count, oldest job age, disk space, backups, and retry events. No automatic fee replacement, queue cancellation, or administration UI is included.
 
+### Back up the bundled database
+
+To [verify the copy](#verify-a-backup-copy), record a completed job that is still in the inbox: its target, request ID, status and any CID or transaction hash. Keep the record with your private backup notes.
+
 With the inbox `compose.env` loaded, set `backup_root` to a private directory for the bundled database backups. Each run writes to a new subdirectory and leaves earlier dumps intact:
 
 ```sh
@@ -170,9 +176,36 @@ mkdir -p "$backup_root" &&
   printf 'Backup: %s\n' "$backup_dir/oya-inbox.dump"
 ```
 
-Copy the printed `.dump` to protected storage on another device. A `.partial` file is an unfinished attempt. The catalog check is not a restore test: restore the copy into an isolated database and verify the expected job state. Back up settings and credentials separately.
+Copy the printed `.dump` to protected storage on another device. A `.partial` file is an unfinished attempt. Back up settings and credentials separately.
 
 Provider backups are also suitable if they preserve the required recovery point. Never delete `postgres-data` during an update. Changing `postgres-password` on disk does not rotate an already initialized PostgreSQL account; rotate the database account and connection secret together.
+
+### Verify a backup copy
+
+A readable catalog does not prove the job data can be restored. On the recovery device, use a local Docker daemon with protected storage and enough space for the restored database. Restore only a trusted dump: it can execute SQL. Keep restore errors private because they can include row data.
+
+Set `dump` to the copied `.dump` file and `pg_image` to the full digest-pinned PostgreSQL `image:` from the matching bundle's [database overlay](inbox/compose.postgres.yaml). Set `target` and `request_id` from your backup notes.
+
+```sh
+job_sql="SELECT target, request_id, status, cid, transaction_data->>'transactionHash'
+         FROM oya_inbox_jobs WHERE target = :'target' AND request_id = :'id';"
+docker run --rm -i --name oya-inbox-restore-drill --network none --log-driver none --user postgres "${pg_image:?}" sh -ec '
+  initdb --auth-local=peer --auth-host=reject >/dev/null
+  pg_ctl -l /dev/null -o "-c listen_addresses=" -w start >/dev/null
+  createuser oya
+  createdb --template=template0 --owner=oya oya
+  pg_restore --exit-on-error -d oya
+  row=$(printf "%s\n" "$1" | psql -Xt --csv -d oya -v ON_ERROR_STOP=1 -v target="$2" -v id="$3")
+  [ -n "$row" ] || { echo "Job not found in backup" >&2; exit 1; }
+  printf "%s\n" "$row"
+' restore "$job_sql" "${target:?}" "${request_id:?}" < "${dump:?}"
+```
+
+The output is one CSV row: target, request ID, status, CID and transaction hash. An empty checkpoint field means none was saved. Mark the drill successful only if the command succeeds and the row matches your record. On normal exit, Docker removes the drill container and its anonymous database volume.
+
+If the drill is interrupted or Docker reports that the name is already in use, check `docker ps -a --filter name=oya-inbox-restore-drill --format '{{.ID}} {{.Names}} {{.Status}}'` once Docker is available. If you recognize the container as your interrupted drill, stop it by ID if running. If that container is stopped but still present, use `docker rm -v <container-id>` on it only.
+
+### Upgrade or migrate the live database
 
 For an upgrade, follow [Verified release upgrades](upgrade-node.md). Review migration notes, preview both roles, stop all workers, then apply the inbox upgrade with the explicit coordination acknowledgement. The helper verifies the selected image/bundle, retains configuration and storage, takes and checks a PostgreSQL dump while the inbox is stopped, and recreates only the application service. Check inbox health, public HTTPS and existing job state before applying/resuming workers at the same release. External databases and schema/storage migrations need a separate reviewed procedure. An older image cannot undo an incompatible database migration.
 

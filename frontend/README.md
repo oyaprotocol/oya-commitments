@@ -57,7 +57,8 @@ The security overrides in `package.json` have specific purposes:
 - WalletConnect's `query-string` override uses 9.5.1 and its patched URI decoder while retaining the existing WalletConnect SDK. The parser is now ESM; Node.js 24 supports its use from the SDK's CommonJS entry point.
 - Zod 4.6.6 fixes oversized collection validation and supports the legacy record-schema API used by Coinbase. ABIType 1.2.3 supports Zod 4. Tests exercise Coinbase's ESM and CommonJS policy validators with these overrides.
 - The existing UUID and WebSocket overrides keep older transitive copies on patched releases.
-- RainbowKit's `@vanilla-extract/css` override uses 1.21.3, whose upstream release replaces vulnerable `deepmerge` with `deepmerge-ts` (GHSA-gcqx-w48m-w2h4). This removes the affected package rather than downgrading RainbowKit or suppressing the audit. Remove the override once RainbowKit requests a release that no longer depends on `deepmerge`, then repeat these checks.
+- RainbowKit uses `@vanilla-extract/css` 1.21.3 to replace vulnerable `deepmerge` with `deepmerge-ts` (GHSA-gcqx-w48m-w2h4). Remove the `.` pin once RainbowKit requests a release that drops `deepmerge`.
+- The nested `css-what` override moves Vanilla Extract from 6.x to 8.1.0 for fixes to [selector parsing](https://github.com/advisories/GHSA-2xp8-p559-r942), [serialization](https://github.com/advisories/GHSA-9j36-46c5-8qff) and [CSS escaping](https://github.com/advisories/GHSA-4x64-245j-54h4). Remove it once Vanilla Extract accepts a patched version. Repeat the checks above after changing either pin.
 
 The lockfile also updates Coinbase CDP SDK to 1.60.0, removing the old Solana dependency chain containing `stream-json`. Keep the Zod and ABIType overrides until all consumers request compatible patched versions. Remove the URI-parser override when the supported wallet SDK no longer brings in a vulnerable decoder, then repeat these checks.
 
