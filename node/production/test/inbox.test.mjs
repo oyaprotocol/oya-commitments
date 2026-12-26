@@ -43,6 +43,14 @@ test('inbox host defaults to loopback and rejects malformed explicit settings', 
     }
 });
 
+test('only an explicitly opted-in Ledger inbox accepts Mycelium report writes', () => {
+    const nodeAddress = Wallet.createRandom().address, input = { target: 'test', allowedSigners: [nodeAddress], execution: { nodeAddress } };
+    assert.equal(parseInboxConfig(input).myceliumReportWrites, false);
+    assert.equal(parseInboxConfig({ ...input, myceliumReportWrites: true }).myceliumReportWrites, true);
+    for (const value of ['true', 1, null, {}]) assert.throws(() => parseInboxConfig({ ...input, myceliumReportWrites: value }));
+    assert.throws(() => parseInboxConfig({ ...input, execution: { mode: 'ipfs' }, myceliumReportWrites: true }));
+});
+
 test('IPFS work reuses committed publication and verifies signatures locally', async t => {
     const f = await fixture(t);
     const job = await signJob(f.agent, 'test', 'ipfs content');

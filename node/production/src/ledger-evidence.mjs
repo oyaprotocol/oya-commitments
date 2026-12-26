@@ -172,7 +172,7 @@ export async function checkSavedContent(cid, directory) {
 }
 
 // Shared read-only primitives for bounded semantic evidence adapters.
-export { EvidenceError, endpoint as evidenceEndpoint, positive as evidenceLimit,
+export { BODY_LIMIT as EVIDENCE_BODY_LIMIT, EvidenceError, endpoint as evidenceEndpoint, positive as evidenceLimit,
     address as evidenceAddress, keys as evidenceKeys, json as evidenceJson,
     readBytes as readEvidenceBytes, rawCidDigest, settings as ledgerEvidenceSettings,
     record as ledgerEvidenceRecord };
@@ -192,7 +192,7 @@ export async function verifyLedgerEvidence(identity, input, options) {
 }
 
 // Bytes are returned separately from the printable report and only on verified snapshots.
-export async function verifyLedgerSnapshot(identity, input, { signal, returnContent = false, shouldFetchContent } = {}) {
+export async function verifyLedgerSnapshot(identity, input, { signal, returnContent = false, shouldFetchContent, directOutcome } = {}) {
     let content;
     const report = initialReport();
     const controller = new AbortController();
@@ -234,7 +234,29 @@ export async function verifyLedgerSnapshot(identity, input, { signal, returnCont
             config: { url: config.rpc.url, maxRetries: 0, retryDelayMs: 0, timeoutMs: config.requestTimeoutMs },
             fetch: async (_url, request) => ({ ok: true, status: 200,
                 text: async () => JSON.stringify({ jsonrpc: '2.0', id: JSON.parse(request.body).id, result: raw }) }) });
-        requireMatch(receipt.status === 'success', 'receipt_status');
+        // A signed direct publication also binds the outer call. Generic event evidence may be routed.
+        if (directOutcome !== undefined) requireMatch(['logged', 'reverted'].includes(directOutcome) && same(receipt.from, expected.nodeAddress) &&
+            same(receipt.to, config.ledgerContract) && receipt.contractAddress === null, 'receipt_identity');
+        const checkBlock = async () => {
+            report.stage = 'block';
+            const block = await rpc('eth_getBlockByNumber', [raw.blockNumber, false]);
+            if (block === null) unavailable('block_missing');
+            requireMatch(object(block) && same(block.hash, receipt.blockHash) && quantity(block.number) === receipt.blockNumber, 'block_identity');
+            if (directOutcome !== undefined) requireMatch(Array.isArray(block.transactions) &&
+                same(block.transactions[receipt.transactionIndex.toString()], report.transactionHash), 'block_transaction');
+            return quantity(block.timestamp).toString();
+        };
+        if (directOutcome !== undefined && receipt.status === 'reverted') {
+            requireMatch(receipt.logs.length === 0, 'receipt_status');
+            const timestamp = await checkBlock();
+            if (controller.signal.aborted) unavailable('deadline');
+            report.block = { number: receipt.blockNumber.toString(), hash: receipt.blockHash.toLowerCase(), timestamp };
+            // The failed transaction is accounted for, but it is not a Ledger publication.
+            Object.assign(report, { status: 'mismatch', reason: 'receipt_status' });
+            report.checks.ledger = 'mismatch';
+            return { report, confirmedRevert: true };
+        }
+        requireMatch(receipt.status === 'success' && directOutcome !== 'reverted', 'receipt_status');
         report.block = { number: receipt.blockNumber.toString(), hash: receipt.blockHash.toLowerCase() };
         report.stage = 'event';
         const indexes = receipt.logs.map(log => log.logIndex.toString());
@@ -261,12 +283,7 @@ export async function verifyLedgerSnapshot(identity, input, { signal, returnCont
         requireMatch(expected.cid === undefined || event.cid === expected.cid, 'cid_identity');
         report.nodeAddress = event.node.toLowerCase();
         report.cid = event.cid;
-        report.stage = 'block';
-        const block = await rpc('eth_getBlockByNumber', [raw.blockNumber, false]);
-        if (block === null) unavailable('block_missing');
-        requireMatch(object(block) && same(block.hash, receipt.blockHash) &&
-            quantity(block.number) === receipt.blockNumber, 'block_identity');
-        report.block.timestamp = quantity(block.timestamp).toString();
+        report.block.timestamp = await checkBlock();
         report.checks.ledger = 'verified';
         if (shouldFetchContent && !await shouldFetchContent(report.cid, receipt.blockNumber)) {
             if (controller.signal.aborted) unavailable('deadline');

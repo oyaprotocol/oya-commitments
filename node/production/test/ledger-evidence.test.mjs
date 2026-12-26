@@ -39,7 +39,7 @@ const encode = (cid, publisher = node) => abi.encodeEventLog(abi.getEvent('Log')
 async function setup(t) {
     const record = { transactionHash: txHash, logIndex: 7 };
     const state = {
-        chain: '0x7a69', block: { hash: blockHash, number: '0x2', timestamp: '0x123' },
+        chain: '0x7a69', block: { hash: blockHash, number: '0x2', timestamp: '0x123', transactions: [txHash] },
         receipt: { transactionHash: txHash, blockHash, blockNumber: '0x2', transactionIndex: '0x0',
             from: other, to: other, contractAddress: null, status: '0x1', gasUsed: '0x8000',
             cumulativeGasUsed: '0x8000', logsBloom: `0x${'00'.repeat(256)}`,
@@ -145,6 +145,20 @@ test('optional independent expectations are all enforced, including caller disti
     assert.equal(report.status, 'verified');
     assert.equal(report.contentVerification, 'cid_sha256_and_expected_sha256');
     assert.equal(report.expected.nodeAddress, node);
+});
+
+test('direct-call inspection binds sender, destination and creation metadata on the event receipt', async t => {
+    const f = await setup(t), identity = { transactionHash: txHash, nodeAddress: node, cid, contentSha256: sha256(content) };
+    for (const [from, to, contractAddress, expected] of [[node, ledger, null, 'verified'], [other, ledger, null, 'mismatch'],
+        [node, other, null, 'mismatch'], [node, ledger, other, 'mismatch'], [node, null, ledger, 'mismatch']]) {
+        Object.assign(f.state.receipt, { from, to, contractAddress });
+        f.state.requests.length = 0;
+        const { report } = await verifyLedgerSnapshot(identity, f.config, { directOutcome: 'logged' });
+        assert.equal(report.status, expected);
+        if (expected === 'verified') assert.equal(report.logIndex, 7);
+        else assert.equal(report.reason, 'receipt_identity');
+        readOnly(f.state);
+    }
 });
 
 test('non-raw codecs report partial integrity unless an independent content digest is supplied', async t => {

@@ -105,7 +105,23 @@ export function createWorkerHealthServer({ config, signer, target, state, signal
 }
 
 async function main() {
-    const [nodeFile, nodeSecretsFile, workerFile, workerSecretsFile, ...extra] = process.argv.slice(2);
+    const args = process.argv.slice(2);
+    if (args[0] === '--check-mycelium-report') {
+        if (args.length !== 8) throw new WorkerSetupError('Usage: worker --check-mycelium-report NODE_JSON WORKER_JSON WORKER_SECRETS_JSON JOURNAL_DIRECTORY EVIDENCE_JSON SENDER DAY');
+        const { checkMyceliumReport, MyceliumSetupError } = await import('../mycelium/worker.mjs');
+        const controller = new AbortController(), stop = () => controller.abort();
+        process.on('SIGINT', stop);
+        process.on('SIGTERM', stop);
+        try { console.log(JSON.stringify(await checkMyceliumReport(args.slice(1), controller.signal))); }
+        catch (error) {
+            throw new WorkerSetupError(error instanceof MyceliumSetupError ? error.message : 'Cannot inspect the Mycelium report. Check the public identity, configuration and worker credential.');
+        } finally {
+            process.off('SIGINT', stop);
+            process.off('SIGTERM', stop);
+        }
+        return;
+    }
+    const [nodeFile, nodeSecretsFile, workerFile, workerSecretsFile, ...extra] = args;
     if (!workerSecretsFile || (extra.length && (extra.length !== 3 || extra[0] !== '--mycelium-days'))) {
         throw new WorkerSetupError('Usage: worker NODE_JSON NODE_SECRETS WORKER_JSON WORKER_SECRETS_JSON [--mycelium-days JOURNAL_DIRECTORY EVIDENCE_JSON]');
     }

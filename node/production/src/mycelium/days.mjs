@@ -166,7 +166,7 @@ async function runDay({ journal, plan, roster, signer, settings, now, sleep, tra
 }
 
 /** Run inside the opted-in node. Abort to drain and release the private installation journal. */
-export async function runMyceliumDays({ directory, roster, signer, settings, signal = new AbortController().signal,
+export async function runMyceliumDays({ directory, roster, localQueue, signer, settings, signal = new AbortController().signal,
     now = Date.now, sleep = wait, transport }) {
     signal.throwIfAborted();
     settings = structuredClone(settings);
@@ -180,6 +180,8 @@ export async function runMyceliumDays({ directory, roster, signer, settings, sig
             let run = journal.select(today);
             if (!run) {
                 const plan = newPlan(identity, roster, start);
+                // Local report coordination only. Peer signals still use the node address.
+                if (localQueue !== undefined) plan.localQueue = localQueue;
                 journal.create(plan);
                 run = { plan, frozen: null };
             }
