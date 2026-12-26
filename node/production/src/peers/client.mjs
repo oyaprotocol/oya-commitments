@@ -1,7 +1,6 @@
+import { isMain } from '../is-main.mjs';
 import { testNode } from './test-loop.mjs';
 import { readEvidenceJson } from '../ledger-evidence.mjs';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { PeerSendError, sendFromNode, sendToPeer, retryPeerJob, peerJobStatus, loggedPeerJobStatus } from './send.mjs';
 
 const usage = `Usage: peer client send RECIPIENT TEXT_FILE
@@ -71,6 +70,6 @@ export async function main(args = process.argv.slice(2)) {
     }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (await isMain(import.meta)) {
     process.exitCode = await main();
 }

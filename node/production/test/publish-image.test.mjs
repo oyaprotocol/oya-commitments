@@ -146,7 +146,7 @@ mkdir "$3"
     assert.equal(marked.status, 0, marked.stderr);
     assert.deepEqual(JSON.parse(marked.stdout), JSON.parse(directoryBytes).filter(n => n.mycelium === true).map(n => n.nodeAddress));
     assert.equal(statSync(join(bundle, 'peers/testnet-directory.json')).mode & 0o777, 0o644);
-    assert.deepEqual(readdirSync(join(bundle, 'src')).sort(), ['defaults.mjs', 'gas-policy.mjs', 'health.mjs', 'ledger-log-positions.mjs', 'public-settings.mjs']);
+    assert.deepEqual(readdirSync(join(bundle, 'src')).sort(), ['defaults.mjs', 'gas-policy.mjs', 'health.mjs', 'is-main.mjs', 'ledger-log-positions.mjs', 'public-settings.mjs']);
     assert.equal(existsSync(join(bundle, 'node_modules')), false);
     const gas = spawnSync(process.execPath, [join(bundle, 'scripts/gas-policy.mjs'),
         '--config', join(bundle, 'docker/config.example.json'), '--json'], {
@@ -190,7 +190,7 @@ mkdir "$3"
 
 test('runtime image allowlist includes public health dependencies and the Mycelium observer', () => {
     const rules = readFileSync(join(runtime, '.dockerignore'), 'utf8').split('\n');
-    for (const path of ['src/defaults.mjs', 'src/public-settings.mjs', 'src/health.mjs', 'src/ledger-log-positions.mjs',
+    for (const path of ['src/defaults.mjs', 'src/public-settings.mjs', 'src/health.mjs', 'src/is-main.mjs', 'src/ledger-log-positions.mjs',
         'src/mycelium/', 'src/mycelium/check.mjs', 'src/mycelium/worker.mjs', 'src/mycelium/days.mjs', 'src/mycelium/journal.mjs',
         'src/mycelium/runtime-error.mjs', 'peers/testnet-directory.json']) {
         assert.ok(rules.includes(`!${path}`), `${path} must be shipped to the runtime image`);
@@ -264,7 +264,7 @@ test('extracted operator CLI works with no checkout, npm dependencies, Docker or
     rmSync(f.checkout, { recursive: true, force: true });
     const bundle = join(unpacked, 'node/production');
     assert.equal(existsSync(join(bundle, 'node_modules')), false);
-    assert.deepEqual(readdirSync(join(bundle, 'src')).sort(), ['defaults.mjs', 'gas-policy.mjs', 'health.mjs', 'ledger-log-positions.mjs', 'public-settings.mjs']);
+    assert.deepEqual(readdirSync(join(bundle, 'src')).sort(), ['defaults.mjs', 'gas-policy.mjs', 'health.mjs', 'is-main.mjs', 'ledger-log-positions.mjs', 'public-settings.mjs']);
     const privateDir = join(f.directory, 'private-profile');
     mkdirSync(privateDir, { mode: 0o700 });
     const nodeAddress = '0x2222222222222222222222222222222222222222';

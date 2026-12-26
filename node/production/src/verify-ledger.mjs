@@ -1,7 +1,7 @@
 import { open, link, unlink, mkdir, lstat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { isMain } from './is-main.mjs';
 import { verifySignedMessage } from '@oyaprotocol/messages';
 import { checkSavedContent, readSavedSnapshot, verifyLedgerSnapshot, readEvidenceJson,
     evidenceAddress, evidenceJson, evidenceExitCode, evidenceInputFailure } from './ledger-evidence.mjs';
@@ -81,4 +81,5 @@ export async function main(args = process.argv.slice(2)) {
     console.log(JSON.stringify(report, null, 2));
     process.exitCode = evidenceExitCode(report);
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main();
+
+if (await isMain(import.meta)) await main();

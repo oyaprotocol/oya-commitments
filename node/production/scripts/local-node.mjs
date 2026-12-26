@@ -1,7 +1,8 @@
+import { isMain } from '../src/is-main.mjs';
 import { execFile } from 'node:child_process';
 import { lstat, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { SEPOLIA_DEFAULTS } from '../src/defaults.mjs';
 
@@ -142,6 +143,6 @@ export async function main(args, {
     return 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (await isMain(import.meta)) {
     process.exitCode = await main(process.argv.slice(2));
 }

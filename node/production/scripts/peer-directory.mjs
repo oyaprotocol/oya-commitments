@@ -1,5 +1,6 @@
+import { isMain } from '../src/is-main.mjs';
 import { constants } from 'node:fs';
-import { open, realpath } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import { isMyceliumNode, myceliumAddresses } from '../src/public-settings.mjs';
 
 const registry = new URL('../peers/testnet-directory.json', import.meta.url);
@@ -50,7 +51,7 @@ async function readUpstream() {
     return parseDirectory(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size)));
 }
 
-if (process.argv[1] && import.meta.filename === await realpath(process.argv[1]).catch(() => null)) {
+if (await isMain(import.meta)) {
     const [command = 'list', ...args] = process.argv.slice(2);
     if (!((command === 'list' && args.length <= 1) || (['mycelium', 'fetch'].includes(command) && args.length === 0))) {
         console.error('Usage: peer-directory.mjs [list [FILE] | mycelium | fetch]');

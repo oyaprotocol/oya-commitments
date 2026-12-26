@@ -1,5 +1,5 @@
-import { isAbsolute, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { isMain } from './is-main.mjs';
+import { isAbsolute } from 'node:path';
 import { decodeLedgerEvent, hashLedgerCid } from '@oyaprotocol/ethereum';
 import { blockQuantity, logPositions, topic } from './ledger-log-positions.mjs';
 import { evidenceJson, ledgerEvidenceSettings, readEvidenceBytes, readEvidenceJson } from './ledger-evidence.mjs';
@@ -58,7 +58,7 @@ export async function discoverLedger(from, to, input, maxRecords = Infinity, cid
 
 export class ChunkError extends Error {}
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (await isMain(import.meta)) {
     const args = process.argv.slice(2);
     const byCid = args[0] === '--cid';
     const cid = byCid ? args[1] : undefined;

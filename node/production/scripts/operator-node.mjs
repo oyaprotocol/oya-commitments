@@ -1,5 +1,4 @@
-import { realpathSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { isMain } from '../src/is-main.mjs';
 import { parseArgs } from 'node:util';
 import { formatBalance, operatorBalance } from './operator-balance.mjs';
 import { formatGasPolicy } from '../src/gas-policy.mjs';
@@ -41,6 +40,6 @@ export async function main(args, { env = process.env, log = console.log } = {}) 
     return observed.healthy ? 0 : 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (await isMain(import.meta)) {
     process.exitCode = await main(process.argv.slice(2));
 }

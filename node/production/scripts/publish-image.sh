@@ -69,7 +69,7 @@ for file in operator-balance.mjs operator-history-view.mjs operator-node.mjs ope
     cp "$staging/source/scripts/$file" "$bundle/scripts/"
 done
 mkdir -p "$bundle/src"
-for file in defaults.mjs ledger-log-positions.mjs public-settings.mjs health.mjs; do
+for file in defaults.mjs ledger-log-positions.mjs public-settings.mjs health.mjs is-main.mjs; do
     cp "$staging/source/src/$file" "$bundle/src/"
 done
 cp "$output/image.txt" "$bundle/image.txt"

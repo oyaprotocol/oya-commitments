@@ -1,5 +1,4 @@
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { isMain } from './is-main.mjs';
 import { readEvidenceJson, evidenceExitCode } from './ledger-evidence.mjs';
 import { verifyBatchEvidence, batchEvidenceInputFailure } from './batch-evidence.mjs';
 
@@ -13,4 +12,4 @@ export async function main(args = process.argv.slice(2)) {
     console.log(JSON.stringify(report, null, 2));
     process.exitCode = evidenceExitCode(report);
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main();
+if (await isMain(import.meta)) await main();

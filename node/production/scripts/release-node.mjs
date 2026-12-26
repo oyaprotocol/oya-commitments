@@ -1,10 +1,11 @@
+import { isMain } from '../src/is-main.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 export const repository = 'oyaprotocol/oya-commitments';
 export const imageRepository = 'ghcr.io/oyaprotocol/oya-node';
@@ -222,6 +223,6 @@ export async function main(args = process.argv.slice(2), env = process.env, {
     if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${summary}\n\n${notes}`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (await isMain(import.meta)) {
     main().catch(error => { console.error(error.message); process.exitCode = 1; });
 }

@@ -17,6 +17,7 @@ src/**
 !src/defaults.mjs
 !src/public-settings.mjs
 !src/health.mjs
+!src/is-main.mjs
 !src/main.mjs
 !src/ledger-evidence.mjs
 !src/verify-ledger.mjs

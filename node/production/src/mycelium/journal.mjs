@@ -1,5 +1,6 @@
 // The database owns the day clock, receiver slots and frozen bytes. The job directories
 // are independent one-way claims: even an older observation row cannot authorize a second send.
+import { isMain } from '../is-main.mjs';
 import { MyceliumRuntimeError, runtimeReason } from './runtime-error.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync,
@@ -237,7 +238,7 @@ export function restoreFrozenReport(directory, day, identity) {
     try { journal.export(day, journal.frozen(day)); } finally { journal.close(); }
 }
 
-if (import.meta.main) {
+if (await isMain(import.meta)) {
     try {
         const [command, directory, day, address, ...extra] = process.argv.slice(2);
         if (command !== 'restore' || !address || extra.length) throw new Error();
