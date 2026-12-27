@@ -3,8 +3,8 @@ import { readEvidenceBytes } from '../ledger-evidence.mjs';
 import { receiptBlockCid } from '../retrieval-attestation.mjs';
 import { validateJob, reject } from './protocol.mjs';
 
-// Only the authenticated worker's leased CID checkpoint may trigger this.
-// Never ask a peer for a worker-supplied CID or serialize the job wrapper.
+// Rebuild the signed message from the inbox job so the worker can only
+// ask the hosted store to pin the exact bytes the signer approved.
 export async function retainPublication(job, cid, config, fetchImpl = fetch) {
     await validateJob(job, { ...config, checkExpiry: false });
     const { text, signer, signature } = verifySignedMessage(job.message);

@@ -104,6 +104,9 @@ test('packaged inbox and local worker publish offline-queued jobs through HTTPS 
         source: \${OYA_LOCAL_DIR}/root.crt
         target: /trust/root.crt
         read_only: true
+  publication:
+    ports: !override []
+    restart: "no"
   ipfs:
     command: [daemon, --offline, --migrate=true]
     ports: !override ["127.0.0.1::5001"]
@@ -124,6 +127,8 @@ test('packaged inbox and local worker publish offline-queued jobs through HTTPS 
   sepolia:
     <<: *anvil
     command: [--host, "0.0.0.0", --chain-id, "11155111", --accounts, "0", --silent]
+networks:
+  swarm: {internal: true}
 `);
     configured = true;
     progress('verify proxy configuration with Linux file ownership');
@@ -148,7 +153,7 @@ test('packaged inbox and local worker publish offline-queued jobs through HTTPS 
     const preparedJob = JSON.parse(await readFile(join(directory, 'client-job.json'), 'utf8'));
     assert.equal(preparedJob.message.signer, generated.address);
     await assert.rejects(client(['prepare', '/private/client-key', 'test-ipfs', '/private/client-text', '/private/client-job.json']));
-    await compose(['up', '-d', '--wait', 'postgres', 'ipfs', 'anvil', 'sepolia']);
+    await compose(['up', '-d', '--wait', 'postgres', 'ipfs', 'publication', 'anvil', 'sepolia']);
     const provider = new JsonRpcProvider(await endpoint('anvil', 8545));
     t.after(() => provider.destroy());
     await until(() => provider.send('eth_chainId', []));
@@ -233,6 +238,8 @@ test('packaged inbox and local worker publish offline-queued jobs through HTTPS 
             return status.status === (mode === 'ipfs' ? 'published' : 'logged') && status;
         });
         await checkPublication(completed.cid, job.message);
+        const hostedPin = await compose(['exec', '-T', 'publication', 'ipfs', 'pin', 'ls', '--type=recursive', completed.cid]);
+        assert.equal(hostedPin, `${completed.cid} recursive`);
         if (mode === 'ledger') {
             assert.equal(await chain.getTransactionCount(nodeWallet.address, 'latest'), 1);
             const receipt = await chain.getTransactionReceipt(completed.transactionHash);
