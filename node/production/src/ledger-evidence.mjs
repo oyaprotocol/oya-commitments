@@ -110,7 +110,9 @@ async function readBytes(endpoint, suffix, body, signal, timeoutMs,
                 ...(endpoint.authorization === undefined ? {} : { authorization: endpoint.authorization }) },
             ...(body === undefined ? {} : { body: multipart ? body : JSON.stringify(body) }) });
         if (!response.ok) unavailable('http_failure');
-        if (Number(response.headers.get('content-length')) > maxBytes) unavailable('body_limit');
+        // Kubo can end a chunked cat with an error trailer that fetch does not expose.
+        const catLength = suffix.startsWith('/api/v0/cat?') ? response.headers.get('x-content-length') : null;
+        if (Number(response.headers.get('content-length')) > maxBytes || Number(catLength) > maxBytes) unavailable('body_limit');
         if (!response.body) unavailable('missing_body');
         let buffer;
         let size = 0;
@@ -122,6 +124,7 @@ async function readBytes(endpoint, suffix, body, signal, timeoutMs,
             buffer.set(chunk, size);
             size += chunk.byteLength;
         }
+        if (catLength !== null && catLength !== String(size)) unavailable('transport_failure');
         return buffer ? buffer.subarray(0, size) : Buffer.alloc(0);
     } catch (error) {
         if (error instanceof EvidenceError) throw error;

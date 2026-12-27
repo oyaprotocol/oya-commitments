@@ -161,6 +161,39 @@ test('direct-call inspection binds sender, destination and creation metadata on 
     }
 });
 
+test('a short Kubo stream is unavailable even when HTTP ends cleanly after a 200', async t => {
+    const f = await setup(t);
+    setContent(f, Buffer.from('first leaf and missing leaf'), 0x70);
+    f.state.hook = (req, res) => {
+        if (req.url === '/rpc') return false;
+        res.writeHead(200, { 'X-Content-Length': f.state.content.length, Trailer: 'X-Stream-Error' });
+        res.write('first leaf');
+        res.addTrailers({ 'X-Stream-Error': 'provider-secret' });
+        res.end();
+        return true;
+    };
+    const report = await f.run();
+    assert.equal(report.status, 'unavailable');
+    assert.equal(report.reason, 'transport_failure');
+    assert.equal(report.checks.ledger, 'verified');
+    assert.equal(report.checks.availability, 'unavailable');
+    assert.equal(report.checks.content, 'not_checked');
+    assert.equal(report.contentBytes, undefined);
+    assert.ok(!JSON.stringify(report).includes('provider-secret'));
+    readOnly(f.state);
+});
+
+test('only cat uses Kubo’s advertised byte count, including zero', async t => {
+    for (const bytes of [content, Buffer.alloc(0)]) {
+        const f = await setup(t);
+        setContent(f, bytes);
+        f.state.hook = (req, res) => {
+            res.setHeader('X-Content-Length', req.url === '/rpc' ? 1 : bytes.length);
+        };
+        assert.equal((await f.run()).status, 'verified');
+    }
+});
+
 test('non-raw codecs report partial integrity unless an independent content digest is supplied', async t => {
     for (const codec of [0x70, 0x71]) {
         const f = await setup(t);

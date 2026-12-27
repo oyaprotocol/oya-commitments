@@ -15,7 +15,10 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - [x] 2026-12-22 02:55Z — Inspected the production worker, registry, Ledger discovery, retention, verification and Kubo packaging on `75c927c`.
 - [x] 2026-12-22 02:57Z — Ran the existing focused tests and checked the Kubo CLI's peering behavior.
 - [x] 2026-12-22 03:00Z — Prepared five proposed implementation milestones and their acceptance tests for review.
-- [ ] M1 — Prove direct transfer, pin survival and retrieval after publisher shutdown in an isolated fixture.
+- [x] 2026-12-26 23:53Z — Confirmed the worker image and reran the baseline on `d7e218b9` (141 passing).
+- [x] 2026-12-26 23:59Z — M1 (`kubo-cold-reader-replication-v1`): fresh C retrieved the signed bytes from restarted B after A stopped. The unpinned control failed as expected.
+- [x] 2026-12-27 01:04Z — Added M1 to Docker CI. The local transfer and production suite passed. Injected miss wording changes produced a fixed diagnostic without exposing stderr.
+- [x] 2026-12-27 02:23Z — Check for cancellation before interpreting a failed block lookup. Injected SIGINT and SIGTERM now report interruption instead of a bad miss. The Docker transfer passed.
 - [ ] M2 — Validate optional peer routes and restore approved connections after restart.
     - [x] 2026-12-27 00:47Z — M2 module (`kubo-approved-peering-v1`): passed validation, outbound transfer and restart with an operator peer in isolation.
     - [ ] Recheck in the packaged service with operator settings in M5.
@@ -28,6 +31,7 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - [Range retention](../node/production/src/retain-range.mjs) writes verified files to an archive. A saved file and a successful Kubo read can both exist without a pin on the source CID. The [retrieval receipt](../node/production/src/retrieval-attestation.mjs) pins its own separate receipt.
 - `verifyLedgerSnapshot` currently passes only CID and block number to its pre-fetch callback. We need the verified event's publisher at that point to enforce policy before fetching.
 - `ipfs swarm peering --help` says runtime changes disappear when Kubo restarts. A one-time connection during installation would quietly lose peers.
+- Kubo 0.43 listed a pin unrelated to either test message even after empty initialization. Check the specific CID. An online request for a missing block timed out. The garbage collector named the removed CID and an offline read on B confirmed its absence. A timeout alone would not distinguish removal from a broken connection.
 
 - Kubo 0.43 returned `Peers: null` for an empty swarm and `Peers: []` for an empty peering list. B listed the new peer before it connected. A successful add alone would have reported recovery too early.
 
@@ -37,14 +41,16 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - 2026-12-22, Codex — Start with bounded, ordinary signed messages logged by registered publishers. The Ledger accepts arbitrary strings and has no fee gate. This is a local testnet policy. [Q022](../docs/gardener-dialogue.md#q022) and [Q033](../docs/gardener-dialogue.md#q033) describe future fee and availability requirements. Neither is settled protocol policy.
 - 2026-12-22, Codex — Scan finalized history from an explicit start block and show gaps separately. This favors recoverable history over immediate copying. Publishers must keep serving through finalization and transfer. [Q024](../docs/gardener-dialogue.md#q024) motivates full backfill and [Q030](../docs/gardener-dialogue.md#q030) motivates making omissions visible.
 - 2026-12-22, Codex — Run a separate process in the existing node image. It shares the local Kubo API and has its own storage. Replication failures must leave inbox polling, signing, publication and Mycelium scheduling operational.
+- 2026-12-26, Oya Gardener — Put both messages on the same replica. Verify both offline after restart, before collection. This makes a missing control meaningful. Check cold reads with the serving peer already connected so an accidental online fetch would fail the test.
+- 2026-12-27, Oya Gardener — Run M1 in `docker-node` so worker image updates exercise the transfer path. Print only fixture-defined failures because assertion diffs and command errors can contain peer identities.
 
 - 2026-12-27, Oya Gardener — Reconcile by peer ID, without replacing routes for IDs already present. This protects operator settings. Validate the snapshot in the replication module so the standalone directory helper stays dependency-free.
 
 ## Outcomes & Retrospective
 
-The baseline passed 136 tests. The repository already verifies individual records. The first open question is whether a second Kubo instance can reliably serve a reader with an empty cache after a restart and garbage collection. M1 tests that before we build the scheduler. Implementation and live rollout remain pending.
+M1 proved direct transfer on the pinned worker image. The test gives C one route to B. It does not test how a reader finds a replica or whether it will stay online. M2 supplies operator-approved routes. M5 must still test discovery, the packaged service and recovery.
 
-The isolated transfer test is tracked in [M1](https://github.com/oyaprotocol/oya-commitments/pull/337). M2: 793 production tests passed on Node 24.24.0. In a separate three-daemon experiment on an internal Docker network, B went from one desired, one peered and zero connected to one connected. It fetched a fresh raw block both before and after restart. Its operator peer remained configured and reconnected. The experiment used a test transport to address the isolated containers. Public reachability still needs operator testing.
+After integrating [M1](https://github.com/oyaprotocol/oya-commitments/pull/337) with M2, the outage test and all 797 production tests passed on Node 26.12.1. In a separate three-daemon experiment on an internal Docker network, B went from one desired, one peered and zero connected to one connected. It fetched a fresh raw block both before and after restart. Its operator peer remained configured and reconnected. The experiment used a test transport to address the isolated containers. Public reachability still needs operator testing.
 
 ## Context and Orientation
 
@@ -59,9 +65,9 @@ Paths below start at the repository root. Runtime paths beginning with `src/`, `
 
 ### M1. Prove the transfer path
 
-Start with `scripts/test-kubo-replication.mjs` and an npm script named `test:replication`. Follow the disposable project and cleanup pattern in [scripts/test-inbox-docker.mjs](../node/production/scripts/test-inbox-docker.mjs). Use the Kubo image pinned in the worker Compose file. Create three separate repositories on an internal Docker network. Disable public bootstrap, discovery, relays and external routing for this fixture. Publish no host ports. Use test-generated peer IDs, a synthetic signer and a local fixture for finalized Ethereum RPC responses.
+[scripts/test-kubo-replication.mjs](../node/production/scripts/test-kubo-replication.mjs) reads the worker image pin. It simulates one finalized Ethereum block and its Ledger event in memory. The message signers are disposable. All transfers use real Kubo daemons. Only their swarm listeners accept connections from the internal Docker network. Public routing, bootstrap, local discovery and relays are disabled.
 
-First exercise Kubo alone. Pin a unique raw block on A, connect B only to A and request the block by CID. Verify the bytes, pin on B, then stop A. Restart B on its original volume, run garbage collection **only in the fixture**, and check B's pin and offline bytes. Start C empty, connected only to B. Require C's initial offline read to miss and its subsequent online read to match A byte for byte. A negative control without B's pin must fail after collection. Capture connection direction and results without dumping identities. Resolve any failed control before building on this transport.
+A pins two raw blocks. B connects only to A, checks the original bytes and signatures, and pins only the logged message. Stop A and restart B with its own volume. After collection B must still have that pin and the exact bytes offline. Only then start C. C connects only to B and must miss both blocks offline. Require the control to remain unavailable online and the logged message to match byte for byte. Never print peer identities.
 
 ### M2. Give operators control of peering
 
@@ -126,9 +132,12 @@ Run every command from the repository root. Use Node.js 24, npm, Python 3 and Op
     npm --prefix node/production ci --ignore-scripts --no-audit --no-fund
     node --test node/production/test/discover-ledger.test.mjs node/production/test/ledger-evidence.test.mjs node/production/test/peer-directory.test.mjs node/production/test/mycelium-days.test.mjs node/production/test/retrieval-attestation.test.mjs
 
-The preceding tests are the baseline. The following commands are **implementation targets**. Create the named scripts and tests in their milestones. Run the relevant line after each milestone and repeat the full set before review.
+Run M1 with Linux containers and Docker Compose. The script prints its disposable project name. Expect B → A and C → B transfer results and a failed read for the unpinned control. It creates three independent volumes on an internal network and publishes no ports. Never run garbage collection against an operator repository.
 
     npm --prefix node/production run test:replication
+
+The remaining tests named for replication are implementation targets. Run each as it lands and repeat the full set before release review.
+
     node --test node/production/test/replication-peers.test.mjs node/production/test/peer-directory.test.mjs
     node --test node/production/test/replication-scan.test.mjs node/production/test/discover-ledger.test.mjs
     node --test node/production/test/replication-pins.test.mjs node/production/test/ledger-evidence.test.mjs
@@ -136,7 +145,7 @@ The preceding tests are the baseline. The following commands are **implementatio
     npm --prefix node/production test
     git diff --check
 
-The `test:replication` command needs Docker with Linux containers and Compose. In M5 extend the M1 harness to run the built image, feed one synthetic signed message and matching event through the fixture RPC and exercise the actual scanner and replica process. Supply the fixture RPC over loopback or a trusted test TLS connection. Remove only resources owned by this run on success, failure or interruption.
+In M5 extend the M1 harness to run the built image, feed one synthetic signed message and matching event through the fixture RPC and exercise the actual scanner and replica process. Supply the fixture RPC over loopback or a trusted test TLS connection. Remove only resources owned by this run on success, failure or interruption.
 
 ## Validation and Acceptance
 
@@ -152,6 +161,8 @@ Before implementation handoff, review the complete diff and generated fixtures f
 
 ## Idempotence and Recovery
 
+M1 creates a new project on every run. It removes the containers, network and volumes on exit, including a handled interruption. After a hard kill, match the printed project name to its temporary directory and inspect `fixture.json`. From that directory run `docker compose -p PROJECT --env-file empty.env -f fixture.json down --volumes` with only that exact project name.
+
 Keep event progress and CID reservations in the same private database. On restart inspect any `pin_pending` CID locally first. Finish a landed pin after verification or resume its existing reservation. A full budget pauses new admissions and reports the oldest outstanding work. Resume after increasing the approved budget. Persist existing reservations across retries.
 
 On a chain, Kubo identity or publisher-set change, stop and compare the saved binding with trusted settings. Preserve the old journal. For an approved change, start a new journal at the intended history boundary, account for retained pins and rescan. Never silently reset coverage or claim old results under a new policy. Keep historical summaries scoped to their original registry.
@@ -160,9 +171,9 @@ To disable the feature, stop its process. Keep pins and state. Back up a closed 
 
 ## Artifacts and Notes
 
-Baseline on `75c927c` with Node.js 24.21.0 reported 136 passed and zero failed. The CLI behavior was checked with `ipfs swarm peering --help`. No replication tests exist yet.
+On Node.js 24.24.0 all 141 baseline and 785 production tests passed. With Kubo 0.43.0, the three-volume run took 28 seconds. Synthetic finalized Ethereum block 1 named `bafkreih3l6nunjgxn22dnnfhdcup3e4nsnnl3bzbe5ed2ejpnnqwm3d6lm`. The SHA-256 digest on B offline and C after transfer matched `fb5f9b46a4d76eb436b4a718a8fd938d935abd872127483d112f6b61666c7e5b`. Each run generates new messages and identities.
 
-Record the fixture's synthetic CID, expected digest, block interval, initial cold miss, publisher shutdown, replica restart, offline digest, third-node result and negative control. Keep real peer addresses and private installation records outside Git.
+C missed both messages offline, could not retrieve the control online and then read the logged bytes online and offline. Two local fault injections (omit the pin or pin the control too) each failed at collection. Success, both failures and SIGTERM left no project containers, volumes or network.
 
 ## Interfaces and Dependencies
 
