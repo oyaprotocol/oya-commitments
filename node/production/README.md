@@ -322,10 +322,11 @@ Milestone 5 validation on Linux arm64 with Engine 27.4.0 and Compose 2.31.0 chec
 
 ### Back up and restore IPFS
 
-The archive contains Kubo's private identity, content and pins. Keep a protected off-host copy with the exact image versions. Back up node config/key files separately. Record the peer identity while Kubo is running:
+The archive contains Kubo's private identity, content and pins. Keep a protected off-host copy with the exact image versions. Back up node config/key files separately. After draining the node, record the peer identity and sorted list of recursive pins while Kubo is running. Keep the signed bytes and returned CID of one published message for comparison.
 
 ```sh
 docker compose exec -T ipfs ipfs id -f='<id>\n'
+docker compose exec -T ipfs sh -eo pipefail -c 'ipfs pin ls --type=recursive -q | sort'
 ```
 
 Choose a private backup directory with room for the full repository. The commands stop the node and Kubo, then write the archive in a new subdirectory:
@@ -345,18 +346,29 @@ mkdir -p "$backup_root" &&
 
 Look for the final `Backup:` line. If it is missing, check `docker compose ps -a node ipfs` before retrying: either service may already be stopped. Treat any `.partial` file as unfinished.
 
-To restore in another shell, set `OYA_BACKUP_FILE` to the printed path or its protected copy. Choose a new, unused Compose project name (`oya-restore` below) so the restore uses a fresh volume. These one-off containers use the pinned Kubo image and do not start a daemon or publish service ports:
+To restore, set `OYA_BACKUP_FILE` to the printed path or its protected copy. Use a new Compose project (`oya-restore` below) with a fresh volume. Check that no override points `ipfs-data` at existing storage. Substitute the recorded message CID. These one-off containers use the pinned Kubo image without starting a daemon or publishing service ports.
+
+Allow time to read the whole repository. `repo verify` checks stored blocks against their CIDs. A pin can still be listed when its block is missing, so `dag stat` reads each recursively pinned object and its linked blocks offline.
 
 ```sh
-docker compose -p oya-restore run --rm --no-deps -T --entrypoint tar ipfs -C /data/ipfs -xpf - < "$OYA_BACKUP_FILE"
-docker compose -p oya-restore run --rm --no-deps -T --entrypoint ipfs ipfs --offline id -f='<id>\n'
-docker compose -p oya-restore run --rm --no-deps -T --entrypoint ipfs ipfs --offline pin ls --type=recursive
-docker compose -p oya-restore run --rm --no-deps -T --entrypoint ipfs ipfs --offline cat /ipfs/REPLACE_WITH_RETURNED_CID
+docker compose -p oya-restore run --rm --no-deps -T --entrypoint tar ipfs -C /data/ipfs -xpf - < "$OYA_BACKUP_FILE" &&
+  docker compose -p oya-restore run --rm --no-deps -T --entrypoint sh ipfs -ec '
+    ipfs --offline id -f="<id>\n"
+    ipfs --offline repo verify
+    pins=$(mktemp)
+    ipfs --offline pin ls --type=recursive -q > "$pins"
+    sort "$pins"
+    xargs -n 128 ipfs --offline dag stat < "$pins" > /dev/null
+    ipfs --offline pin ls --type=recursive "$1"
+    ipfs --offline cat "/ipfs/$1"
+  ' restore REPLACE_WITH_RETURNED_CID
 ```
 
-Compare the restored identity, pins, and message bytes with the original before adopting the backup. To resume the original stack, use `docker compose up -d`. To adopt the restored repository instead, keep the original services stopped, set `COMPOSE_PROJECT_NAME=oya-restore`, and start with the same node settings and key after reconciling pending work. Do not run both signing nodes. Upgrade Kubo separately from the node and take a cold backup first; an image downgrade alone does not undo repository-format changes.
+Require a successful exit and compare the restored identity, sorted pins and message bytes with the originals. Comparing the lists catches pins missing entirely from the backup. On any error or difference, preserve the original volume and retry with a known-good backup in a fresh project.
 
-Milestone 2 validated mounted settings, health probes, persistence, and the cold backup/restore commands above on Linux arm64 through Docker Desktop 4.37.2 / Engine 27.4.0 and Compose 2.31.0. Milestone 3 adds the reproducible signed-publication and lifecycle test below.
+To resume the original stack, use `docker compose up -d`. To adopt the restored repository instead, keep the original services stopped, set `COMPOSE_PROJECT_NAME=oya-restore`, and start with the same node settings and key after reconciling pending work. Do not run both signing nodes. Upgrade Kubo separately from the node and take a cold backup first; an image downgrade alone does not undo repository-format changes.
+
+Milestone 2 validated mounted settings, health probes, persistence, and the original cold backup and restore procedure on Linux arm64 through Docker Desktop 4.37.2 / Engine 27.4.0 and Compose 2.31.0. Milestone 3 adds the reproducible signed-publication and lifecycle test below.
 
 ### Validate the Docker flow
 
