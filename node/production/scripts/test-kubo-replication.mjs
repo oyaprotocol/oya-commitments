@@ -146,6 +146,7 @@ async function run() {
         try {
             await ipfs(role, [mode, 'block', 'get', cid]);
         } catch (error) {
+            if (interrupted) throw new Error('Interrupted');
             assert.ok(error.code === 1 && !error.killed && error.stdout.length === 0,
                 new FixtureFailure('Expected a clean Kubo miss with no block bytes'));
             assert.equal(error.stderr.toString().trim(), `Error: ${reason}`,

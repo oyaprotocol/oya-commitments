@@ -18,6 +18,7 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - [x] 2026-12-26 23:53Z — Confirmed the worker image and reran the baseline on `d7e218b9` (141 passing).
 - [x] 2026-12-26 23:59Z — M1 (`kubo-cold-reader-replication-v1`): fresh C retrieved the signed bytes from restarted B after A stopped. The unpinned control failed as expected.
 - [x] 2026-12-27 01:04Z — Added M1 to Docker CI. The local transfer and production suite passed. Injected miss wording changes produced a fixed diagnostic without exposing stderr.
+- [x] 2026-12-27 02:23Z — Check for cancellation before interpreting a failed block lookup. Injected SIGINT and SIGTERM now report interruption instead of a bad miss. The Docker transfer passed.
 - [ ] M2 — Validate optional peer routes and restore approved connections after restart.
 - [ ] M3 — Discover eligible events and durably record work and gaps.
 - [ ] M4 — Verify, pin, audit and repair signed messages under a storage budget.
