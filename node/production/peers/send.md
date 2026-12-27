@@ -49,7 +49,7 @@ Only one job is outstanding. After one durable save and one submission, the comm
 
 Verification checks the configured chain and Ledger contract, a successful receipt and its current block identity, exactly one nonremoved event matching the recipient and CID, raw-CID byte integrity, and the SHA-256 digest of the original signed message in the publisher's fixed `text`, `signer`, `signature` serialization. It does not accept a different valid signed message merely because its remotely reported CID is self-consistent. Ambiguous matching logs fail. The same transaction/log pair cannot count twice within a run.
 
-For a non-raw CID, `test` and `status --checklogs` report `evidence.status: partial` when the event and signed message match. The verifier cannot check the retrieved bytes directly against that CID.
+For a non-raw CID, `test` and `status --checklogs` report `evidence.status: partial` when the event and signed message match. The verifier cannot check the retrieved bytes directly against that CID. `test` stops the run without counting the job as verified or sending another request.
 
 The JSON summary contains `outcome`, `reason`, `requested`, `verified`, `elapsedMs` and bounded `jobs`. Each entry retains `savedFile`, submission `admission`, latest `reported` status, poll count and independent `evidence`. `exactMessage: verified` means the saved signed message and expected event passed these checks. Exit 0 requires every requested iteration to verify. Exit 1 means stopped/unknown/failed evidence or cancellation. Exit 2 means invalid local input or a local failure, retaining completed results when available. Text, signatures, keys, authorization and raw error bodies are omitted. Recovery paths make output private operational data.
 
