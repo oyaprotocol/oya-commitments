@@ -71,6 +71,10 @@ Use `publishers` for the complete sorted publisher list. Call `reconcile(signal)
 
 Run `node --test node/production/test/replication-peers.test.mjs` from the checkout after installation. Expect eight passing tests using a recording transport. To repeat the transport experiment, use the isolated M1 network with the third daemon as an operator peer in B’s `Peering.Peers`. In the test transport only, translate the selected fixture route to A’s container IP on the way to B’s loopback RPC. Give B no listed route. Require one add and a block transfer. Restart B, confirm the runtime entry disappeared and repeat with a fresh block. Verify the configured peer and its connection both times.
 
+If `peered` matches `desired` but `connected` stays null, check the byte size of the local `/api/v0/swarm/peers` response without logging peer addresses. It lists the whole swarm. A reply over 128 KiB exceeds the watcher’s read limit even when the selected peers are connected. Check those connections directly with `ipfs swarm peers` before changing peering. A smaller selection won’t shrink the reply.
+
+In M5, treat cancellation as normal shutdown whether `watch` finishes between passes or rejects during a request or timer. Only handle a rejection as cancellation if the service signal is aborted and the error is its reason or an `AbortError`. Propagate other failures.
+
 ### M3. Record every matching Ledger log before moving on
 
 Scan finalized Ethereum blocks in order. Save all matching log positions and the next block to scan in one database transaction. Leave content retrieval to M4. Record two logs for different messages with a stub that fails the test if called to fetch content. Restart and check that both positions are still pending and the scan resumes at the next block.
