@@ -183,11 +183,28 @@ oya_client status https://inbox.example.com /private/job.json
 
 `prepare` saves a signed request with a random ID and a seven-day submission/start deadline. If `job.json` already exists, `prepare` stops and `submit` does not run. Keep the existing file. For a new message, use a fresh filename in all three commands. If you retry submission, use **the same job file**. Preparing another ID authorizes another job, including another Ledger transaction. Status reads require the saved signed envelope, even after its deadline. Keep the file private until you intend to publish its contents.
 
-Default Ledger completion requires `logged` status. Check the successful receipt and `Log` event from the configured Ledger for your node and exact CID, then retrieve the signed envelope with `docker compose exec -T ipfs ipfs cat /ipfs/REPLACE_WITH_RETURNED_CID` and verify its message and client signature. Use the [testnet acceptance checklist](testnet-ledger.md) for detailed receipt evidence. For IPFS-only mode, expect `published`. Check independent retrieval separately if replication is required.
+In Ledger mode, require `logged` status and [verify the receipt and `Log` event](testnet-ledger.md) from the configured Ledger for your node and exact CID. In IPFS-only mode, expect `published`. In both modes, [check the local Kubo pin](#check-the-local-kubo-pin).
 
 For a shorter deadline, append `--expires-in 3600` to `oya_client prepare` for one hour. The permitted range is 1–604800 integer seconds. Preparation prints the absolute signed deadline in Unix milliseconds. Keep the sender and inbox clocks synchronized; a sender ahead of the inbox can exceed its seven-day maximum. Existing job files retain their deadlines.
 
 To verify offline delivery, run `docker compose stop node`, prepare a different job file, submit it, and observe `queued`. Run `docker compose start node`; that job becomes `published` or `logged`. Unstarted jobs become `expired` on a worker claim after their deadline. Started jobs continue recovery after the deadline. The hourly agent uses the synchronous API; use it only with the [direct profile](run-direct.md). New senders use this client or the [inbox API](inbox-api.md).
+
+### Check the local Kubo pin
+
+On the worker host, use the Compose settings from step 3 and the CID from job status. Keep Kubo running. `--offline` prevents these commands from fetching a missing message from another peer.
+
+```sh
+OYA_MESSAGE_CID='REPLACE_WITH_RETURNED_CID'
+docker compose exec -T ipfs ipfs --offline pin ls "/ipfs/$OYA_MESSAGE_CID" &&
+  docker compose exec -T ipfs ipfs --offline cat "/ipfs/$OYA_MESSAGE_CID"
+```
+
+Check both results:
+
+- `pin ls` must show the exact CID followed by `recursive` or `direct`. It can also exit successfully for `indirect`, which depends on another pin.
+- `cat` must return the original signed JSON. Compare the message and verify the client signature. An offline read alone can succeed from an unpinned cache.
+
+If either check fails, keep the saved job and confirm the Compose project, IPFS volume and CID. Retry the checks without submitting a new job. To check availability beyond this host, test retrieval from an independent peer.
 
 ## Monitor, stop, and resume
 
