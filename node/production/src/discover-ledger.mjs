@@ -7,6 +7,45 @@ import { evidenceJson, ledgerEvidenceSettings, readEvidenceBytes, readEvidenceJs
 class CidDiagnostic extends Error {}
 
 const hex = n => `0x${n.toString(16)}`;
+
+export class LogRangeLimit extends Error {}
+
+function rangeLimit(error) {
+    if (!Number.isInteger(error?.code) || typeof error.message !== 'string') return false;
+    const message = error.message.slice(0, 512);
+    if (/rate[- ]?limit|too many requests|per second|quota|requests per|credits/i.test(message)) return false;
+    return error.code === -32005 || /block range|too many (logs|results)|response size|result limit/i.test(message) ||
+        /more than [\d,]+ (logs|results)|limit.{0,30}blocks|exceeds.{0,30}(logs|results)/i.test(message);
+}
+
+export function discoveryReader(config, signal) {
+    let seq = 0;
+    async function rpc(method, params) {
+        const request = { jsonrpc: '2.0', id: ++seq, method, params };
+        // Some providers return a JSON-RPC range error with HTTP 400. Read that bounded
+        // error for splitting, but only HTTP 200 may supply data for a checkpoint.
+        let status;
+        async function fetchImpl(url, options) {
+            const response = await fetch(url, options);
+            status = response.status;
+            if (method === 'eth_getLogs' && status === 400) {
+                return new Response(response.body, { headers: response.headers });
+            }
+            return response;
+        }
+        const bytes = await readEvidenceBytes(config.rpc, '', request, signal, config.requestTimeoutMs, { fetchImpl });
+        const reply = evidenceJson(bytes);
+        if (reply?.jsonrpc !== '2.0' || reply.id !== request.id) throw new Error('Invalid RPC response');
+        if (method === 'eth_getLogs' && !Object.hasOwn(reply, 'result') && rangeLimit(reply.error)) throw new LogRangeLimit();
+        if (status !== 200 || !Object.hasOwn(reply, 'result') || Object.hasOwn(reply, 'error')) throw new Error('Invalid RPC response');
+        return reply.result;
+    }
+    function logsForRange(start, end, topics = [topic]) {
+        return rpc('eth_getLogs', [{ fromBlock: hex(start), toBlock: hex(end), address: config.ledgerContract, topics }]);
+    }
+    return { rpc, logsForRange };
+}
+
 export async function discoverLedger(from, to, input, maxRecords = Infinity, cid) {
     if (![from, to].every(n => Number.isSafeInteger(n) && n >= 0) || to < from) {
         throw new Error('Choose an inclusive range of mined blocks');
@@ -21,13 +60,7 @@ export async function discoverLedger(from, to, input, maxRecords = Infinity, cid
     }
     const config = ledgerEvidenceSettings(input);
     const signal = AbortSignal.timeout(config.timeoutMs);
-    let seq = 0;
-    async function rpc(method, params) {
-        const request = { jsonrpc: '2.0', id: ++seq, method, params };
-        const reply = evidenceJson(await readEvidenceBytes(config.rpc, '', request, signal, config.requestTimeoutMs));
-        if (reply?.jsonrpc !== '2.0' || reply.id !== seq || !Object.hasOwn(reply, 'result') || Object.hasOwn(reply, 'error')) throw new Error('Invalid RPC response');
-        return reply.result;
-    }
+    const { rpc, logsForRange } = discoveryReader(config, signal);
     if (blockQuantity(await rpc('eth_chainId', [])) !== config.chainId) throw new Error('Wrong chain');
     if (blockQuantity(await rpc('eth_blockNumber', [])) < to) throw new Error('Range beyond head');
     const records = [];
@@ -35,7 +68,7 @@ export async function discoverLedger(from, to, input, maxRecords = Infinity, cid
         const end = Math.min(to, start + 1023);
         let batch;
         try {
-            const logs = await rpc('eth_getLogs', [{ fromBlock: hex(start), toBlock: hex(end), address: config.ledgerContract, topics }]);
+            const logs = await logsForRange(start, end, topics);
             if (cid !== undefined && Array.isArray(logs)) {
                 for (const log of logs) {
                     let decoded;

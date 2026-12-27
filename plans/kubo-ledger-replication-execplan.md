@@ -18,10 +18,15 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - [ ] M1 — Prove direct transfer, pin survival and retrieval after publisher shutdown in an isolated fixture.
 - [ ] M2 — Validate optional peer routes and restore approved connections after restart.
 - [ ] M3 — Discover eligible events and durably record work and gaps.
+    - [x] 2026-12-27 01:35Z — Reproduced a two-block discovery failure when each half succeeds.
+    - [x] 2026-12-27 01:44Z — M3 scanner (`kubo-finalized-scan-v1`) passed the page, restart and failure tests. Forced exits before and after commit preserved the expected cursor.
+    - [ ] Check each pending position’s eligibility and surface transfer gaps in M4–M5.
 - [ ] M4 — Verify, pin, audit and repair signed messages under a storage budget.
 - [ ] M5 — Package the service, document operation and pass the outage and recovery tests.
 
 ## Surprises & Discoveries
+
+- During backfill the finalized head can retreat while remaining far ahead of the scan. A fixture moved the head from 2,000 to 1,999 with the scan only at 1,026. The journal remembers both heights and hashes.
 
 - [Range retention](../node/production/src/retain-range.mjs) writes verified files to an archive. A saved file and a successful Kubo read can both exist without a pin on the source CID. The [retrieval receipt](../node/production/src/retrieval-attestation.mjs) pins its own separate receipt.
 - `verifyLedgerSnapshot` currently passes only CID and block number to its pre-fetch callback. We need the verified event's publisher at that point to enforce policy before fetching.
@@ -29,12 +34,15 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 
 ## Decision Log
 
+- 2026-12-27, Oya Gardener — Keep the log position, not a claimed CID or an authorization decision, as pending work. Even two logs of the same CID can have different eligible publishers. M4 needs the receipt for each.
+
 - 2026-12-22, Codex — Use the existing Ledger as the index and public IPFS for transfer. Every opt-in node can replicate, including nodes without the Mycelium sender role. Readers need no account, signing key, paid pinning service or additional Ledger write.
 - 2026-12-22, Codex — Start with bounded, ordinary signed messages logged by registered publishers. The Ledger accepts arbitrary strings and has no fee gate. This is a local testnet policy. [Q022](../docs/gardener-dialogue.md#q022) and [Q033](../docs/gardener-dialogue.md#q033) describe future fee and availability requirements. Neither is settled protocol policy.
 - 2026-12-22, Codex — Scan finalized history from an explicit start block and show gaps separately. This favors recoverable history over immediate copying. Publishers must keep serving through finalization and transfer. [Q024](../docs/gardener-dialogue.md#q024) motivates full backfill and [Q030](../docs/gardener-dialogue.md#q030) motivates making omissions visible.
 - 2026-12-22, Codex — Run a separate process in the existing node image. It shares the local Kubo API and has its own storage. Replication failures must leave inbox polling, signing, publication and Mycelium scheduling operational.
 
 ## Outcomes & Retrospective
+> M3: 20 scanner and discovery tests and all 798 production tests passed on Node 24.24.0. I killed a disposable scanner immediately before and after SQLite committed block 3 with 40 synthetic events. Before commit, reopening showed zero events and next block 3. One retry recorded all 40. After commit, reopening showed 40 and next block 4 without replay. The committed test aborts the cursor update after insertion to exercise rollback deterministically.
 
 The baseline passed 136 tests. The repository already verifies individual records. The first open question is whether a second Kubo instance can reliably serve a reader with an empty cache after a restart and garbage collection. M1 tests that before we build the scheduler. Implementation and live rollout remain pending.
 
@@ -67,15 +75,19 @@ A home node may omit its addresses and dial a reachable peer outbound. Both side
 
 ### M3. Record every matching Ledger log before moving on
 
-Scan finalized Ethereum blocks in order. Save all matching log positions and the next block to scan in one database transaction. Leave content retrieval to M4. Record two logs for different messages with a stub that fails the test if called to fetch content. Restart and check that both positions are still pending and the scan resumes at the next block.
+For a local check run `node --test node/production/test/replication-scan.test.mjs node/production/test/discover-ledger.test.mjs` from the repository root after installation. The mock provider returns two different messages. On restart both positions are pending and the next query begins after the committed range. The test fails on any receipt or content request.
 
-Implement `src/replication/scan.mjs` and `src/replication/store.mjs`. Bind a private SQLite journal to the configured chain ID, Ledger address, starting block, local Kubo peer ID and sorted eligible publisher addresses from the bundled registry. All registered publishers are eligible regardless of whether a peer route is available. A sender grant, a Mycelium designation and a transport connection each serve different purposes. Replication must never change publication permissions.
+Use `openReplicationStore(directory, { evidence, startBlock, maxEvents, localPeerId, publishers })` from `src/replication/store.mjs`. Give it a dedicated, initially empty mode-0700 directory. Use the Sepolia Ledger settings, the local Kubo identity checked by M2 and **all** registry publisher addresses, including entries without routes. The mode-0600 `replica.sqlite` binds those identities and the inclusive start. Use the deployment block or earlier for full backfill. A later start gives partial history. Sender grants and peering selections are separate.
 
-Read the finalized block with `eth_getBlockByNumber("finalized", false)`. On first run scan forward from the configured inclusive start. Use the deployment block or earlier for full backfill. A later starting point gives partial history. On subsequent runs verify the last committed block hash against the same height before resuming. Pause on the wrong chain, an unavailable finality tag, a retreating finalized head or conflicting hashes. Preserve all pins and evidence for reconciliation.
+Call `await store.scan(signal)` and use `store.close()` when done. `src/replication/scan.mjs` checks the chain, the `finalized` tag and saved hashes. It shares the discovery query and position validator. Scan at most 1,024 blocks under one deadline. Split oversized responses (128 KiB cap) and recognized range or result limits in half, left first. After 32 log queries yield to the next pass. `more` means work remains. `paused` gives a reason and `nextBlock`, the first uncommitted height. For `block_limit` obtain a complete response for that block before continuing. For `event_limit` review the capacity needed for the entire page before raising `maxEvents`. Stop and reconcile any chain or identity conflict.
 
-Share the query code in `src/discover-ledger.mjs` and position validation in `src/ledger-log-positions.mjs`. Return the block number and validated block hash to the scanner without changing discovery’s public output. Query up to 1,024 finalized Ethereum blocks at a time and record every matching log. If the provider reports a range or result limit, or the response exceeds 128 KiB, split the range in half and scan both halves in order. Never truncate results. If even one block cannot be read in full, stop before it and report its height. Test that a single block with 40 matching logs that fit the cap produces 40 journal entries.
+Recheck the page end. In one transaction save every position with its observed block number and hash, then move the cursor, even for an empty page. Within this chain and contract the key is transaction hash and block-wide log index. `store.progress()` reports the cursor and event count. `store.pendingBatch()` returns the first 32 pending positions for inspection. Even 40 logs in one block are recorded together. `caught_up` describes only the chosen RPC's answers. It cannot rule out silent omissions or establish that any bytes are available.
 
-Recheck the page end hash. Commit its positions and the next block number together, including for empty ranges. Use a unique event key of chain, contract, transaction hash and block-global log index. Record the observed block number and hash too. Scanning can continue while an earlier transfer is waiting. Commit a new position only once and keep separate references when multiple events name the same CID. A scan reflects the selected RPC's answers. It cannot detect a provider silently omitting events.
+Keep the closed state directory on rollback. Earlier one-shot tools ignore it. This reader requires the same version and identity. If first-time setup was interrupted before a valid journal was created, preserve the directory and confirm there is no prior work before using a fresh one. Never reset an unknown journal.
+
+#### Next feature — candidate when capacity permits
+
+`kubo-verified-replica-v1` (M4): make a discovered message survive its publisher. Extend the journal and evidence callback, add `replicate.mjs`, `kubo.mjs` and `test/replication-pins.test.mjs` (about 900–1,050 lines including tests). Use M3 positions and the isolated M1 fixture. Test the eligibility, capacity, lost reply and offline repair cases below. Keep the private Kubo API local. Only verified, authorized raw bytes may trigger a pin.
 
 ### M4. Verify content, retain it and repair gaps
 
