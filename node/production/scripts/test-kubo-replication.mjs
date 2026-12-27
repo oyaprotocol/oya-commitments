@@ -14,6 +14,7 @@ import { receiptBlockCid } from '../src/retrieval-attestation.mjs';
 const execute = promisify(execFile);
 const api = '--api=/ip4/127.0.0.1/tcp/5001';
 const roles = ['a', 'b', 'c'];
+class FixtureFailure extends Error {}
 let stage = 'prepare isolated Kubo repositories';
 
 // The test profile clears bootstrap and delegated routers, disables mDNS and
@@ -35,7 +36,7 @@ exec ipfs daemon`;
 async function fixture() {
     const worker = await readFile(new URL('../inbox/compose.worker.yaml', import.meta.url), 'utf8');
     const image = worker.match(/^ +image: (ipfs\/kubo:v[\d.]+@sha256:[a-f0-9]{64})$/m)?.[1];
-    assert.ok(image, 'Expected a digest-pinned worker Kubo image');
+    assert.ok(image, new FixtureFailure('Expected a digest-pinned worker Kubo image'));
     const services = {}, volumes = {};
     for (const role of roles) {
         volumes[role] = {};
@@ -133,7 +134,7 @@ async function run() {
         const { Peers } = JSON.parse(await output(from, 'swarm', 'peers', '--direction', '--enc=json'));
         // Kubo reports the libp2p outbound direction as 2.
         assert.ok(Peers?.length === 1 && Peers[0].Peer === to.peer && Peers[0].Direction === 2,
-            'Expected only the selected outbound peer');
+            new FixtureFailure('Expected only the selected outbound peer'));
     }
     async function connect(from, to) {
         await output(from, 'swarm', 'connect', `/ip4/${to.ip}/tcp/4001/p2p/${to.peer}`);
@@ -142,12 +143,20 @@ async function run() {
     async function expectMiss(role, cid, online = false) {
         const mode = online ? '--timeout=4s' : '--offline';
         const reason = online ? 'context deadline exceeded' : `block was not found locally (offline): ipld: could not find ${cid}`;
-        await assert.rejects(ipfs(role, [mode, 'block', 'get', cid]), error =>
-            error.code === 1 && !error.killed && error.stdout.length === 0 && error.stderr.toString().trim() === `Error: ${reason}`);
+        try {
+            await ipfs(role, [mode, 'block', 'get', cid]);
+        } catch (error) {
+            assert.ok(error.code === 1 && !error.killed && error.stdout.length === 0,
+                new FixtureFailure('Expected a clean Kubo miss with no block bytes'));
+            assert.equal(error.stderr.toString().trim(), `Error: ${reason}`,
+                new FixtureFailure('Expected Kubo’s miss error text'));
+            return;
+        }
+        throw new FixtureFailure('Expected a miss but Kubo returned the block');
     }
     async function check(role, item, offline = false) {
         const bytes = await ipfs(role, [offline ? '--offline' : '--timeout=12s', 'block', 'get', item.cid]);
-        assert.ok(bytes.equals(item.bytes), 'Expected the exact original bytes');
+        assert.ok(bytes.equals(item.bytes), new FixtureFailure('Expected the exact original bytes'));
         assert.equal(receiptBlockCid(bytes), item.cid);
         assert.equal(verifySignedMessage(JSON.parse(bytes)).signer.toLowerCase(), item.signer.toLowerCase());
     }
@@ -189,7 +198,7 @@ async function run() {
         for (const item of [retained, control]) await check(replica, item, true);
         stage = 'collect only the unpinned control and verify the surviving pin offline';
         const removed = await output(replica, 'repo', 'gc', '--quiet');
-        assert.ok(removed.split('\n').includes(control.cid), 'GC must remove the unpinned control');
+        assert.ok(removed.split('\n').includes(control.cid), new FixtureFailure('GC must remove the unpinned control'));
         assert.equal(await output(replica, 'pin', 'ls', '--type=recursive', '--quiet', cid), cid);
         await expectMiss(replica, control.cid);
         await check(replica, retained, true);
@@ -232,5 +241,6 @@ catch (error) {
     // Never print the command, daemon output, peer addresses or generated identities.
     const reason = error.message === 'Interrupted' ? 'interrupted' : 'failed';
     console.error(`Replication test ${reason} during: ${stage}.`);
+    if (error instanceof FixtureFailure) console.error(error.message);
     process.exitCode = 1;
 }
