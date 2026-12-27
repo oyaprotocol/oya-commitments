@@ -155,7 +155,7 @@ The published Ledger decoder accepts canonical CIDv1 lowercase unpadded Base32 w
 | --- | --- |
 | `verified` / `0` | Ledger identity, retrieval and the stated byte-integrity comparison passed; inspect `cidBinding` and `contentVerification` for the exact guarantee. |
 | `mismatch` / `2` | Invalid input, malformed evidence, or contradictory identity, receipt/event, block or bytes. |
-| `unavailable` / `3` | Unreadable input, missing receipt/block, HTTP/RPC failure, timeout or body limit. For `cat`, a byte count that differs from Kubo’s `X-Content-Length` triggers this result even with HTTP 200. If the endpoint omits the header, the verifier skips this comparison. |
+| `unavailable` / `3` | Unreadable input, missing receipt/block, HTTP/RPC failure (including HTTP 206 Partial Content), timeout or body limit. For `cat`, a byte count that differs from Kubo’s `X-Content-Length` triggers this result even with HTTP 200. If the endpoint omits the header, the verifier skips this comparison. |
 | `partial` / `4` | Ledger and retrieval checks passed, but this non-raw CID has no independent expected digest; content integrity is unsupported. |
 
 Reports include a fixed `reason`, `stage`, local UTC `observedAt`, validated public identifiers, `contentBytes` after retrieval, and per-check results. `block.number` and `block.timestamp` are decimal strings; timestamp is Unix seconds from RPC. Earlier successful checks remain visible on failure: corrupt bytes can be `available` while content is `mismatch`. Payloads, signatures, content digests, endpoints, credentials and raw errors are omitted.
