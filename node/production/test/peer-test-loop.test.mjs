@@ -63,6 +63,7 @@ async function fixture(t) {
                 from: recipient.address, to: ledger, contractAddress: null, status: '0x1', gasUsed: '0x8000',
                 cumulativeGasUsed: '0x8000', logsBloom: '0x' + '00'.repeat(256), logs: [{ ...event(state.cid), transactionHash: state.transactionHash }] };
             await state.onAdmission?.(job, state.response);
+            state.block.transactions = [state.transactionHash];
             for (const log of state.receipt.logs) log.transactionHash = state.receipt.transactionHash;
             if (state.onReceipt) state.onReceipt();
             return { requestId: job.requestId, status: state.admission ?? 'queued' };

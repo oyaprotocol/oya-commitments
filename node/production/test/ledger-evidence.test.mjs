@@ -198,6 +198,23 @@ test('wrong bytes remain available but fail integrity; an expected hash cannot o
     assert.equal(report.checks.cidBinding, 'mismatch');
 });
 
+test('checks the receipt transaction position before fetching Ledger content', async t => {
+    const { state, run } = await setup(t);
+    const otherTx = `0x${'ef'.repeat(32)}`;
+    state.receipt.transactionIndex = '0x1';
+    state.receipt.logs[0].transactionIndex = '0x1';
+    for (const transactions of [[txHash, otherTx], [txHash], undefined]) {
+        state.block.transactions = transactions;
+        const report = await run();
+        assert.equal(report.status, 'mismatch');
+        assert.equal(report.reason, 'block_transaction');
+        assert.equal(report.checks.ledger, 'mismatch');
+    }
+    assert.ok(state.requests.every(request => request.url === '/rpc'));
+    state.block.transactions = [otherTx, txHash];
+    assert.equal((await run()).status, 'verified');
+});
+
 test('selects block-global log index, not array offset or any matching event', async t => {
     const f = await setup(t);
     f.state.receipt.logs.unshift({ ...f.state.receipt.logs[0], logIndex: '0x6', ...encode(cid, other) });

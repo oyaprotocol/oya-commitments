@@ -143,7 +143,7 @@ Reports use schema `version: 2` and distinguish these `checks`:
 
 | Check | Meaning of success |
 | --- | --- |
-| `ledger: verified` | Expected RPC chain, successful receipt, exact transaction/log identity, emitting Ledger, ABI event/CID hash, optional expected caller/CID, and receipt block hash matching a block-by-number lookup. |
+| `ledger: verified` | Expected RPC chain, successful receipt, exact transaction/log identity, emitting Ledger, ABI event/CID hash and optional expected caller/CID. The block fetched by number matches the receipt’s block hash and lists the transaction hash at the receipt’s `transactionIndex`. |
 | `availability: available` | The selected Kubo returned a complete, bounded response body for the recorded CID during this observation. This is endpoint availability, not peer replication or durable pinning. |
 | `content: verified` | Retrieved bytes match the raw CID SHA-256 digest and/or the independently supplied `contentSha256`. `contentVerification` names the performed comparison: `cid_sha256`, `expected_sha256`, or `cid_sha256_and_expected_sha256`. All applicable comparisons must pass. |
 | `cidBinding: verified` | Retrieved bytes cryptographically match a raw CID. For non-raw codecs this remains `not_checked`, even when an independent expected-byte digest passes. |
