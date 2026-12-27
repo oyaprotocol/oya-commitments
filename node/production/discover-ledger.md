@@ -13,7 +13,9 @@ node node/production/src/retain-range.mjs 1000 1099 evidence.json history
 
 Discovery splits the range into consecutive queries of up to 1,024 blocks under one deadline. Retention starts only after the whole scan succeeds. It verifies one candidate at a time. Each verification uses the configured deadlines and 128 KiB response limit. Only authenticated raw CID bytes are saved; the CID (content identifier) names the file. Keep the directory and its parents under your control.
 
-Exit 0 means every candidate returned by this RPC was saved or already matched a local file. Exit 2 prints per-position outcomes including gaps. Once the receipt and its block confirm a log in the requested range, its row includes `cid`, the expected filename in the history directory. For `saved_conflict`, inspect that file before moving it aside. A CID can also be reported when the content is unavailable; check `outcome` before treating it as a saved copy.
+Exit 0 means every candidate returned by this RPC was saved or already matched a local file. Exit 2 prints per-position outcomes including gaps. Once the receipt and its block confirm a log in the requested range, its row includes `cid`, the expected filename in the history directory. Check `outcome` before treating a CID as a saved copy.
+
+`saved_conflict` means the local bytes differ. `saved_unreadable` means retention could not safely check the entry, for example because it was a symlink or exceeded 128 KiB. Neither outcome requests content from Kubo. Inspect the entry and permissions before moving a file aside or retrying.
 
 To check a backup later, keep the report separately from the archive. After restoring, pass a CID from a `saved` or `already_saved` row to `node node/production/src/verify-ledger.mjs --check-saved CID DIRECTORY`. This compares the restored bytes with that identifier offline. It checks that file, not the completeness of the chain history.
 

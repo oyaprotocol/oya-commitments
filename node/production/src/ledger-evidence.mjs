@@ -158,16 +158,21 @@ export async function readSavedSnapshot(cid, directory) {
     const report = { stage, cid };
     const expected = rawCidDigest(cid);
     if (expected === null) return { report: { ...report, status: 'partial', reason: 'content_integrity_unsupported' } };
+    const unreadable = { ...report, status: 'unavailable', reason: 'saved_unreadable' };
     try {
-        if (!constants.O_NOFOLLOW || !(await lstat(resolve(directory))).isDirectory()) throw new Error();
+        if (!constants.O_NOFOLLOW || !(await lstat(resolve(directory))).isDirectory()) return { report: unreadable };
         const path = join(directory, cid);
-        if (!(await lstat(path)).isFile()) throw new Error();
+        // Only a missing directory entry lets range retention fetch a new copy.
+        let entry;
+        try { entry = await lstat(path); }
+        catch (error) { return { report: unreadable, missing: error.code === 'ENOENT' }; }
+        if (!entry.isFile()) return { report: unreadable };
         const content = await readRegularFile(path, BODY_LIMIT, constants.O_NOFOLLOW);
         if (createHash('sha256').update(content).digest('hex') !== expected) {
             return { report: { ...report, status: 'mismatch', reason: 'cid_content' } };
         }
         return { report: { ...report, status: 'verified', reason: 'saved_match' }, content };
-    } catch { return { report: { ...report, status: 'unavailable', reason: 'saved_unreadable' } }; }
+    } catch { return { report: unreadable }; }
 }
 
 export async function checkSavedContent(cid, directory) {
