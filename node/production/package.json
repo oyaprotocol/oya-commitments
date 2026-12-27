@@ -19,11 +19,13 @@
     "smoke:local": "node scripts/smoke-local.mjs"
   },
   "dependencies": {
+    "@multiformats/multiaddr": "13.0.3",
     "@oyaprotocol/ethereum": "0.2.0",
     "@oyaprotocol/ipfs": "0.1.2",
     "@oyaprotocol/messages": "0.2.0",
     "@oyaprotocol/utils": "0.1.1",
     "ethers": "6.17.0",
+    "multiformats": "14.0.8",
     "pg": "8.23.1"
   },
   "overrides": {

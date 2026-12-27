@@ -15,6 +15,25 @@ To route a message, supply the public Ethereum `nodeAddress` and the HTTPS `url`
 
 To add, remove or update a node, edit the list and open a normal PR. Include only public routing information, never keys, worker tokens or private service URLs. There are no registry revisions, hashes, enrollment proofs or custom CI gates.
 
+## Optional Kubo routes for replication
+
+The pilot peering module is available in a development checkout. The worker does not start it. Omit `kubo` to keep a node unlisted for direct connections, for example on a home network. Its Ethereum address still counts for publisher eligibility. A node without a listed route can connect outbound and exchange data both ways.
+
+Only publish routes with the operator’s consent. Alongside `nodeAddress` and `url`, add a `kubo` field whose value looks like this (replace the placeholders):
+
+```json
+{
+  "peerId": "<public Kubo peer ID>",
+  "addrs": ["/ip4/<public IPv4>/tcp/4001", "/ip6/<public IPv6>/udp/4001/quic-v1"]
+}
+```
+
+Copy the bare base58 ID from `ipfs id` (SHA-256 or inline Ed25519 or secp256k1). Supply one to four canonical public IP transport paths with decimal ports 1–65535. Use TCP or UDP with QUIC v1. Omit `/p2p/…`. Keep each node address, ID and route unique in the snapshot. The module checks the whole snapshot before dialing. An inbox URL is not a swarm route.
+
+Select reviewed **Oya addresses** in `peerNodes`. Each must have a route. An empty list disables managed peering. The module skips itself, adds missing IDs and leaves existing entries alone. After changing routes, review the new snapshot and stop the old watcher. Its runtime entries can persist until Kubo restarts. Check `Peering.Peers` separately for operator-managed settings. Keep the administrative API on loopback.
+
+A connecting IP is visible to the peer. Kubo can learn other addresses for that identity. Public routing can advertise pinned CIDs, your peer ID and addresses by default. To try a Ledger CID, a reader can connect to listed peers and request the CID through Kubo. The directory does not say who has it. A public read can use another provider.
+
 ## Address routing and upgrades
 
 The [peer sender](send.md) signs the lowercase recipient address as the v1 job’s `target`. The URL tells it where to deliver that job. A `target` left in an older registry cannot override the address.
