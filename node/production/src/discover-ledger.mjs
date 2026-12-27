@@ -31,6 +31,7 @@ export async function discoverLedger(from, to, input, maxRecords = Infinity, cid
     if (blockQuantity(await rpc('eth_chainId', [])) !== config.chainId) throw new Error('Wrong chain');
     if (blockQuantity(await rpc('eth_blockNumber', [])) < to) throw new Error('Range beyond head');
     const records = [];
+    const transactionBlocks = new Map();
     for (let start = from; start <= to; start += 1024) {
         const end = Math.min(to, start + 1023);
         let batch;
@@ -43,15 +44,22 @@ export async function discoverLedger(from, to, input, maxRecords = Infinity, cid
                     if (decoded?.cid !== cid) throw new CidDiagnostic(`Cannot verify returned Ledger event against the requested CID for blocks ${start}-${end}. Check the RPC provider.`);
                 }
             }
-            batch = logPositions(logs, start, end, config.ledgerContract)
-                .map(({ transactionHash, logIndex }) => cid === undefined ? { transactionHash, logIndex } : { transactionHash, logIndex, cid });
+            batch = logPositions(logs, start, end, config.ledgerContract);
             signal.throwIfAborted();
         } catch (error) {
             if (error instanceof CidDiagnostic) throw error;
             throw new ChunkError(`Discovery failed for blocks ${start}-${end}`);
         }
         if (records.length + batch.length > maxRecords) throw new Error('Too many records');
-        records.push(...batch);
+        for (const { block, transactionHash, logIndex } of batch) {
+            // One transaction can emit several logs, but they must all belong to one block.
+            const previous = transactionBlocks.get(transactionHash);
+            if (previous !== undefined && previous !== block) {
+                throw new ChunkError(`RPC returned the same transaction in blocks ${previous} and ${block}. Check the provider and retry the full range.`);
+            }
+            transactionBlocks.set(transactionHash, block);
+            records.push(cid === undefined ? { transactionHash, logIndex } : { transactionHash, logIndex, cid });
+        }
     }
     return records;
 }
@@ -70,7 +78,7 @@ if (await isMain(import.meta)) {
         console.log(JSON.stringify(await discoverLedger(Number(from), Number(to), await readEvidenceJson(settings), Infinity, cid), null, 2));
     } catch (error) {
         if (error instanceof ChunkError || error instanceof CidDiagnostic) console.error(error.message);
-        if (!(error instanceof CidDiagnostic)) console.error('Discovery failed. Pass [--cid CID] FROM TO SETTINGS or set OYA_LEDGER_EVIDENCE_SETTINGS to an absolute settings path. Check the range and RPC availability. Retry a smaller range if needed.');
+        if (!(error instanceof CidDiagnostic)) console.error('Discovery failed. Pass [--cid CID] FROM TO SETTINGS or set OYA_LEDGER_EVIDENCE_SETTINGS to an absolute settings path. Check the range and RPC availability. For size limits, retry a smaller range.');
         process.exitCode = 1;
     }
 }
