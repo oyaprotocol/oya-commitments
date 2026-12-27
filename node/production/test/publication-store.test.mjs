@@ -34,6 +34,8 @@ test('only the matching signed envelope reaches the publication store', async ()
         { code: 'invalid_signed_job' });
     await assert.rejects(retainPublication(job, cid, { ...config, allowedSigners: [] }, rpc));
     assert.deepEqual(calls, []);
+    // A tighter admission limit applies to new jobs, not this accepted one.
+    config.maxTextBytes = 1;
     // PostgreSQL jsonb may reorder keys.
     job.message = Object.fromEntries(Object.entries(job.message).reverse());
     await retainPublication(job, cid, config, rpc);

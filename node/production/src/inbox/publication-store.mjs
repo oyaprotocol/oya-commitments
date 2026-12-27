@@ -6,7 +6,7 @@ import { validateJob, reject } from './protocol.mjs';
 // Rebuild the signed message from the inbox job so the worker can only
 // ask the hosted store to pin the exact bytes the signer approved.
 export async function retainPublication(job, cid, config, fetchImpl = fetch) {
-    await validateJob(job, { ...config, checkExpiry: false });
+    await validateJob(job, { ...config, maxTextBytes: 8192, checkExpiry: false });
     const { text, signer, signature } = verifySignedMessage(job.message);
     const bytes = Buffer.from(JSON.stringify({ text, signer, signature }));
     if (receiptBlockCid(bytes) !== cid) reject(409, 'publication_mismatch');
