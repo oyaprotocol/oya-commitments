@@ -205,7 +205,7 @@ test(testing ? 'Optional testing profile signs and logs an hourly agent message'
         };
         const ipfs = (path) => request(`${ipfsUrl}/api/v0/${path}`, { method: 'POST' });
         assert.equal(await rpc('eth_chainId'), '0x7a69');
-        assert.equal((await (await ipfs('version')).json()).Version, '0.43.0');
+        assert.equal((await (await ipfs('version')).json()).Version, '0.43.2');
         const peerId = (await (await ipfs('id')).json()).ID;
         for (const wallet of [deployer, nodeWallet]) await rpc('anvil_setBalance', [wallet.address, '0x56bc75e2d63100000']);
         const config = { host: '127.0.0.1', port: 8787, chainId: 31337,
@@ -493,7 +493,7 @@ test(testing ? 'Optional testing profile signs and logs an hourly agent message'
             assert.equal(caddyVersion, 'v2.11.4');
             t.diagnostic(JSON.stringify({ platform: fixtureEnv.OYA_TEST_PLATFORM, dockerArchitecture: docker.Arch,
                 dockerVersion: docker.Version, composeVersion, nodeVersion: process.version, forgeVersion, caddyVersion,
-                kuboVersion: '0.43.0', ledgerContract: metadata.ledgerContract, nodeAddress: nodeWallet.address,
+                kuboVersion: '0.43.2', ledgerContract: metadata.ledgerContract, nodeAddress: nodeWallet.address,
                 agentAddress: agent.address, first, repeated, drained, recovered, longDrained,
                 checks: ['verified TLS from a separate signed sender', 'exact IPFS envelope and Ledger event',
                     'identical submissions produce independent transactions', 'signature and size rejection',
@@ -589,7 +589,7 @@ test(testing ? 'Optional testing profile signs and logs an hourly agent message'
         for (const wallet of [agent, disallowed]) assert.equal(await rpc('eth_getBalance', [wallet.address, 'latest']), '0x0');
         t.diagnostic(JSON.stringify({ platform: fixtureEnv.OYA_TEST_PLATFORM, dockerArchitecture: docker.Arch,
             dockerVersion: docker.Version, composeVersion, nodeVersion: process.version, forgeVersion,
-            kuboVersion: '0.43.0', ledgerContract: metadata.ledgerContract, nodeAddress: nodeWallet.address,
+            kuboVersion: '0.43.2', ledgerContract: metadata.ledgerContract, nodeAddress: nodeWallet.address,
             agentAddress: agent.address, first, second, drained, reconciledTransactionHash: unknownHash,
             checks: ['separate signed sender', 'exact IPFS envelope and Ledger event', 'disallowed and busy rejection',
                 'persistent identity, pins and content', 'no startup transaction', 'SIGTERM drains beyond ten seconds',
