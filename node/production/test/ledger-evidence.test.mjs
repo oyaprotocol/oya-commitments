@@ -869,6 +869,15 @@ test('range retention retries only missing content and preserves conflicting ent
         { transactionHash: txHash, logIndex: 7, cid, outcome: firstOutcome },
         { transactionHash: txHash, logIndex: 8, cid: secondCid, outcome: secondOutcome },
     ];
+    const oversized = Buffer.alloc(128 * 1024 + 1);
+    await writeFile(join(directory, cid), oversized);
+    await symlink(join(directory, 'missing'), join(directory, secondCid));
+    assert.deepEqual(await run('2', '2', 2), inRange('saved_unreadable', 'saved_unreadable'));
+    assert.deepEqual(fetches, []);
+    assert.deepEqual(await readFile(join(directory, cid)), oversized);
+    await rm(join(directory, cid));
+    await rm(join(directory, secondCid));
+
     assert.deepEqual(await run('2', '2', 2), inRange('saved', 'http_failure'));
     assert.deepEqual(await readFile(join(directory, cid)), content);
     assert.deepEqual(fetches.splice(0), [cid, secondCid]);
