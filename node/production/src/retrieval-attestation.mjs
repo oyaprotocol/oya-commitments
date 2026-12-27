@@ -119,8 +119,15 @@ export async function attestRetrieval(cid, settings, { signer, fetchImpl = fetch
 export async function verifyStoredRetrieval(receiptCid, cid, settings, { fetchImpl = fetch, onVerified } = {}) {
     rawDigest(cid);
     const api = kubo(settings, fetchImpl);
-    const receiptBytes = await api.read(receiptCid, MAX_RECEIPT_BYTES);
-    const content = await api.read(cid, api.limit);
+    async function readBlock(block, blockCid, limit) {
+        try { return await api.read(blockCid, limit); }
+        catch (error) {
+            if (error.status === 'unavailable') error.retrievalBlock = block;
+            throw error;
+        }
+    }
+    const receiptBytes = await readBlock('receipt', receiptCid, MAX_RECEIPT_BYTES);
+    const content = await readBlock('content', cid, api.limit);
     const receipt = verifyRetrievalAttestation(receiptBytes, content, { cid, nodeAddress: api.nodeAddress });
     await onVerified?.(receiptBytes, content);
     return { receiptCid, receipt };

@@ -67,7 +67,11 @@ On success, stdout is JSON with `receiptCid` and `receipt`. Creation signs the v
 attest --entrypoint node "$image" src/attest-retrieval.mjs verify "$receipt_cid" "$cid" /settings.json
 ```
 
-Verification retrieves both blocks, checks their hashes and the signed receipt against the expected node and content, and prints the same JSON on success. Exit 1 means the command failed. If creation exits 2, the receipt may already be pinned. Use the receipt CID from stderr to verify before creating another one.
+Verification retrieves both blocks, checks their hashes and the signed receipt against the expected node and content, and prints the same JSON on success. Exit 1 means the command failed.
+
+If `verify` cannot read a block from Kubo, it tells you which read failed. Check `receipt_cid` for a receipt error or `cid` and `maxBytes` for a content error. Confirm Kubo access and retry `verify` when the block is available. Reading the receipt alone does not verify the signature.
+
+If creation exits 2, the receipt may already be pinned. Use the receipt CID from stderr to verify before creating another one.
 
 ### Verify a receipt from two files
 
