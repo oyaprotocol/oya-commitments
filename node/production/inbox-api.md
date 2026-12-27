@@ -162,7 +162,9 @@ Reports include a fixed `reason`, `stage`, local UTC `observedAt`, validated pub
 
 **Trust boundary:** the RPC is trusted for chain/receipt/block observations; verify the Ledger implementation separately. These are snapshot checks, without finality or protection against later reorganizations. Availability does not prove long-term pinning or independently reachable peers.
 
-Only operator-supplied endpoints are used. Use HTTPS remotely (HTTP is permitted on loopback), an RPC URL, and a Kubo base URL (without `/api/v0` or query). Optional `rpcAuthorization` and `ipfsAuthorization` strings go only to their respective endpoint; store them in this private file, not shell arguments. Environment credentials are ignored, URL userinfo is rejected, and redirects are refused. Kubo `cat` may retrieve/cache blocks; verification never uploads, pins, signs, submits jobs, broadcasts, or calls worker routes.
+Only operator-supplied endpoints are used. Use HTTPS for remote endpoints (HTTP is permitted on loopback). Set `rpcUrl` to the chain RPC and `ipfsUrl` to the Kubo base URL without `/api/v0`, a query or a fragment. Even a trailing `?` or `#` in `ipfsUrl` returns `invalid_settings` before any request.
+
+Optional `rpcAuthorization` and `ipfsAuthorization` strings go only to their respective endpoint; store them in this private file, not shell arguments. Environment credentials are ignored, URL userinfo is rejected, and redirects are refused. Kubo `cat` may retrieve/cache blocks; verification never uploads, pins, signs, submits jobs, broadcasts, or calls worker routes.
 
 Each input file is limited to 65,536 bytes and each response to 131,072 decoded bytes. Large otherwise-valid receipts/content report `unavailable` rather than being partially accepted. `requestTimeoutMs` defaults to 10,000 (maximum 30,000); `timeoutMs` bounds verification at 30,000 by default (maximum 120,000). Both are positive integers and cover streaming. At most four HTTP requests are made, with no polling or retries. Re-run explicitly for a new observation after inspecting a failure. Unknown record/settings keys are rejected before HTTP.
 

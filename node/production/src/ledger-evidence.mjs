@@ -66,7 +66,9 @@ function endpoint(value, authorization, kubo = false) {
     const url = new URL(value);
     if (url.username || url.password || url.hash || !['https:', 'http:'].includes(url.protocol) ||
         (url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) ||
-        (kubo && url.search) || url.href.length > 4096) throw new Error();
+        url.href.length > 4096) throw new Error();
+    // Check href because search and hash hide empty delimiters that would move /api/v0 out of the path.
+    if (kubo && /[?#]/.test(url.href)) throw new Error();
     if (authorization !== undefined && (typeof authorization !== 'string' ||
         !/^[\x20-\x7e]{1,4096}$/.test(authorization))) throw new Error();
     return { url: kubo ? url.href.replace(/\/$/, '') : url.href, authorization };
