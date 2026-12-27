@@ -195,16 +195,18 @@ On the worker host, use the Compose settings from step 3 and the CID from job st
 
 ```sh
 OYA_MESSAGE_CID='REPLACE_WITH_RETURNED_CID'
-docker compose exec -T ipfs ipfs --offline pin ls "/ipfs/$OYA_MESSAGE_CID" &&
+docker compose exec -T ipfs ipfs --offline pin ls --type=recursive "/ipfs/$OYA_MESSAGE_CID" &&
   docker compose exec -T ipfs ipfs --offline cat "/ipfs/$OYA_MESSAGE_CID"
 ```
 
 Check both results:
 
-- `pin ls` must show the exact CID followed by `recursive` or `direct`. It can also exit successfully for `indirect`, which depends on another pin.
+- `pin ls` must show the exact CID followed by `recursive`. The worker creates a recursive pin. A direct or indirect pin does not establish that result.
 - `cat` must return the original signed JSON. Compare the message and verify the client signature. An offline read alone can succeed from an unpinned cache.
 
-If either check fails, keep the saved job and confirm the Compose project, IPFS volume and CID. Retry the checks without submitting a new job. To check availability beyond this host, test retrieval from an independent peer.
+If either check fails, keep the saved job and confirm the Compose project, IPFS volume and CID. Retry the checks without submitting a new job. If they still fail, stop and report the mismatch before handoff. Pinning by hand would hide the failure.
+
+To check availability beyond this host, test retrieval from an independent peer.
 
 ## Monitor, stop, and resume
 
