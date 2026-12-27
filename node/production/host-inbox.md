@@ -1,15 +1,5 @@
 # Host the PostgreSQL inbox
 
-## Hosted publication store (source builds)
-
-The inbox Compose stack starts a public Kubo peer with its own identity and a new `publication-data` volume. Allow TCP and UDP 4002 for swarm traffic. Never expose the admin API (5001) or gateway (8080). Keep unrelated containers off the publication networks. The cloud operator can see the worker’s source IP. The local Kubo still has its own public network access. Do not rely on this setup to hide a home IP.
-
-When the worker checkpoints a new signed message CID over authenticated HTTPS, the inbox verifies the leased job again. It reproduces the signed envelope from PostgreSQL, checks the CID before sending bytes to Kubo, then checks the recursive pin and reads back the bytes. This happens before Ledger submission, so a reverted transaction can still leave a public message. Queue metadata, signed transactions and unrelated local blocks are not copied. Existing checkpoints and Mycelium reports are not backfilled.
-
-A failed hosted write leaves the checkpoint unsaved. Check `docker compose ps publication` promptly: retries can exhaust the job’s attempt limit. After a successful job, set `OYA_MESSAGE_CID` to its CID and run `docker compose exec -T publication ipfs --offline pin ls --type=recursive "$OYA_MESSAGE_CID"` on the host. Monitor disk usage. Pins survive inbox pruning. Back up the stopped volume separately from PostgreSQL. Never mount an existing worker repository here. Adding this service changes the Compose topology and requires a separately reviewed migration for existing installs.
-
-## Inbox setup
-
 For full participation in the public testnet, we recommend adding [designated Mycelium senders](peers/README.md#identify-mycelium-senders) to `allowedSigners` in `inbox.json` and the worker’s `node.json`. In Ledger mode, your node pays gas for their jobs. [Registry-wide reception](peers/receive.md) grants publication rights to every listed address.
 
 The inbox is a small Oya HTTP service backed by ordinary PostgreSQL. Host it on a VM, a container platform, a home server with reachable HTTPS, or another location you control. PostgreSQL can be in the same Compose stack or on a separate self-hosted/managed service. The local Oya worker needs only outbound HTTPS to the inbox, with no tunnel or direct database access. This guide replaces cloud-hosted node deployment as the default architecture.
@@ -24,7 +14,7 @@ This guide uses the published [current image and deployment bundle](https://gith
 
 The download selects a release once. On the other host, set `OYA_NODE_RELEASE` to that tag in the install shell without exporting it.
 
-Use Linux Docker/Compose 2.30+, Bash or zsh, `curl`, and `tar` as a non-root operator. The published Oya image is Linux amd64; an ARM host needs amd64 emulation or an [optional native source build](run-locally.md#optional-source-build). You need a DNS hostname pointing to the inbox host and inbound TCP 80/443 for Caddy. Restrict administrative access through your normal host controls. Do not expose PostgreSQL port 5432 publicly. Only the local node runs Kubo or holds a funded signing key.
+Use Linux Docker/Compose 2.30+, Bash or zsh, `curl`, and `tar` as a non-root operator. The published Oya image is Linux amd64; an ARM host needs amd64 emulation or an [optional native source build](run-locally.md#optional-source-build). You need a DNS hostname pointing to the inbox host and inbound TCP 80/443 for Caddy. Restrict administrative access through your normal host controls. Do not expose PostgreSQL port 5432 publicly. Keep the funded signing key on the local node. Check your bundle for the `publication` service before assuming the inbox keeps a second copy.
 
 Use a separate terminal from the local worker, including when both roles share a device. Download and extract the public bundle on this host; no source checkout or build tools are required. These are first-install commands: choose new directories and stop if a command fails. If this host already has the matching bundle from the local-worker setup, set the bundle/image/platform exports below to those existing values instead of downloading it again.
 
@@ -91,6 +81,12 @@ To opt out of onchain logging, use `execution: {"mode":"ipfs"}` instead and the 
 
 A target's execution identity is immutable in the database. Ordinary upgrades preserve it. For a requested [switch from IPFS-only to Sepolia](upgrade-node.md#switch-from-ipfs-only-to-sepolia), reconcile pending jobs and use a new target on both hosts. The worker rejects mismatched execution identities, signatures, or local allowlists.
 
+### Hosted publication store (source builds)
+
+The inbox Compose stack starts a public Kubo peer with its own identity and a new `publication-data` volume. Allow TCP and UDP 4002 for swarm traffic. Never expose the admin API (5001) or gateway (8080). Keep unrelated containers off the publication networks. The cloud operator can see the worker’s source IP. The local Kubo still has its own public network access. Do not rely on this setup to hide a home IP.
+
+When the worker checkpoints a new signed message CID over authenticated HTTPS, the inbox verifies the leased job again. It reproduces the signed envelope from PostgreSQL, checks the CID before sending bytes to Kubo, then checks the recursive pin and reads back the bytes. This happens before Ledger submission, so a reverted transaction can still leave a public message. Queue metadata, signed transactions and unrelated local blocks are not copied. Existing checkpoints and Mycelium reports are not backfilled.
+
 ## Choose PostgreSQL hosting
 
 For the bundled private-network PostgreSQL service, set `"databaseTls": false` in `inbox.json`; the default example requires verified TLS. Generate fresh database and worker credentials without printing them:
@@ -155,7 +151,13 @@ The inbox initializes its versioned tables on startup and refuses an existing ta
 
 Use the client in the local guide to submit while the worker is stopped, observe `queued`, start it, and observe `published` or `logged`. This proves the complete external path. On a container platform, deploy the same image with entrypoint `node /app/src/inbox/main.mjs` and arguments `/config/inbox.json /run/secrets/inbox.json`, mount the two files, and terminate HTTPS with your chosen platform. No Cloudflare, DigitalOcean, or other provider SDK is required.
 
+### Check a hosted copy (source builds)
+
+A failed hosted write leaves the checkpoint unsaved. Check `docker compose ps publication` promptly: retries can exhaust the job’s attempt limit. After a successful job, set `OYA_MESSAGE_CID` to its CID and run `docker compose exec -T publication ipfs --offline pin ls --type=recursive "$OYA_MESSAGE_CID"` on the host.
+
 ## Retention, recovery, and migration
+
+For the hosted publication store, monitor disk usage. Pins survive inbox pruning. Back up the stopped volume separately from PostgreSQL. Never mount an existing worker repository here. Adding this service changes the Compose topology and requires a separately reviewed migration for existing installs.
 
 Capacity defaults to 10,000 retained jobs per target (`maxJobs`, configurable up to 1,000,000). New submissions receive 429 at capacity; exact duplicate jobs still return their existing status. Each message is at most 8 KiB of text and each API request at most 64 KiB. A shared 240 requests/minute public API limit includes rejected requests; add provider/proxy rate controls if needed. The worker API is authenticated separately. Sender signatures bind the target, ID, deadline, and message. A copied envelope cannot authorize a fresh job ID.
 

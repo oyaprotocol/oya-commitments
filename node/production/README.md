@@ -1,7 +1,5 @@
 # Oya production node
 
-Source builds add a [hosted publication store](host-inbox.md#hosted-publication-store-source-builds) to the inbox. Confirm storage and public TCP/UDP 4002 before setup. The local Kubo still participates in the public swarm. This does not hide the worker’s IP. Check the installed release before assuming a hosted copy exists.
-
 The default deployment runs Oya and Kubo on your local device, with a portable PostgreSQL inbox receiving external messages. Agents submit signed jobs over HTTPS; the local worker polls with outbound requests, verifies signatures and authorization, publishes to IPFS, records the CID in the deployed Ethereum Sepolia Ledger, and reports the result. PostgreSQL retains queued messages and execution checkpoints through disconnects and worker restarts. You choose where to host the inbox and database. IPFS-only operation is also available.
 
 ## Choose your task
@@ -130,11 +128,14 @@ Preserve existing private configuration, execution identities, keys, volumes, an
 ```mermaid
 flowchart LR
     A[Agents] -->|Signed jobs and status over HTTPS| I[Inbox service]
+    I -->|Verified signed messages in source builds| H[Hosted Kubo / IPFS]
     I <--> P[(PostgreSQL at your chosen host)]
     N[Local Oya worker] -->|Outbound polling and results| I
     N --> K[Local Kubo / IPFS]
     N -->|Default Ledger mode via RPC| L[Sepolia Ledger]
 ```
+
+In source builds, the inbox pins a second copy in the [hosted publication store](host-inbox.md#hosted-publication-store-source-builds) before the worker submits the Ledger transaction. Readers can retrieve that copy while the worker is offline. Both Kubo peers use the public swarm, so the worker’s IP can still be visible.
 
 ## Advanced direct runtime reference
 

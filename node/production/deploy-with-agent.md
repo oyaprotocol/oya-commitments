@@ -1,7 +1,5 @@
 # Deploy a local Oya node with an agent
 
-Source builds add a [hosted publication store](host-inbox.md#hosted-publication-store-source-builds) to the inbox. Confirm storage and public TCP/UDP 4002 before setup. The local Kubo still participates in the public swarm. This does not hide the worker’s IP. Check the installed release before assuming a hosted copy exists.
-
 - **[Agent-first](#task-to-give-your-agent)** — Copy a prompt into your coding agent. It can help you choose hosting and walk you through setup.
 - **[Human-first](run-locally.md)** — Follow the commands yourself to set up the local worker and [host the inbox](host-inbox.md).
 - **[Upgrade an existing node to Sepolia](#upgrade-and-switch-to-sepolia)** — Give your agent one instruction for both hosts.
@@ -116,6 +114,7 @@ The rest of this guide is reference material for the operator and agent: [inputs
 | --- | --- |
 | Local device | Docker running, enough storage, permission to create private installation files |
 | Inbox hosting | Existing Linux host with SSH access, or explicit provider and spending authorization |
+| Inbox host for source builds | Storage for the [hosted publication store](host-inbox.md#hosted-publication-store-source-builds) and permission to open TCP and UDP 4002 for the public peer |
 | DNS | A registered hostname and permission to point it at the inbox host |
 | Access | Credential references, an existing SSH identity, or authenticated provider tooling |
 | Message senders | Existing public signer addresses, or permission to generate a local sender key |

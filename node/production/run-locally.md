@@ -1,7 +1,5 @@
 # Run a live node locally
 
-Source builds add a [hosted publication store](host-inbox.md#hosted-publication-store-source-builds) to the inbox. Confirm storage and public TCP/UDP 4002 before setup. The local Kubo still participates in the public swarm. This does not hide the worker’s IP. Check the installed release before assuming a hosted copy exists.
-
 Check an existing node with [key-free host status](operator-status.md), using a private profile and Node.js 24+.
 
 For full participation in the public testnet, we recommend adding [designated Mycelium senders](peers/README.md#identify-mycelium-senders) to `allowedSigners` in `node.json` and the inbox’s `inbox.json`. In Ledger mode, your node pays gas for their jobs. [Registry-wide reception](peers/receive.md) grants publication rights to every listed address.
@@ -128,6 +126,8 @@ chmod 600 "$OYA_LOCAL_DIR/node.json" "$OYA_LOCAL_DIR/node.env"
 ```
 
 ## 3. Host and connect the inbox
+
+If you built from source, confirm the inbox host has disk space for the [hosted publication store](host-inbox.md#hosted-publication-store-source-builds) and can accept TCP and UDP 4002. The local worker still uses the public IPFS swarm.
 
 Follow [Host the PostgreSQL inbox](host-inbox.md) in a separate terminal on your chosen host, then return to this local-worker terminal. Keep separate terminals even if both roles run on one device, because they select different Compose projects and private directories. The inbox supports bundled PostgreSQL or an existing managed/private database. It needs the same target, agent allowlist, and mode. For default Ledger mode, explicitly configure the same Sepolia chain and Ledger plus the dedicated node's real **public** address. Replace the new inbox template's `REPLACE_WITH_PUBLIC_NODE_ADDRESS` placeholder before starting. Never copy `node-key` or `node.env` to the inbox. The database binds the target to these execution settings.
 
