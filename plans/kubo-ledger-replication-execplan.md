@@ -22,12 +22,15 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - [ ] M2 — Validate optional peer routes and restore approved connections after restart.
 - [ ] M3 — Discover eligible events and durably record work and gaps.
 - [ ] M4 — Verify, pin, audit and repair signed messages under a storage budget.
+    - [x] 2026-12-27 20:38Z — Checked the difference between a local block and a pin on Kubo 0.43.0. The 223 baseline tests passed.
+    - [x] 2026-12-27 20:47Z — M4 transfer (`kubo-verified-replica-v1`): verified one event, recovered a lost pin reply and repaired a removed copy in an isolated fixture.
+    - [ ] Connect reservations, retries and daily repair to the M3 journal.
 - [ ] M5 — Package the service, document operation and pass the outage and recovery tests.
 
 ## Surprises & Discoveries
 
 - [Range retention](../node/production/src/retain-range.mjs) writes verified files to an archive. A saved file and a successful Kubo read can both exist without a pin on the source CID. The [retrieval receipt](../node/production/src/retrieval-attestation.mjs) pins its own separate receipt.
-- `verifyLedgerSnapshot` currently passes only CID and block number to its pre-fetch callback. We need the verified event's publisher at that point to enforce policy before fetching.
+- A raw block in the local cache returned its bytes offline but `pin/ls` returned HTTP 500. Kubo 0.43.0 includes the exact missing CID in that error. Treat other errors as uncertainty, not permission to write.
 - `ipfs swarm peering --help` says runtime changes disappear when Kubo restarts. A one-time connection during installation would quietly lose peers.
 - Kubo 0.43 listed a pin unrelated to either test message even after empty initialization. Check the specific CID. An online request for a missing block timed out. The garbage collector named the removed CID and an offline read on B confirmed its absence. A timeout alone would not distinguish removal from a broken connection.
 
@@ -39,8 +42,11 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - 2026-12-22, Codex — Run a separate process in the existing node image. It shares the local Kubo API and has its own storage. Replication failures must leave inbox polling, signing, publication and Mycelium scheduling operational.
 - 2026-12-26, Oya Gardener — Put both messages on the same replica. Verify both offline after restart, before collection. This makes a missing control meaningful. Check cold reads with the serving peer already connected so an accidental online fetch would fail the test.
 - 2026-12-27, Oya Gardener — Run M1 in `docker-node` so worker image updates exercise the transfer path. Print only fixture-defined failures because assertion diffs and command errors can contain peer identities.
+- 2026-12-27, Oya Gardener — Check eligibility for each event before any Kubo request. A client can sign a message that two different nodes publish. Only the Ledger event identifies the publisher. Ask Kubo to pin offline so collection between verification and pinning cannot trigger another download.
 
 ## Outcomes & Retrospective
+
+The M4 transfer module can verify, pin and audit a single message. On Node.js 24.24.0 all 792 production tests passed. In a local variant of M1 I dropped a successful pin reply. A new process confirmed the copy with zero downloads and zero writes. I then removed the fixture pin and collected the block. A fresh verification repaired it. After A stopped and B restarted, C retrieved the message but not the control. This used a test reservation callback. The durable reservation and retry queue still need the M3 journal.
 
 M1 proved direct transfer on the pinned worker image. The test gives C one route to B. It does not test how a reader finds a replica or whether it will stay online. M2 supplies operator-approved routes. M5 must still test discovery, the packaged service and recovery.
 
@@ -85,11 +91,15 @@ Recheck the page end hash. Commit its positions and the next block number togeth
 
 ### M4. Verify content, retain it and repair gaps
 
-In `src/replication/replicate.mjs`, use `verifyLedgerSnapshot` to check each event against its expected position, height and canonical block hash. Before fetching, apply one eligibility check to the authenticated event: on testnet, is its publisher registered? Keep that check separate so mainnet can instead verify payment for this log. Decide eligibility per event, not per CID. Require a canonical CIDv1 raw block with a 32-byte SHA-256 digest before traversal. Retain each eligible event position but share one reservation and pin per verified CID. Classify malformed claims, ineligible events, batches and unsupported formats separately from missing bytes.
+Call `createReplica({ evidence, localPeerId, publishers, directory })` in `src/replication/replicate.mjs` with the journal’s trusted publisher list, peer ID and state directory. `copy(position, reserve, signal)` takes one M3 position. The caller must commit the reservation in step 1 before `reserve(cid, byteCount)` returns true. False means capacity is exhausted. A thrown journal error stops the caller. On an uncertain write call `audit(cid, signal)` first. Only `pinned` confirms a local pin and matching offline bytes. Keep the reservation on any other result. Quarantine `conflict` and investigate `identity_mismatch` before continuing.
 
-For a raw block the CID commits directly to the bytes. Reject content larger than 128 KiB, including streamed responses without a length. Reuse the verifier's deadlines, redirect refusal, response cap and exact digest check. Request the verified bytes with `returnContent: true`. Extract the byte-level signed message check from `src/verify-ledger.mjs` into a shared pure function. Verify the client signature with `verifySignedMessage`, require exactly the publisher's serialization and reject extra fields. Never execute message text. A verified event alone is insufficient to authorize a pin.
+Run `node --test node/production/test/replication-pins.test.mjs` from the repository root. Expect seven tests to pass with synthetic receipts and Kubo responses. The source module requires a trusted loopback Kubo API. Kubo can advertise pins publicly. Before fetching, leave room for one maximum-size message on each filesystem as measured by local free space and Kubo’s reported quota. This check cannot guarantee free space on the Kubo host.
 
-Implement three steps in `src/replication/kubo.mjs` and the journal. Keep the verifier read-only.
+`verifyLedgerSnapshot` supplies the publisher, block hash and transaction at the receipt index to the pre-fetch check. Compare these with the scanned transaction, height and block hash. Before fetching, apply one eligibility check to the authenticated event: on testnet, is its publisher registered? Keep that check separate so mainnet can instead verify payment for this log. Decide eligibility per event, not per CID. Require a canonical CIDv1 raw block with a 32-byte SHA-256 digest before traversal. Retain each eligible event position but share one reservation and pin per verified CID. Classify malformed claims, ineligible events, batches and unsupported formats separately from missing bytes.
+
+For a raw block the CID commits directly to the bytes. Reject content larger than 128 KiB, including streamed responses without a length. Reuse the verifier's deadlines, redirect refusal, response cap and exact digest check. Request the verified bytes with `returnContent: true`. Use `checkMessageBytes` from `src/verify-ledger.mjs` for both saved and newly retrieved content. Verify the client signature with `verifySignedMessage`, require exactly the publisher's serialization and reject extra fields. Never execute message text. A verified event alone is insufficient to authorize a pin.
+
+The journal owns step 1. `src/replication/kubo.mjs` handles steps 2 and 3. Keep the verifier read-only.
 
 1. Reserve the verified byte count against the configured limit, once per unique CID. Commit a `pin_pending` row before changing Kubo. A pre-existing local pin can satisfy this work and counts against the logical budget.
 2. Check local pin status. For a missing pin, use Kubo's `/api/v0/pin/add` for the checked raw CID only. A single raw block has no children. Preserve all existing pins. Require the exact expected CID in the result.
@@ -178,4 +188,4 @@ Run the first command to completion, launch the second as a managed child, then 
 
 ## Next feature — candidate when capacity permits
 
-`kubo-approved-peering-v1` (M2): let an operator select routes from the directory and reconnect after a Kubo restart. Extend the existing directory reader and add `src/replication/peers.mjs` and `test/replication-peers.test.mjs` (estimated 650–1,000 changed code and test lines). Use maintained address parsers and the worker’s pinned Kubo version. Test legacy entries, rejected routes, an outbound-only connection and restart without losing operator peers or changing grants. Keep real addresses out of fixtures. Operators must approve any published route because dialing discloses a connecting IP.
+`kubo-replica-journal-v1` (remaining M4): after the M3 scanner and single-event transfer land, connect `src/replication/store.mjs` to `replicate.mjs` and extend `test/replication-pins.test.mjs` (estimated 500–650 changed lines). Let operators restart without charging twice. Test the M4 capacity and repair cases above, including a crash after pinning, fair retries and daily audits. Upgrade pending positions transactionally. Require the old reader to stop at the new journal version. Keep a closed backup and preserve existing pins.

@@ -41,16 +41,21 @@ async function checkSavedMessage(cid, expectedAuthor, directory) {
     catch { return { stage, status: 'mismatch', reason: 'invalid_expected_author' }; }
     const { report, content } = await readSavedSnapshot(cid, directory);
     if (report.status !== 'verified') return report;
+    const result = checkMessageBytes(content);
+    if (result.reason) return { stage, cid, status: 'mismatch', reason: result.reason };
+    if (result.signer !== author) return { stage, cid, status: 'mismatch', reason: 'signer_identity' };
+    return { stage, cid, status: 'verified', reason: 'signed_message_match', signer: author, text: result.text };
+}
+
+export function checkMessageBytes(content) {
     try {
         const { text, signer, signature } = verifySignedMessage(evidenceJson(content));
-        // The ordinary publisher emits exactly these bytes. Don't authenticate one
-        // interpretation of an envelope with duplicate fields as the whole file.
+        // Authenticate the exact publisher encoding, including field order and uniqueness.
         if (!content.equals(Buffer.from(JSON.stringify({ text, signer, signature })))) {
-            return { stage, cid, status: 'mismatch', reason: 'publication_encoding' };
+            return { reason: 'publication_encoding' };
         }
-        if (signer.toLowerCase() !== author) return { stage, cid, status: 'mismatch', reason: 'signer_identity' };
-        return { stage, cid, status: 'verified', reason: 'signed_message_match', signer: author, text };
-    } catch { return { stage, cid, status: 'mismatch', reason: 'invalid_signed_message' }; }
+        return { signer: signer.toLowerCase(), text };
+    } catch { return { reason: 'invalid_signed_message' }; }
 }
 
 async function run(args) {

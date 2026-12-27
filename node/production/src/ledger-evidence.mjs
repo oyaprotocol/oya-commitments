@@ -237,6 +237,7 @@ export async function verifyLedgerSnapshot(identity, input, { signal, returnCont
         // A signed direct publication also binds the outer call. Generic event evidence may be routed.
         if (directOutcome !== undefined) requireMatch(['logged', 'reverted'].includes(directOutcome) && same(receipt.from, expected.nodeAddress) &&
             same(receipt.to, config.ledgerContract) && receipt.contractAddress === null, 'receipt_identity');
+        let transactionAtIndex;
         const checkBlock = async () => {
             report.stage = 'block';
             const block = await rpc('eth_getBlockByNumber', [raw.blockNumber, false]);
@@ -244,6 +245,7 @@ export async function verifyLedgerSnapshot(identity, input, { signal, returnCont
             requireMatch(object(block) && same(block.hash, receipt.blockHash) && quantity(block.number) === receipt.blockNumber, 'block_identity');
             if (directOutcome !== undefined) requireMatch(Array.isArray(block.transactions) &&
                 same(block.transactions[receipt.transactionIndex.toString()], report.transactionHash), 'block_transaction');
+            if (Array.isArray(block.transactions)) transactionAtIndex = block.transactions[receipt.transactionIndex.toString()];
             return quantity(block.timestamp).toString();
         };
         if (directOutcome !== undefined && receipt.status === 'reverted') {
@@ -285,7 +287,9 @@ export async function verifyLedgerSnapshot(identity, input, { signal, returnCont
         report.cid = event.cid;
         report.block.timestamp = await checkBlock();
         report.checks.ledger = 'verified';
-        if (shouldFetchContent && !await shouldFetchContent(report.cid, receipt.blockNumber)) {
+        if (shouldFetchContent && !await shouldFetchContent(report.cid, receipt.blockNumber, {
+            nodeAddress: report.nodeAddress, blockHash: report.block.hash, transactionAtIndex,
+        })) {
             if (controller.signal.aborted) unavailable('deadline');
             Object.assign(report, { status: 'partial', reason: 'content_not_requested' });
             return { report };

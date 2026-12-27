@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { tmpdir } from 'node:os';
+import { Interface, Wallet, id, toQuantity } from 'ethers';
+import { SEPOLIA_DEFAULTS } from '../src/defaults.mjs';
+import { receiptBlockCid } from '../src/retrieval-attestation.mjs';
+import { createReplica } from '../src/replication/replicate.mjs';
+import { verifyLedgerSnapshot } from '../src/ledger-evidence.mjs';
+
+const abi = new Interface(['event Log(address indexed node, bytes32 indexed cidKeccak256Hash, string cid)']);
+const publisher = '0x' + '11'.repeat(20), other = '0x' + '22'.repeat(20);
+const localPeerId = 'FixtureB';
+const position = { transactionHash: id('transaction'), logIndex: 7, block: 2, blockHash: id('block') };
+const evidence = { ...SEPOLIA_DEFAULTS, rpcUrl: 'http://127.0.0.1/rpc', ipfsUrl: 'http://127.0.0.1:5001' };
+const author = Wallet.createRandom();
+const text = 'Keep this message';
+const message = { text, signer: author.address, signature: await author.signMessage(text) };
+const bytes = Buffer.from(JSON.stringify(message));
+const cid = receiptBlockCid(bytes);
+
+function fixture(t) {
+    const { transactionHash, blockHash } = position;
+    const location = { transactionHash, blockHash, blockNumber: '0x2', transactionIndex: '0x0' };
+    const block = { hash: blockHash, number: '0x2', timestamp: '0x1', transactions: [transactionHash] };
+    const replica = () => createReplica({ evidence, localPeerId, publishers: [publisher], directory: tmpdir() });
+    const state = { block, publisher, cid, bytes, calls: [], reservations: new Map(), replica,
+        peer: localPeerId, stat: { RepoSize: 1000, StorageMax: 1000000 } };
+    state.reserve = (key, size) => {
+        state.calls.push('reserve');
+        state.reservations.set(key, size);
+        return true;
+    };
+    const missing = Message => Response.json({ Code: 0, Type: 'error', Message }, { status: 500 });
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        if (url === evidence.rpcUrl) {
+            const request = JSON.parse(options.body);
+            const log = { ...location, address: evidence.ledgerContract, removed: false, logIndex: '0x7',
+                ...abi.encodeEventLog(abi.getEvent('Log'), [state.publisher, id(state.cid), state.cid]) };
+            const receipt = { ...location, from: other, to: other, contractAddress: null, status: '0x1',
+                gasUsed: '0x8000', cumulativeGasUsed: '0x8000', logsBloom: '0x' + '00'.repeat(256), logs: [log] };
+            const results = { eth_chainId: toQuantity(evidence.chainId), eth_getTransactionReceipt: receipt,
+                eth_getBlockByNumber: block };
+            return Response.json({ jsonrpc: '2.0', id: request.id, result: results[request.method] });
+        }
+        const route = url.slice(evidence.ipfsUrl.length + '/api/v0/'.length);
+        state.calls.push(route);
+        if (options.redirect !== 'error' || options.method !== 'POST' || options.signal.aborted) throw new Error();
+        if (route === 'id') return Response.json({ ID: state.peer });
+        if (route === 'repo/stat') return Response.json(state.stat);
+        if (route === `cat?arg=${state.cid}`) return new Response(state.bytes);
+        if (route === `pin/ls?arg=${cid}&offline=true`) {
+            if (state.lsError) return missing(state.lsError);
+            return state.pin ? Response.json({ Keys: { [cid]: { Type: state.pin } } }) : missing(`path '${cid}' is not pinned`);
+        }
+        if (route === `pin/add?arg=${cid}&offline=true`) {
+            state.pin = 'recursive';
+            if (state.lost) throw new Error('lost reply');
+            return Response.json({ Pins: [state.reply ?? cid] });
+        }
+        if (route === `block/get?arg=${cid}&offline=true`) {
+            if (state.absent) return missing(`block was not found locally (offline): ipld: could not find ${cid}`);
+            return new Response(state.offline ?? state.bytes);
+        }
+        throw new Error('unexpected request');
+    });
+    return state;
+}
+
+test('two publishers at one height require a distinct pre-fetch decision', async t => {
+    const f = fixture(t);
+    for (const node of [publisher, other]) {
+        f.publisher = node;
+        const { transactionHash, logIndex } = position;
+        const { report } = await verifyLedgerSnapshot({ transactionHash, logIndex }, evidence, {
+            shouldFetchContent: (_cid, _height, event) => event?.nodeAddress === publisher,
+        });
+        assert.equal(report.status, node === publisher ? 'verified' : 'partial', report.reason);
+    }
+    assert.equal(f.calls.length, 1);
+});
+
+const writes = f => f.calls.filter(route => route.startsWith('pin/add'));
+
+test('position, registry and raw codec gate even the first Kubo call', async t => {
+    const f = fixture(t), { copy } = f.replica();
+    for (const change of [{ blockHash: id('elsewhere') }, { block: 1 }]) {
+        assert.equal((await copy({ ...position, ...change }, f.reserve)).reason, 'position_mismatch');
+    }
+    f.block.transactions = [id('elsewhere')];
+    assert.equal((await copy(position, f.reserve)).status, 'retry');
+    f.block.transactions = [position.transactionHash];
+    f.publisher = other;
+    assert.equal((await copy(position, f.reserve)).reason, 'unregistered');
+    f.publisher = publisher;
+    f.cid = cid.replace(/^bafkrei/, 'bafybei');
+    assert.equal((await copy(position, f.reserve)).reason, 'unsupported_codec');
+    f.cid = 'invalid';
+    assert.deepEqual(await copy(position, f.reserve), { status: 'retry', reason: 'malformed_claim' });
+    assert.deepEqual(f.calls, []);
+});
+
+test('only a canonical signed message matching its CID may reach the reservation', async t => {
+    const f = fixture(t), { copy } = f.replica();
+    for (const [body, reason] of [
+        [JSON.stringify({ ...message, text: 'different' }), 'invalid_signed_message'],
+        [JSON.stringify(message, null, 2), 'publication_encoding'],
+        [JSON.stringify({ ...message, extra: true }), 'invalid_signed_message'],
+        [cid, 'batch'], [Buffer.alloc(131073), 'oversize'],
+    ]) {
+        f.bytes = Buffer.from(body);
+        f.cid = receiptBlockCid(f.bytes);
+        assert.equal((await copy(position, f.reserve)).reason, reason);
+    }
+    f.cid = cid;
+    f.bytes = Buffer.from('truncated');
+    assert.deepEqual(await copy(position, f.reserve), { status: 'conflict', cid });
+    assert.equal(f.reservations.size, 0);
+    assert.deepEqual(writes(f), []);
+});
+
+test('check the local identity and disk headroom before a download', async t => {
+    const f = fixture(t), { copy } = f.replica();
+    assert.throws(() => createReplica({ evidence: { ...evidence, ipfsUrl: 'https://remote.invalid' },
+        localPeerId, publishers: [publisher] }));
+    f.peer = 'other';
+    assert.equal((await copy(position, f.reserve)).reason, 'identity_mismatch');
+    f.peer = localPeerId;
+    f.stat.StorageMax = 1001;
+    assert.equal((await copy(position, f.reserve)).reason, 'low_space');
+    delete f.stat.RepoSize;
+    assert.equal((await copy(position, f.reserve)).reason, 'capacity_unknown');
+    assert.ok(f.calls.every(route => ['id', 'repo/stat'].includes(route)));
+});
+
+test('require a positive reservation and an unambiguous pin lookup before writing', async t => {
+    const f = fixture(t), { copy } = f.replica();
+    assert.equal((await copy(position, () => false)).status, 'capacity');
+    await assert.rejects(copy(position, () => { throw new Error('storage failure'); }), /storage failure/);
+    const stop = new AbortController();
+    const interrupted = await copy(position, () => { stop.abort(); return true; }, stop.signal);
+    assert.equal(interrupted.status, 'retry');
+    f.lsError = 'service error';
+    assert.equal((await copy(position, f.reserve)).reason, 'pin_uncertain');
+    assert.deepEqual(writes(f), []);
+    f.lsError = `path '${cid}' is not pinned`;
+    assert.equal((await copy(position, f.reserve)).reason, 'pin_missing');
+    assert.equal(writes(f).length, 1);
+});
+
+test('lost pin reply: a new reader confirms the reserved copy without another fetch or write', async t => {
+    const f = fixture(t);
+    f.lost = true;
+    assert.deepEqual(await f.replica().copy(position, f.reserve), { status: 'retry', reason: 'pin_uncertain', cid });
+    assert.deepEqual([...f.reservations], [[cid, bytes.length]]);
+    assert.equal(writes(f).length, 1);
+    assert.ok(f.calls.indexOf('reserve') < f.calls.indexOf(writes(f)[0]));
+    f.calls = [];
+    const { audit } = f.replica();
+    assert.equal(await audit(cid), 'pinned');
+    assert.deepEqual(f.calls, ['id', `pin/ls?arg=${cid}&offline=true`, `block/get?arg=${cid}&offline=true`, 'id']);
+    f.absent = true;
+    assert.equal(await audit(cid), 'block_missing');
+    f.absent = false;
+    f.offline = Buffer.from('wrong bytes');
+    assert.equal(await audit(cid), 'conflict');
+    assert.deepEqual(writes(f), []);
+});
+
+test('reuse direct and recursive pins, detect removal and repair only after fresh verification', async t => {
+    const f = fixture(t), { copy, audit } = f.replica();
+    for (const pin of ['direct', 'recursive']) {
+        f.pin = pin;
+        assert.deepEqual(await copy(position, f.reserve), { status: 'pinned', cid });
+    }
+    assert.equal(f.reservations.get(cid), bytes.length);
+    f.pin = null;
+    assert.equal(await audit(cid), 'pin_missing');
+    f.publisher = other;
+    assert.equal((await copy(position, f.reserve)).status, 'rejected');
+    assert.deepEqual(writes(f), []);
+    f.publisher = publisher;
+    assert.deepEqual(await copy(position, f.reserve), { status: 'pinned', cid });
+    assert.equal(writes(f).length, 1);
+    f.pin = null;
+    f.reply = receiptBlockCid(Buffer.from('different'));
+    assert.equal((await copy(position, f.reserve)).reason, 'pin_uncertain');
+});
