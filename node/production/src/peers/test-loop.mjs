@@ -66,7 +66,7 @@ export async function testNode({ nodeAddress, textFile, settings, count, timeout
                 if (status.execution !== 'logged') continue;
                 entry.evidence = await verifyPeerPublication(saved, status, config, controller.signal);
                 check();
-                if (entry.evidence.status !== 'verified' || entry.evidence.checks.cidBinding !== 'verified') {
+                if (entry.evidence.status !== 'verified') {
                     report.reason = 'evidence_not_verified'; return report;
                 }
                 const event = `${entry.evidence.transactionHash}:${entry.evidence.logIndex}`;

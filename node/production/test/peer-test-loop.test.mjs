@@ -318,7 +318,11 @@ test('unsupported CID binding is never loop success even with exact bytes', asyn
     f.state.onAdmission = () => { f.state.cid = cidFor(f.state.content, 0x70); f.state.receipt.logs = [event(f.state.cid)]; };
     const report = await f.run();
     assert.equal(report.reason, 'evidence_not_verified');
-    assert.equal(report.jobs[0].evidence.checks.cidBinding, 'not_checked');
+    const { evidence } = report.jobs[0];
+    assert.equal(evidence.status, 'partial');
+    assert.equal(evidence.reason, 'content_integrity_unsupported');
+    assert.equal(evidence.contentVerification, 'expected_sha256');
+    assert.equal(evidence.checks.cidBinding, 'not_checked');
     assert.equal(report.verified, 0);
     await retained(f);
 });

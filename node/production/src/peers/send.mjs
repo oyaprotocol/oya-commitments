@@ -185,11 +185,17 @@ export async function retryPeerJob(savedFile, { transport } = {}) {
 }
 
 /** Check a reported event against the original message in publishSignedMessage's field order. */
-export function verifyPeerPublication(saved, { transactionHash, cid }, settings, signal) {
+export async function verifyPeerPublication(saved, { transactionHash, cid }, settings, signal) {
     const { text, signer, signature } = saved.job.message;
     const contentSha256 = createHash('sha256').update(JSON.stringify({ text, signer, signature })).digest('hex');
-    return verifyLedgerEvidence({ transactionHash, cid, nodeAddress: saved.destination.nodeAddress, contentSha256 },
-        settings, { signal });
+    const evidence = await verifyLedgerEvidence({
+        transactionHash, cid, nodeAddress: saved.destination.nodeAddress, contentSha256,
+    }, settings, { signal });
+    // An expected byte digest alone cannot bind a non-raw CID to the retrieved bytes.
+    if (evidence.status === 'verified' && evidence.checks.cidBinding !== 'verified') {
+        return { ...evidence, status: 'partial', reason: 'content_integrity_unsupported' };
+    }
+    return evidence;
 }
 
 /** Observe one saved job, without a new signature or submission. */
@@ -205,10 +211,6 @@ export async function loggedPeerJobStatus(savedFile, settings, { signal, checkSa
     check?.();
     signal?.throwIfAborted();
     const evidence = await verifyPeerPublication(saved, reported, config, signal);
-    // An expected byte digest alone cannot bind a non-raw CID to the retrieved bytes.
-    if (evidence.status === 'verified' && evidence.checks.cidBinding !== 'verified') {
-        return { reported, evidence: { ...evidence, status: 'partial', reason: 'content_integrity_unsupported' } };
-    }
     return { reported, evidence };
 }
 
