@@ -153,6 +153,7 @@ test('a stalled status cannot extend the original cutoff or contribute a late ha
     t.mock.timers.tick(1);
     assert.equal(request.signal.aborted, true);
     await resumed;
+    t.mock.timers.reset();
 
     const bytes = await readFile(report), [id] = f.submissions;
     reply.resolve(Response.json({ requestId: id, ...f.jobs.get(id).result }));
