@@ -18,3 +18,36 @@ Exit 0 means every candidate returned by this RPC was saved or already matched a
 To check a backup later, keep the report separately from the archive. After restoring, pass a CID from a `saved` or `already_saved` row to `node node/production/src/verify-ledger.mjs --check-saved CID DIRECTORY`. This compares the restored bytes with that identifier offline. It checks that file, not the completeness of the chain history.
 
 Restore the content source and rerun the same range to retry gaps. Retention rechecks current chain evidence, hashes existing copies without fetching them again, and never replaces a conflict. Exit 1 means the scan or setup failed. Multi-block ranges allow at most 32 candidates in total. To retain a busy block, pass its number as both endpoints, for example `1050 1050`. There is no record-count limit for a single block, but its discovery response must still fit in 128 KiB. More records mean more verification time and potentially more disk space. A later scan may see different logs after a reorganization. A successful scan is not proof of full history.
+
+## Restore one signed message to Kubo
+
+If Kubo loses a published message, restore it from the archive under its original CID. You don’t need another job or Ledger transaction. Rerunning retention alone won’t do this: `already_saved` checks the file, not a Kubo pin.
+
+Use this procedure for confirmed loss after installation. If an initial publication check fails, stop and report it instead. Get approval to serve the message publicly. An online daemon can advertise the CID and your peer addresses even when you use `--offline` for local checks.
+
+On the worker host, load the [worker’s Compose settings](run-locally.md#3-host-and-connect-the-inbox) and confirm the intended `ipfs` service is running. From the source checkout root with [production dependencies installed](README.md#install-and-validate), set these Bash variables:
+
+- `CID`: the raw CID from the trusted Ledger record.
+- `EXPECTED_AUTHOR`: the signing client’s address from an independent source. This can differ from the node that logged the CID.
+- `ARCHIVE`: the absolute path to your private history directory. Keep the directory and file unchanged throughout the restore.
+
+```bash
+(
+  set -uo pipefail
+  kubo() { docker compose exec -T ipfs ipfs --offline "$@"; }
+  file="$ARCHIVE/$CID"
+  node node/production/src/verify-ledger.mjs --check-message "$CID" "$EXPECTED_AUTHOR" "$ARCHIVE" >/dev/null || {
+    echo 'Archive verification failed. Check the CID, file and author.' >&2
+    exit 1
+  }
+  restored=$(kubo block put --cid-codec=raw --mhtype=sha2-256 < "$file") || exit 1
+  [ "$restored" = "$CID" ] || { echo 'Unexpected CID. Stopping before pinning.' >&2; exit 1; }
+  kubo pin add "$CID" || exit 1
+  kubo block get "$CID" | cmp "$file" - || exit 1
+  kubo pin ls --type=recursive "$CID"
+) </dev/null
+```
+
+Require exit 0 and the exact CID followed by `recursive`. This confirms a local pin and a byte-for-byte offline read. Check retrieval from a separate peer to test independent availability.
+
+On failure, preserve the archive and check the [message verification result](inbox-api.md#verify-the-author-of-a-saved-message) and local pin before retrying. The pin may already have succeeded.
