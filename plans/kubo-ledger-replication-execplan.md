@@ -12,6 +12,9 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 
 ## Progress
 
+- [x] 2026-12-27 22:40Z — Added the hosted publication store for new signed inbox jobs. Verified a retry and cold retrieval with isolated Kubo repositories.
+- [ ] Before merging M2, protect the home network without making Mycelium reports unavailable. Verify the complete default topology. Keep release work gated on M5.
+
 - [x] 2026-12-22 02:55Z — Inspected the production worker, registry, Ledger discovery, retention, verification and Kubo packaging on `75c927c`.
 - [x] 2026-12-22 02:57Z — Ran the existing focused tests and checked the Kubo CLI's peering behavior.
 - [x] 2026-12-22 03:00Z — Prepared five proposed implementation milestones and their acceptance tests for review.
@@ -28,6 +31,8 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 
 ## Surprises & Discoveries
 
+A replica could retrieve an unrelated block from a directly connected home peer by CID. A fresh hosted volume alone cannot prevent this. The local report writer also publishes outside the inbox checkpoint path. Cutting off its swarm access would strand those reports.
+
 - [Range retention](../node/production/src/retain-range.mjs) writes verified files to an archive. A saved file and a successful Kubo read can both exist without a pin on the source CID. The [retrieval receipt](../node/production/src/retrieval-attestation.mjs) pins its own separate receipt.
 - `verifyLedgerSnapshot` currently passes only CID and block number to its pre-fetch callback. We need the verified event's publisher at that point to enforce policy before fetching.
 - `ipfs swarm peering --help` says runtime changes disappear when Kubo restarts. A one-time connection during installation would quietly lose peers.
@@ -36,6 +41,8 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - Kubo 0.43 returned `Peers: null` for an empty swarm and `Peers: []` for an empty peering list. B listed the new peer before it connected. A successful add alone would have reported recovery too early.
 
 ## Decision Log
+
+2026-12-27 — Use the authenticated worker CID checkpoint as the publication boundary for the hosted copy. The inbox already has the signed job. It can reproduce exactly the approved bytes without giving the cloud a link to the general-purpose local repository. A separate home-side publication link remains open.
 
 - 2026-12-22, Codex — Use the existing Ledger as the index and public IPFS for transfer. Every opt-in node can replicate, including nodes without the Mycelium sender role. Readers need no account, signing key, paid pinning service or additional Ledger write.
 - 2026-12-22, Codex — Start with bounded, ordinary signed messages logged by registered publishers. The Ledger accepts arbitrary strings and has no fee gate. This is a local testnet policy. [Q022](../docs/gardener-dialogue.md#q022) and [Q033](../docs/gardener-dialogue.md#q033) describe future fee and availability requirements. Neither is settled protocol policy.
@@ -47,6 +54,8 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - 2026-12-27, Oya Gardener — Reconcile by peer ID, without replacing routes for IDs already present. This protects operator settings. Validate the snapshot in the replication module so the standalone directory helper stays dependency-free.
 
 ## Outcomes & Retrospective
+
+The isolated hosted Kubo accepted the same envelope twice. With no route to the home store it could not read an unrelated CID. After stopping home, restarting the replica and collecting garbage, a cold reader recovered the exact envelope. This tests storage, not the privacy of the current worker Compose setup.
 
 M1 proved direct transfer on the pinned worker image. The test gives C one route to B. It does not test how a reader finds a replica or whether it will stay online. M2 supplies operator-approved routes. M5 must still test discovery, the packaged service and recovery.
 
@@ -70,6 +79,8 @@ Paths below start at the repository root. Runtime paths beginning with `src/`, `
 A pins two raw blocks. B connects only to A, checks the original bytes and signatures, and pins only the logged message. Stop A and restart B with its own volume. After collection B must still have that pin and the exact bytes offline. Only then start C. C connects only to B and must miss both blocks offline. Require the control to remain unavailable online and the logged message to match byte for byte. Never print peer identities.
 
 ### M2. Give operators control of peering
+
+For the hosted component, run `node --test test/publication-store.test.mjs` from `node/production`. Use the source-build procedure in [the inbox guide](../node/production/host-inbox.md#hosted-publication-store-source-builds) with disposable storage and IPFS-only test jobs. Require a local pin and a separate hosted pin. Stop the worker, restart the replica, collect garbage in the disposable repository and check exact retrieval from a fresh reader. Verify a second block stored only at home is unreachable while home is online. Repeat with the hosted peer unavailable and require no checkpoint acknowledgement or fallback to public home dialing.
 
 [The directory guide](../node/production/peers/README.md#optional-kubo-routes-for-replication) defines the optional public transport paths (multiaddresses) and privacy tradeoffs. `src/replication/peers.mjs` exports `createPeering({ directory, peerNodes, localPeerId, evidence })`. Pass the parsed bundled snapshot, approved Oya addresses, expected Kubo ID and the existing evidence settings. Use a literal loopback origin for `ipfsUrl`. The module uses `@multiformats/multiaddr` and `multiformats`. Keep its address exclusions aligned with the IANA [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/) and [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/) special-purpose registries.
 

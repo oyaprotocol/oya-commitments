@@ -1,6 +1,7 @@
 import { isMain } from '../is-main.mjs';
 import { loadPeers, publicationSigners } from '../peers/config.mjs';
 import { readJson, parseInboxConfig, databaseOptions, token } from './config.mjs';
+import { retainPublication } from './publication-store.mjs';
 import { InboxStore } from './store.mjs';
 import { createInboxServer } from './http.mjs';
 
@@ -11,7 +12,8 @@ export async function main(args = process.argv.slice(2)) {
     config.allowedSigners = publicationSigners(config.allowedSigners, await loadPeers(config, configFile));
     const secrets = await readJson(secretsFile);
     const workerToken = token(secrets.workerToken);
-    const store = new InboxStore(await databaseOptions(config, secrets), config);
+    const store = new InboxStore(await databaseOptions(config, secrets), config,
+        process.env.OYA_HOSTED_PUBLICATION === '1' ? retainPublication : undefined);
     try { await store.initialize(); } catch (error) { await store.close(); throw error; }
     if (command === 'prune') {
         try { console.log(JSON.stringify(await store.prune())); } finally { await store.close(); }

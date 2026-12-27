@@ -1,5 +1,15 @@
 # Host the PostgreSQL inbox
 
+## Hosted publication store (source builds)
+
+The inbox Compose stack starts a public Kubo peer with its own identity and a new `publication-data` volume. Allow TCP and UDP 4002 for swarm traffic. Never expose the admin API (5001) or gateway (8080). Keep unrelated containers off the publication networks. The cloud operator can see the worker’s source IP. The local Kubo still has its own public network access. Do not rely on this setup to hide a home IP.
+
+When the worker checkpoints a new signed message CID over authenticated HTTPS, the inbox verifies the leased job again. It reproduces the signed envelope from PostgreSQL, checks the CID before sending bytes to Kubo, then checks the recursive pin and reads back the bytes. This happens before Ledger submission, so a reverted transaction can still leave a public message. Queue metadata, signed transactions and unrelated local blocks are not copied. Existing checkpoints and Mycelium reports are not backfilled.
+
+A failed hosted write leaves the checkpoint unsaved. Check `docker compose ps publication` promptly: retries can exhaust the job’s attempt limit. After a successful job, set `OYA_MESSAGE_CID` to its CID and run `docker compose exec -T publication ipfs --offline pin ls --type=recursive "$OYA_MESSAGE_CID"` on the host. Monitor disk usage. Pins survive inbox pruning. Back up the stopped volume separately from PostgreSQL. Never mount an existing worker repository here. Adding this service changes the Compose topology and requires a separately reviewed migration for existing installs.
+
+## Inbox setup
+
 For full participation in the public testnet, we recommend adding [designated Mycelium senders](peers/README.md#identify-mycelium-senders) to `allowedSigners` in `inbox.json` and the worker’s `node.json`. In Ledger mode, your node pays gas for their jobs. [Registry-wide reception](peers/receive.md) grants publication rights to every listed address.
 
 The inbox is a small Oya HTTP service backed by ordinary PostgreSQL. Host it on a VM, a container platform, a home server with reachable HTTPS, or another location you control. PostgreSQL can be in the same Compose stack or on a separate self-hosted/managed service. The local Oya worker needs only outbound HTTPS to the inbox, with no tunnel or direct database access. This guide replaces cloud-hosted node deployment as the default architecture.
