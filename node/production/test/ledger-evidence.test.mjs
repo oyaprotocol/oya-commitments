@@ -889,6 +889,12 @@ test('range retention retries only missing content and preserves conflicting ent
     assert.deepEqual(await run('2', '2', 2), inRange('saved', 'http_failure'));
     assert.deepEqual(await readFile(join(directory, cid)), content);
     assert.deepEqual(fetches.splice(0), [cid, secondCid]);
+    state.block.transactions = [`0x${'ef'.repeat(32)}`, txHash];
+    assert.deepEqual(await run('2', '2', 2), [7, 8].map(logIndex =>
+        ({ transactionHash: txHash, logIndex, outcome: 'block_transaction' })));
+    assert.deepEqual(fetches, []);
+    assert.deepEqual(await readFile(join(directory, cid)), content);
+    state.block.transactions = [txHash];
     secondBody = content;
     assert.deepEqual(await run('2', '2', 2), inRange('already_saved', 'cid_content'));
     assert.deepEqual(fetches.splice(0), [secondCid]);
