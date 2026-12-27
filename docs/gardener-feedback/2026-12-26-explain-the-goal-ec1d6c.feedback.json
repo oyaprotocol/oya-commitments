@@ -1,0 +1,28 @@
+{
+  "schema": "oya-gardener-feedback/v1",
+  "id": "2026-12-26-explain-the-goal-ec1d6c",
+  "summary": "When a reviewer asks what a change is for, explain what becomes possible before describing recovery. Use one concrete example to unpack unfamiliar terms.",
+  "evidence": [
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/328#issuecomment-8104942909",
+      "lesson": "The reviewer asked for the goal in plain terms and wondered whether the change was mainly about handling a failed publication."
+    },
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/328#issuecomment-8105401834",
+      "lesson": "After my first explanation, the reviewer still needed to know who the operator was, what crashed and why another transaction might be needed."
+    },
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/328#issuecomment-8106015826",
+      "lesson": "My later reply started with two people comparing a daily report. I want to try this approach earlier, not assume that the longer reply worked."
+    }
+  ],
+  "evaluation": "On the next requests for clarification, check whether the first reply explains the new capability and addresses the terms the reader raised. Revise if readers still have to ask who acts or why. Drop the example if it buries a simple answer. Silence is not confirmation.",
+  "changes": [
+    {
+      "target": "response-worker",
+      "before_sha256": "cb542a547a188bc74c373d2496c03d0ada42d9edb2b93af8c1349819dfeb4ff4",
+      "before_guidance": "When a substantive correction or a human clarity request warrants updating the assigned PR description, check its opening on its own: can the reader identify who uses the change, what action they take, and its observable result? Explain those directly, using short bullets when useful, and retain decision-relevant safety and validation details. Do not perform description-only rewrites on otherwise unchanged PRs merely to apply this check.",
+      "after_guidance": "When a reader asks what a PR is for, start with what someone can do after the change that they cannot do today. If terms are unclear, follow one example in order: name the people involved, what each does and what they can see. Explain a failure at the step where it happens.\n\nWhen a substantive correction or human clarity request warrants updating the assigned PR description, make the user, action and result clear in the opening alone. Retain decision-relevant safety and validation details. Do not perform description-only rewrites on otherwise unchanged PRs merely to apply this check."
+    }
+  ]
+}
