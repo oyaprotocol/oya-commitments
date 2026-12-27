@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chmod, chown, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request as httpsRequest } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -10,7 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import test from 'node:test';
 import { ContractFactory, Interface, JsonRpcProvider, Wallet, keccak256, toUtf8Bytes } from 'ethers';
+import { assertCanonicalCid } from '@oyaprotocol/utils';
 import { SEPOLIA_DEFAULTS } from '../src/defaults.mjs';
+import { rawCidDigest } from '../src/ledger-evidence.mjs';
 import { createInboxClient } from '../src/inbox/http.mjs';
 import { signJob } from '../src/inbox/protocol.mjs';
 import { createFixtureRedactor } from './inbox-docker-diagnostics.mjs';
@@ -166,6 +168,24 @@ test('packaged inbox and local worker publish offline-queued jobs through HTTPS 
     await sepolia.send('anvil_setBalance', [nodeWallet.address, '0x56bc75e2d63100000']);
     await sepolia.send('anvil_setCode', [SEPOLIA_DEFAULTS.ledgerContract, await provider.getCode(ledgerContract)]);
     const ipfsUrl = await endpoint('ipfs', 5001);
+    const checkPublication = async (cid, { text, signer, signature }) => {
+        const digest = rawCidDigest(assertCanonicalCid(cid, 'cid'));
+        assert.notEqual(digest, null, 'Expected a raw message CID');
+        const request = async route => {
+            const response = await fetch(`${ipfsUrl}/api/v0/${route}?arg=${cid}`, {
+                method: 'POST', redirect: 'error', signal: AbortSignal.any([t.signal, AbortSignal.timeout(5000)]),
+            });
+            assert.equal(response.status, 200, `Kubo ${route} failed for ${cid}`);
+            return response;
+        };
+        // A cached message can pass cat without a pin.
+        const pins = await (await request('pin/ls')).json();
+        const type = pins.Keys[cid]?.Type;
+        assert.ok(type === 'direct' || type === 'recursive', `Expected a local pin for ${cid}`);
+        const bytes = Buffer.from(await (await request('cat')).arrayBuffer());
+        assert.deepEqual(bytes, Buffer.from(JSON.stringify({ text, signer, signature })));
+        assert.equal(createHash('sha256').update(bytes).digest('hex'), digest);
+    };
 
     for (const scenario of ['ipfs', 'ledger', 'sepolia-defaults']) {
         const defaults = scenario === 'sepolia-defaults';
@@ -212,8 +232,7 @@ test('packaged inbox and local worker publish offline-queued jobs through HTTPS 
             const status = await api('/v1/status', job);
             return status.status === (mode === 'ipfs' ? 'published' : 'logged') && status;
         });
-        const content = await (await fetch(`${ipfsUrl}/api/v0/cat?arg=${completed.cid}`, { method: 'POST' })).json();
-        assert.deepEqual(content, job.message);
+        await checkPublication(completed.cid, job.message);
         if (mode === 'ledger') {
             assert.equal(await chain.getTransactionCount(nodeWallet.address, 'latest'), 1);
             const receipt = await chain.getTransactionReceipt(completed.transactionHash);
@@ -254,8 +273,7 @@ test('packaged inbox and local worker publish offline-queued jobs through HTTPS 
                 assert.equal(entry.evidence.checks.cidBinding, 'verified');
                 const saved = JSON.parse(await readFile(entry.savedFile, 'utf8'));
                 assert.equal(saved.job.message.signer, agent.address);
-                const retrieved = await (await fetch(`${ipfsUrl}/api/v0/cat?arg=${entry.evidence.cid}`, { method: 'POST' })).json();
-                assert.deepEqual(retrieved, saved.job.message);
+                await checkPublication(entry.evidence.cid, saved.job.message);
             }
             progress('bounded diagnostic passed: two exact messages and recipient Ledger events verified on Anvil');
         }
