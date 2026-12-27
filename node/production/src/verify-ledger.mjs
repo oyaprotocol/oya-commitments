@@ -17,10 +17,10 @@ export async function saveContent(directory, cid, content) {
     if (directory === undefined) {
         try { await mkdir(path, { mode: 0o700 }); }
         catch (error) { if (error.code !== 'EEXIST') throw error; }
-        const entry = await lstat(path);
-        if (!entry.isDirectory() || (entry.mode & 0o077) !== 0 || entry.uid !== process.getuid()) throw new Error();
-        await syncDirectory(dirname(path));
     }
+    const entry = await lstat(path);
+    if (!entry.isDirectory() || (entry.mode & 0o077) !== 0 || entry.uid !== process.getuid()) throw new Error();
+    if (directory === undefined) await syncDirectory(dirname(path));
     const destination = join(path, cid);
     const temp = join(path, `.ledger-save-${randomUUID()}`);
     const file = await open(temp, 'wx', 0o600);
