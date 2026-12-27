@@ -322,14 +322,11 @@ Milestone 5 validation on Linux arm64 with Engine 27.4.0 and Compose 2.31.0 chec
 
 ### Back up and restore IPFS
 
-The archive contains Kubo's private identity, content and pins. Keep a protected off-host copy with the exact image versions. Back up node config/key files separately. After draining the node, record the peer identity and sorted list of recursive pins while Kubo is running. Keep the signed bytes and returned CID of one published message for comparison.
+The archive contains Kubo's private identity, content and pins. Keep a protected off-host copy with the exact image versions. Back up node config/key files separately. Keep the signed bytes and returned CID of one published message for comparison.
 
-```sh
-docker compose exec -T ipfs ipfs id -f='<id>\n'
-docker compose exec -T ipfs sh -eo pipefail -c 'ipfs pin ls --type=recursive -q | sort'
-```
+Stop submissions and let active work finish. Pause any other writers to this Kubo, including a worker if it shares the repository. Use the original Compose project and files throughout backup. Both the direct and worker stacks call the publisher `node`.
 
-Choose a private backup directory with room for the full repository. The commands stop the node and Kubo, then write the archive in a new subdirectory:
+Choose a private backup directory with room for the full repository. The commands stop the publisher and Kubo before reading the peer ID and computing a checksum of the sorted recursive pins. Record both outputs with the archive:
 
 ```sh
 umask 077
@@ -337,7 +334,12 @@ backup_root="$HOME/oya-private/backups"
 mkdir -p "$backup_root" &&
   backup_dir=$(mktemp -d "$backup_root/oya-ipfs.XXXXXXXX") &&
   OYA_BACKUP_FILE="$backup_dir/ipfs-repo.tar" &&
-  docker compose stop node ipfs &&
+  docker compose stop node &&
+  docker compose stop ipfs &&
+  docker compose run --rm --no-deps -T --entrypoint sh ipfs -eo pipefail -c '
+    ipfs --offline id -f="<id>\n"
+    ipfs --offline pin ls --type=recursive -q | LC_ALL=C sort | sha256sum
+  ' &&
   docker compose run --rm --no-deps -T --entrypoint tar ipfs -C /data/ipfs -cpf - . > "$OYA_BACKUP_FILE.partial" &&
   tar -tf "$OYA_BACKUP_FILE.partial" > /dev/null &&
   mv "$OYA_BACKUP_FILE.partial" "$OYA_BACKUP_FILE" &&
@@ -357,14 +359,16 @@ docker compose -p oya-restore run --rm --no-deps -T --entrypoint tar ipfs -C /da
     ipfs --offline repo verify
     pins=$(mktemp)
     ipfs --offline pin ls --type=recursive -q > "$pins"
-    sort "$pins"
+    [ -s "$pins" ] || { echo "No recursive pins found" >&2; exit 1; }
+    LC_ALL=C sort "$pins" > "$pins.sorted"
+    sha256sum < "$pins.sorted"
     xargs -n 128 ipfs --offline dag stat < "$pins" > /dev/null
     ipfs --offline pin ls --type=recursive "$1"
     ipfs --offline cat "/ipfs/$1"
   ' restore REPLACE_WITH_RETURNED_CID
 ```
 
-Require a successful exit and compare the restored identity, sorted pins and message bytes with the originals. Comparing the lists catches pins missing entirely from the backup. On any error or difference, preserve the original volume and retry with a known-good backup in a fresh project.
+Require a successful exit and compare the restored identity, pin checksum and message bytes with the originals. Comparing the checksums catches pins missing entirely from the backup. On any error or difference, preserve the original volume and retry with a known-good backup in a fresh project.
 
 To resume the original stack, use `docker compose up -d`. To adopt the restored repository instead, keep the original services stopped, set `COMPOSE_PROJECT_NAME=oya-restore`, and start with the same node settings and key after reconciling pending work. Do not run both signing nodes. Upgrade Kubo separately from the node and take a cold backup first; an image downgrade alone does not undo repository-format changes.
 
