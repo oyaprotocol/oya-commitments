@@ -96,6 +96,8 @@ for (const [name, response, reason] of [
     ['substituted bytes', () => new Response(Buffer.alloc(5)), /CID\/content mismatch/],
     ['HTTP error with matching body', () => new Response(content, { status: 503 }), /http_failure/],
     ['oversized announced length', () => new Response(content, { headers: { 'content-length': '6' } }), /body_limit/],
+    ['oversized Kubo stream', () => new Response(content, { headers: { 'x-content-length': '6' } }), /body_limit/],
+    ['understated Kubo length', () => new Response(content, { headers: { 'x-content-length': '4' } }), /transport_failure/],
     ['oversized streamed bytes', () => new Response(Buffer.alloc(6)), /body_limit/],
     ['non-byte chunk', () => new Response(new ReadableStream({ start(c) { c.enqueue('abc'); c.close(); } })), /transport_failure/],
     ['interrupted stream', () => new Response(new ReadableStream({ start(c) { c.enqueue(content); },
