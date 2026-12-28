@@ -28,6 +28,29 @@ for (const claimed of [null, false, 0, '', [], {}, { error: 'unexpected' }, { wo
     });
 }
 
+test('an unsigned saved CID requires the hosted route before completion', async t => {
+    const f = await fixture(t);
+    const job = await signJob(f.agent, 'test', 'resume');
+    const work = { job, requestId: job.requestId, lease: randomUUID(), attempts: 2, checkpoint: { cid } };
+    for (const available of [false, true]) {
+        const state = {}, calls = [];
+        const api = async (path, body) => {
+            calls.push(path);
+            if (path.endsWith('/claim')) return { work, leaseMs: 3000 };
+            if (path.endsWith('/retain')) {
+                assert.deepEqual(body.checkpoint, { cid });
+                if (!available) throw new Error('old host');
+                return { saved: true };
+            }
+        };
+        await runOne({ api, config: { ...f.config, mode: 'ipfs' }, target: 'test',
+            allowedSigners: [f.agent.address], fetch: f.transport, state });
+        assert.deepEqual(calls, ['/v1/worker/claim', '/v1/worker/retain', available ? '/v1/worker/complete' : '/v1/worker/retry']);
+        assert.equal(state.completed ?? 0, Number(available));
+        assert.equal(f.state.uploads, 0);
+    }
+});
+
 for (const event of ['job_claimed', 'ipfs_published', 'job_result', 'job_retry']) {
     test(`throwing ${event} logger cannot change job processing or leak renewal timers`, async t => {
         const f = await fixture(t);
@@ -62,7 +85,7 @@ for (const event of ['job_claimed', 'ipfs_published', 'job_result', 'job_retry']
         assert.equal(records.filter(record => record.event === event).length, 1);
         assert.deepEqual(calls.map(call => call.path), fail
             ? ['/v1/worker/claim', '/v1/worker/retry']
-            : ['/v1/worker/claim', '/v1/worker/checkpoint', '/v1/worker/complete']);
+            : ['/v1/worker/claim', '/v1/worker/retain', '/v1/worker/complete']);
         if (!fail) {
             assert.deepEqual(calls[1].body.checkpoint, { cid });
             assert.deepEqual(calls[2].body.result, { status: 'published', cid });

@@ -62,7 +62,7 @@ async function cleanup() {
 
 try {
     const kuboVersion = (await run('ipfs', ['version', '--number'], { timeout: 5000 })).stdout.trim();
-    assert.equal(kuboVersion, '0.43.0', 'Local integration requires Kubo 0.43.0 on PATH.');
+    assert.equal(kuboVersion, '0.43.2', 'Local integration requires Kubo 0.43.2 on PATH.');
     const [rpcPort, ipfsPort, gatewayPort, nodePort] = await Promise.all([freePort(), freePort(), freePort(), freePort()]);
     const rpcUrl = `http://127.0.0.1:${rpcPort}`;
     const ipfsUrl = `http://127.0.0.1:${ipfsPort}`;

@@ -12,6 +12,7 @@ import test from 'node:test';
 import { ContractFactory, Interface, JsonRpcProvider, Wallet, keccak256, toUtf8Bytes } from 'ethers';
 import { assertCanonicalCid } from '@oyaprotocol/utils';
 import { SEPOLIA_DEFAULTS } from '../src/defaults.mjs';
+import { receiptBlockCid } from '../src/retrieval-attestation.mjs';
 import { rawCidDigest } from '../src/ledger-evidence.mjs';
 import { createInboxClient } from '../src/inbox/http.mjs';
 import { signJob } from '../src/inbox/protocol.mjs';
@@ -104,8 +105,10 @@ test('packaged inbox and local worker publish offline-queued jobs through HTTPS 
         source: \${OYA_LOCAL_DIR}/root.crt
         target: /trust/root.crt
         read_only: true
+  publication:
+    ports: !override []
+    restart: "no"
   ipfs:
-    command: [daemon, --offline, --migrate=true]
     ports: !override ["127.0.0.1::5001"]
     restart: "no"
   proxy:
@@ -124,10 +127,14 @@ test('packaged inbox and local worker publish offline-queued jobs through HTTPS 
   sepolia:
     <<: *anvil
     command: [--host, "0.0.0.0", --chain-id, "11155111", --accounts, "0", --silent]
+networks:
+  swarm: {internal: true}
 `);
     configured = true;
     progress('verify proxy configuration with Linux file ownership');
     const model = JSON.parse(await compose(['config', '--format', 'json']));
+    assert.ok(model.services.ipfs.command.includes('--offline'));
+    assert.deepEqual(model.services.ipfs.ports.map(port => port.target), [5001]);
     // docker cp --archive preserves the runner UID and mode on a Linux inode,
     // avoiding Docker Desktop bind-mount permission translation in this regression.
     await command('docker', ['create', '--name', proxyCheck, '--network', 'none', '--read-only', '--volume', '/etc/caddy',
@@ -148,7 +155,7 @@ test('packaged inbox and local worker publish offline-queued jobs through HTTPS 
     const preparedJob = JSON.parse(await readFile(join(directory, 'client-job.json'), 'utf8'));
     assert.equal(preparedJob.message.signer, generated.address);
     await assert.rejects(client(['prepare', '/private/client-key', 'test-ipfs', '/private/client-text', '/private/client-job.json']));
-    await compose(['up', '-d', '--wait', 'postgres', 'ipfs', 'anvil', 'sepolia']);
+    await compose(['up', '-d', '--wait', 'postgres', 'ipfs', 'publication', 'anvil', 'sepolia']);
     const provider = new JsonRpcProvider(await endpoint('anvil', 8545));
     t.after(() => provider.destroy());
     await until(() => provider.send('eth_chainId', []));
@@ -196,7 +203,7 @@ test('packaged inbox and local worker publish offline-queued jobs through HTTPS 
         const target = `test-${scenario}`;
         const execution = defaults ? { nodeAddress: nodeWallet.address } : mode === 'ipfs' ? { mode }
             : { mode, chainId: 31337, ledgerContract, nodeAddress: nodeWallet.address };
-        await write('inbox.json', JSON.stringify({ target, host: '0.0.0.0', allowedSigners: [agent.address], execution, databaseTls: false }));
+        await write('inbox.json', JSON.stringify({ target, host: '0.0.0.0', allowedSigners: [agent.address], execution, myceliumReportWrites: scenario === 'ledger', databaseTls: false }));
         await write('node.json', JSON.stringify({ host: '0.0.0.0', allowedSigners: [agent.address], ipfsUrl: 'http://ipfs:5001',
             ...(defaults ? { rpcUrl: 'http://sepolia:8545' } : { mode,
                 ...(mode === 'ledger' ? { chainId: 31337, ledgerContract, rpcUrl: 'http://anvil:8545' } : {}) }) }));
@@ -222,7 +229,53 @@ test('packaged inbox and local worker publish offline-queued jobs through HTTPS 
         const api = createInboxClient('https://proxy', undefined, transport);
         progress(`${scenario}: verify HTTPS inbox and queue offline job`);
         await until(async () => (await transport('https://proxy/healthz', { method: 'GET', signal: AbortSignal.timeout(5000) })).status === 404);
-        const job = await signJob(agent, target, `Real ${scenario} inbox publication`);
+        if (scenario === 'ledger') {
+            const day = '2026-12-01';
+            const identity = { ...execution, nodeAddress: nodeWallet.address.toLowerCase(), ledgerContract: ledgerContract.toLowerCase() };
+            const text = JSON.stringify({ version: 1, day, sender: identity.nodeAddress, chainId: identity.chainId,
+                ledgerContract: identity.ledgerContract, validated: [], unconfirmed: [] });
+            const bytes = Buffer.from(text.padEnd(131071) + '\n');
+            const cid = receiptBlockCid(bytes), content = bytes.toString('base64');
+            const body = { target, day, execution: identity, cid, content };
+            const workerApi = createInboxClient('https://proxy', workerToken, transport);
+            const route = '/v1/worker/report/publish';
+            await assert.rejects(api(route, body), { status: 401 });
+            await assert.rejects(workerApi('/v1/worker/inspect', body), { status: 413 });
+            const oversized = Buffer.concat([bytes, Buffer.from(' ')]);
+            await assert.rejects(workerApi(route, { ...body, cid: receiptBlockCid(oversized), content: oversized.toString('base64') }), { status: 400 });
+            assert.deepEqual(await workerApi(route, body), { target, day, cid, content });
+            // Only the disposable, internal swarm uses private Docker addresses.
+            assert.equal(model.networks.swarm.internal, true);
+            await compose(['exec', '-T', 'publication', 'ipfs', 'config', '--json', 'Swarm.AddrFilters', '[]']);
+            await compose(['restart', 'publication']);
+            await compose(['up', '-d', '--wait', 'publication']);
+            await compose(['exec', '-T', 'publication', 'ipfs', 'repo', 'gc']);
+            assert.equal(await compose(['exec', '-T', 'publication', 'ipfs', 'pin', 'ls', '--type=recursive', cid]), `${cid} recursive`);
+            const unrelated = Buffer.from(randomUUID());
+            const form = new FormData();
+            form.append('file', new Blob([unrelated]), 'home-only');
+            const home = await fetch(`${ipfsUrl}/api/v0/block/put?cid-codec=raw&pin=true`, { method: 'POST', body: form });
+            const control = receiptBlockCid(unrelated);
+            assert.equal((await home.json()).Key, control);
+            const localId = await fetch(`${ipfsUrl}/api/v0/id`, { method: 'POST' });
+            assert.equal((await localId.json()).Addresses?.length ?? 0, 0);
+            const peer = await compose(['exec', '-T', 'publication', 'ipfs', 'id', '-f=<id>']);
+            assert.match(peer, /^[A-Za-z0-9]+$/);
+            const reader = ['run', '--rm', '--network', model.networks.swarm.name, '--entrypoint', 'sh', model.services.ipfs.image, '-ec'];
+            const hash = await command('docker', [...reader, `
+                ipfs init --empty-repo --profile=test,announce-off >/dev/null
+                ipfs config Addresses.API /ip4/127.0.0.1/tcp/5001
+                ipfs config Routing.Type none
+                ipfs daemon >/dev/null &
+                for i in $(seq 1 50); do ipfs --api=/ip4/127.0.0.1/tcp/5001 id >/dev/null 2>&1 && break; sleep 0.2; done
+                ipfs --timeout=15s swarm connect /dns4/publication/tcp/4001/p2p/${peer} >/dev/null
+                ipfs --timeout=12s block get ${cid} > /tmp/report
+                if ipfs --timeout=4s block get ${control} >/dev/null 2>/tmp/miss; then exit 1; fi
+                grep -q 'context deadline exceeded' /tmp/miss
+                sha256sum /tmp/report`]);
+            assert.equal(hash.split(' ')[0], createHash('sha256').update(bytes).digest('hex'));
+        }
+        const job = await signJob(agent, target, `Real ${scenario} inbox publication`, { expiresAt: Date.now() + 3600000 });
         assert.equal((await api('/v1/jobs', job)).status, 'queued');
         await compose(['restart', 'inbox']);
         assert.equal((await until(() => api('/v1/status', job))).status, 'queued');
@@ -233,6 +286,8 @@ test('packaged inbox and local worker publish offline-queued jobs through HTTPS 
             return status.status === (mode === 'ipfs' ? 'published' : 'logged') && status;
         });
         await checkPublication(completed.cid, job.message);
+        const hostedPin = await compose(['exec', '-T', 'publication', 'ipfs', 'pin', 'ls', '--type=recursive', completed.cid]);
+        assert.equal(hostedPin, `${completed.cid} recursive`);
         if (mode === 'ledger') {
             assert.equal(await chain.getTransactionCount(nodeWallet.address, 'latest'), 1);
             const receipt = await chain.getTransactionReceipt(completed.transactionHash);

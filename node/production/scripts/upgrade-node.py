@@ -575,9 +575,9 @@ def validate_model(model, installation, role, keychain):
     env = installation['env']
     services = model.get('services', {})
     require(model.get('name') == env['COMPOSE_PROJECT_NAME'], 'Rendered Compose project differs from saved selection.')
-    allowed = {'node', 'ipfs'} if role == 'worker' else {'inbox', 'postgres', 'proxy'}
+    allowed = {'node', 'ipfs'} if role == 'worker' else {'inbox', 'postgres', 'proxy', 'publication'}
     required = {'node', 'ipfs'} if role == 'worker' else {'inbox', 'postgres'}
-    require(required <= services.keys() <= allowed, 'Unsupported topology: require worker+Kubo or inbox+bundled PostgreSQL, optionally proxy.')
+    require(required <= services.keys() <= allowed, 'Unsupported topology: require worker+Kubo or inbox+bundled PostgreSQL, optionally proxy and publication store.')
     require(not model.get('secrets') and not model.get('configs'), 'Compose secrets/config objects are unsupported; use existing read-only file mounts.')
     for name, service in services.items():
         require(not any(service.get(k) for k in ('build', 'develop', 'post_start', 'pre_stop', 'profiles', 'volumes_from', 'env_file')),

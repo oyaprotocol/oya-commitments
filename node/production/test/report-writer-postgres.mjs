@@ -150,6 +150,7 @@ async function interruptReply(t, service, phase, fault, requests) {
                 if (fault === 'disconnect') { res.destroy(); return; }
                 // Keep a valid 200 and the same identity, but remove evidence of this exact write.
                 if (fault === 'error alongside success') ack.error = 'unavailable';
+                else if (phase === 'publish') ack.content = 'YQ==';
                 else if (phase === 'reserve') ack.reserved = 'true';
                 else if (phase === 'checkpoint') ack.saved = '0x' + 'ab'.repeat(32);
                 else if (phase === 'complete') ack.status = 'failed';
@@ -191,7 +192,7 @@ export async function reportWriterCases(t, harness) {
             assert.equal(s.f.bytes.size, 0); assert.equal(s.f.broadcasts.length, 0); assert.equal((await s.store.status(s.job)).attempts, 0);
         } finally { journal.close(); }
     });
-    for (const fault of ['disconnect', 'wrong acknowledgement', 'error alongside success']) for (const phase of ['reserve', 'checkpoint', 'complete']) {
+    for (const fault of ['disconnect', 'wrong acknowledgement', 'error alongside success']) for (const phase of ['publish', 'reserve', 'checkpoint', 'complete']) {
         await t.test(`${fault} after HTTP report ${phase} commit`, async t => {
             const s = await setupReportWriter(t, harness), { config } = s.f, requests = [];
             const api = await interruptReply(t, s.service, phase, fault, requests);
@@ -203,9 +204,15 @@ export async function reportWriterCases(t, harness) {
             try {
                 await assert.rejects(logFrozenReport({ ...options, journal }), fault === 'disconnect' ? /fetch failed/ : /acknowledgement/);
                 journal.close(); journal = s.open();
-                const phases = ['reserve', 'checkpoint', 'complete'].slice(0, ['reserve', 'checkpoint', 'complete'].indexOf(phase) + 1);
+                const order = ['publish', 'reserve', 'checkpoint', 'complete'];
+                const phases = order.slice(0, order.indexOf(phase) + 1);
                 assert.deepEqual(requests, ['/v1/worker/report', '/v1/worker/inspect', ...phases.map(p => '/v1/worker/report/' + p)]);
                 const row = await s.report(), local = journal.reportAttempt();
+                if (phase === 'publish') {
+                    assert.equal(row, null); assert.equal(local, null);
+                    assert.equal(signs, 0); assert.equal(s.f.broadcasts.length, 0);
+                    return;
+                }
                 assert.equal(row.cid, s.cid); assert.equal(row.completed, phase === 'complete');
                 if (phase === 'reserve') {
                     assert.equal(row.transaction, null); assert.equal(local, null); await assert.rejects(s.recover(journal), /checkpoints/);

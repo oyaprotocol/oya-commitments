@@ -14,7 +14,7 @@ This guide uses the published [current image and deployment bundle](https://gith
 
 The download selects a release once. On the other host, set `OYA_NODE_RELEASE` to that tag in the install shell without exporting it.
 
-Use Linux Docker/Compose 2.30+, Bash or zsh, `curl`, and `tar` as a non-root operator. The published Oya image is Linux amd64; an ARM host needs amd64 emulation or an [optional native source build](run-locally.md#optional-source-build). You need a DNS hostname pointing to the inbox host and inbound TCP 80/443 for Caddy. Restrict administrative access through your normal host controls. Do not expose PostgreSQL port 5432 publicly. Only the local node runs Kubo or holds a funded signing key.
+Use Linux Docker/Compose 2.30+, Bash or zsh, `curl`, and `tar` as a non-root operator. The published Oya image is Linux amd64; an ARM host needs amd64 emulation or an [optional native source build](run-locally.md#optional-source-build). You need a DNS hostname pointing to the inbox host and inbound TCP 80/443 for Caddy. Restrict administrative access through your normal host controls. Do not expose PostgreSQL port 5432 publicly. Keep the funded signing key on the local node. Check your bundle for the `publication` service before assuming the inbox keeps a second copy.
 
 Use a separate terminal from the local worker, including when both roles share a device. Download and extract the public bundle on this host; no source checkout or build tools are required. These are first-install commands: choose new directories and stop if a command fails. If this host already has the matching bundle from the local-worker setup, set the bundle/image/platform exports below to those existing values instead of downloading it again.
 
@@ -81,6 +81,14 @@ To opt out of onchain logging, use `execution: {"mode":"ipfs"}` instead and the 
 
 A target's execution identity is immutable in the database. Ordinary upgrades preserve it. For a requested [switch from IPFS-only to Sepolia](upgrade-node.md#switch-from-ipfs-only-to-sepolia), reconcile pending jobs and use a new target on both hosts. The worker rejects mismatched execution identities, signatures, or local allowlists.
 
+### Hosted publication store (source builds)
+
+The inbox Compose stack starts a public Kubo peer with its own identity and a new `publication-data` volume. Allow TCP and UDP 4001 for swarm traffic. Never expose the admin API (5001) or gateway (8080). Keep unrelated containers off the publication networks. The cloud operator can see the worker’s source IP. The matching worker runs Kubo offline. Put the public peer on a separate network to keep the home address out of swarm traffic.
+
+When the worker checkpoints a new signed message CID over authenticated HTTPS, the inbox verifies the leased job again. It reproduces the signed envelope from PostgreSQL, checks the CID before sending bytes to Kubo, then checks the recursive pin and reads back the bytes. This happens before Ledger submission, so a reverted transaction can still leave a public message. Queue metadata, signed transactions and unrelated local blocks are not copied. A resumed unsigned job repeats this check before signing or reporting success. Signed recovery uses the original transaction even if the store is down.
+
+With [report writes](inbox-api.md#mycelium-report-writes) enabled, an approved worker can also send a frozen Mycelium report to the public peer. Treat the worker token as permission to publish and consume disk. The host checks the report identity and CID but cannot enforce the local supervisor’s approval. Monitor space and protect the token.
+
 ## Choose PostgreSQL hosting
 
 For the bundled private-network PostgreSQL service, set `"databaseTls": false` in `inbox.json`; the default example requires verified TLS. Generate fresh database and worker credentials without printing them:
@@ -145,7 +153,22 @@ The inbox initializes its versioned tables on startup and refuses an existing ta
 
 Use the client in the local guide to submit while the worker is stopped, observe `queued`, start it, and observe `published` or `logged`. This proves the complete external path. On a container platform, deploy the same image with entrypoint `node /app/src/inbox/main.mjs` and arguments `/config/inbox.json /run/secrets/inbox.json`, mount the two files, and terminate HTTPS with your chosen platform. No Cloudflare, DigitalOcean, or other provider SDK is required.
 
+### Check a hosted copy (source builds)
+
+A failed hosted write leaves the checkpoint unsaved. Check `docker compose ps publication` promptly: retries can exhaust the job’s attempt limit. After a successful job, set `OYA_MESSAGE_CID` to its CID and run `docker compose exec -T publication ipfs --offline pin ls --type=recursive "$OYA_MESSAGE_CID"` on the host.
+
+That pin proves local retention. To test public access, run `docker compose exec -T publication ipfs id` on the host. Copy its public TCP 4001 multiaddress, including `/p2p/` and the peer ID.
+
+1. On another network, use a disposable machine with a fresh Kubo repository. Allow outbound traffic only to that IP and TCP port, plus loopback. A default reader might fetch another replica instead.
+2. Run `ipfs init --empty-repo --profile=test,announce-off`, then `ipfs config Routing.Type none` and `ipfs daemon`. In another shell on that machine, check that `ipfs swarm peers` is empty.
+3. Set `HOST_ADDR` to the copied multiaddress and `OYA_MESSAGE_CID` to the job’s CID. Run `ipfs swarm connect "$HOST_ADDR"`. Check that `ipfs swarm peers` lists only the hosted peer at that address.
+4. In an empty directory, run `ipfs --timeout=12s block get "$OYA_MESSAGE_CID" > hosted.block`. Require a successful exit and compare the bytes with the original signed envelope. If the address is missing or retrieval fails, check port forwarding, firewall rules and Kubo announcements before relying on the hosted copy.
+
 ## Retention, recovery, and migration
+
+For the hosted publication store, monitor disk usage. Pins survive inbox pruning. Back up the stopped volume separately from PostgreSQL. Never mount an existing worker repository here. Adding this service changes the Compose topology and requires a separately reviewed migration for existing installs.
+
+Before disconnecting an existing home store, account for every publication you intend to keep, including interrupted jobs, pruned history and Mycelium reports. Completed jobs and signed recovery do not backfill the hosted store. A historical `published` result can refer to the only copy at home. For each approved CID, verify a recursive pin on the hosted store and compare an offline read there with the original bytes. If the inventory is incomplete or a check fails, stop the migration. Preserve the home volume, queue, signing history and original transaction. Never replay a job to copy its data.
 
 Capacity defaults to 10,000 retained jobs per target (`maxJobs`, configurable up to 1,000,000). New submissions receive 429 at capacity; exact duplicate jobs still return their existing status. Each message is at most 8 KiB of text and each API request at most 64 KiB. A shared 240 requests/minute public API limit includes rejected requests; add provider/proxy rate controls if needed. The worker API is authenticated separately. Sender signatures bind the target, ID, deadline, and message. A copied envelope cannot authorize a fresh job ID.
 

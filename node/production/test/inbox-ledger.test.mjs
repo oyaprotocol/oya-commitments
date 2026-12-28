@@ -224,7 +224,7 @@ test('worker retries an inconsistent receipt rather than completing, then resume
     const api = async (path, body) => {
         calls.push(path);
         if (path.endsWith('/claim')) return { work: { ...s.options().work, lease: randomUUID(), attempts: 1 }, leaseMs: 3000 };
-        if (path.endsWith('/checkpoint')) await s.options().save(body.checkpoint);
+        if (path.endsWith('/checkpoint') || path.endsWith('/retain')) await s.options().save(body.checkpoint);
         if (path.endsWith('/complete')) assert.equal(body.result.status, 'logged');
         return {};
     };
@@ -235,6 +235,7 @@ test('worker retries an inconsistent receipt rather than completing, then resume
     s.correctReceipt();
     await runOne({ ...s.options(), api, state });
     assert.equal(state.completed, 1);
+    assert.equal(calls.filter(path => path.endsWith('/retain')).length, 1);
     assert.equal(state.lastResult.transactionHash, s.checkpoint().transaction.transactionHash);
     assert.equal(s.f.state.signs, 1);
     assert.equal(s.f.state.uploads, 1);

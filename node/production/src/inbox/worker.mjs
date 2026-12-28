@@ -42,7 +42,8 @@ export async function runOne({ api, config, target, allowedSigners, signer, fetc
     log({ event: 'job_claimed', requestId: work.requestId, attempt: work.attempts });
     try {
         const result = await processWork({ work, config, target, allowedSigners, signer, fetch, signal: operationSignal, log,
-            save: checkpoint => api('/v1/worker/checkpoint', { ...lease, checkpoint }, operationSignal) });
+            refreshPublication: true,
+            save: checkpoint => api(checkpoint.cid ? '/v1/worker/retain' : '/v1/worker/checkpoint', { ...lease, checkpoint }, operationSignal) });
         clearInterval(timer);
         await renewal;
         operationSignal.throwIfAborted();
