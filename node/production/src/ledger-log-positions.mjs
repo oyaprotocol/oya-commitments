@@ -8,7 +8,12 @@ export function blockQuantity(value) {
     return n;
 }
 
-export function logPositions(logs, from, to, ledger) {
+export function blockHash(value) {
+    if (typeof value !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(value)) throw new Error('Invalid block hash');
+    return value.toLowerCase();
+}
+
+export function logPositions(logs, from, to, ledger, { withBlockHash = false } = {}) {
     if (!Array.isArray(logs)) throw new Error('Expected logs');
     const positions = new Set();
     return logs.map(log => {
@@ -19,7 +24,9 @@ export function logPositions(logs, from, to, ledger) {
             (log.removed !== undefined && log.removed !== false) || typeof log.transactionHash !== 'string' ||
             !/^0x[0-9a-f]{64}$/i.test(log.transactionHash)) throw new Error('Inconsistent log response');
         positions.add(key);
-        return { block, transactionHash: log.transactionHash.toLowerCase(), logIndex };
+        const position = { block, transactionHash: log.transactionHash.toLowerCase(), logIndex };
+        if (withBlockHash) position.blockHash = blockHash(log.blockHash);
+        return position;
     }).sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
 }
 
