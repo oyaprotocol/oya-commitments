@@ -23,6 +23,7 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
     - [x] 2026-12-27 00:47Z — M2 module (`kubo-approved-peering-v1`): passed validation, outbound transfer and restart with an operator peer in isolation.
     - [x] 2026-12-27 22:40Z — Added the hosted publication store for new signed inbox jobs. Verified a retry and cold retrieval with isolated Kubo repositories.
     - [x] 2026-12-27 22:56Z — The packaged test started named services and omitted the hosted peer. Start it on an isolated network and verify its recursive pin in every scenario. `npm --prefix node/production run test:inbox:docker` passed locally.
+    - [x] 2026-12-28 00:25Z — Resumed an interrupted job against a saved CID and documented when operators must stop migration.
     - [ ] Before merging M2, protect the home network without making Mycelium reports unavailable. Verify the complete default topology. Keep release work gated on M5.
     - [ ] Recheck in the packaged service with operator settings in M5.
 - [ ] M3 — Discover eligible events and durably record work and gaps.
@@ -36,6 +37,7 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - `ipfs swarm peering --help` says runtime changes disappear when Kubo restarts. A one-time connection during installation would quietly lose peers.
 - Kubo 0.43 listed a pin unrelated to either test message even after empty initialization. Check the specific CID. An online request for a missing block timed out. The garbage collector named the removed CID and an offline read on B confirmed its absence. A timeout alone would not distinguish removal from a broken connection.
 - Kubo 0.43 returned `Peers: null` for an empty swarm and `Peers: []` for an empty peering list. B listed the new peer before it connected. A successful add alone would have reported recovery too early.
+- With two isolated Kubo 0.43.2 repositories, I pinned a signed test message only in the first and passed its CID to `processWork` as an existing IPFS checkpoint. The worker returned `published` without calling `save` or `fetch`. An offline block read in the second repository failed. Check the destination directly before retiring the source.
 - A replica could retrieve an unrelated block from a directly connected home peer by CID. A fresh hosted volume alone cannot prevent this. The local report writer also publishes outside the inbox checkpoint path. Cutting off its swarm access would strand those reports.
 
 ## Decision Log
