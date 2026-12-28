@@ -34,7 +34,7 @@ On the worker host, load the [worker’s Compose settings](run-locally.md#3-host
 First run `docker compose exec -T ipfs ipfs --offline block get "$CID" >/dev/null`.
 
 - If the read succeeds, skip the import. Run `docker compose exec -T ipfs ipfs --offline pin ls --type=recursive "$CID"`. If Kubo reports `is not pinned`, run `docker compose exec -T ipfs ipfs --offline pin add "$CID"`, then repeat the pin check. Look for the exact CID followed by `recursive`.
-- If Kubo 0.43.0 reports `block was not found locally (offline)` followed by `ipld: could not find` and the exact CID, restore the missing block from the archive below.
+- If Kubo 0.43.0 or 0.43.2 reports `block was not found locally (offline)` followed by `ipld: could not find` and the exact CID, restore the missing block from the archive below.
 - For service or storage errors at any step, stop and investigate. A failed command alone doesn’t establish that a block or pin is missing.
 
 ```bash
@@ -54,6 +54,6 @@ First run `docker compose exec -T ipfs ipfs --offline block get "$CID" >/dev/nul
 ) </dev/null
 ```
 
-Require exit 0 and the exact CID followed by `recursive`. This confirms a local pin and a byte-for-byte offline read. Check retrieval from a separate peer to test independent availability.
+Require exit 0 and the exact CID followed by `recursive`. This confirms a local pin and a byte-for-byte offline read. In source builds, the worker’s Kubo stays offline. Restoring its copy doesn’t repopulate the inbox’s hosted publication store or make the worker reachable. To check public availability, retrieve the CID from a separate peer.
 
 On failure, preserve the archive and check the [message verification result](inbox-api.md#verify-the-author-of-a-saved-message) and local pin before retrying. The pin may already have succeeded.
