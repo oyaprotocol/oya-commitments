@@ -38,7 +38,7 @@ test('each build writes both downloads, the UTC date, checksum and tagged guide 
     assert.doesNotMatch(html, /{{|api\.github\.com|fetch\(|<script[^>]*src=/)
     const content = html.replace(/<script>[^]*?<\/script>/g, '')
     const download = `${repo}/releases/download/${tag}/oya-${tag}.tar.gz`
-    assert.equal(content.split(`href="${download}">Download Oya Node v${version}</a>`).length - 1, 2)
+    assert.equal(content.split(`href="${download}">Download Oya v${version}</a>`).length - 1, 2)
     assert.ok(content.includes(`Version ${version} · released Mar 1, 2026`))
     assert.ok(content.includes(`href="${repo}/releases/tag/${tag}">Release notes &amp; checksum`))
     const guides = Array.from(content.matchAll(/href="([^"]+\/node\/production\/[^"]+)"/g), m => m[1])
