@@ -34,7 +34,7 @@ On the worker host, load the [worker’s Compose settings](run-locally.md#3-host
 First run `docker compose exec -T ipfs ipfs --offline block get "$CID" >/dev/null`.
 
 - If the read succeeds, skip the import. Run `docker compose exec -T ipfs ipfs --offline pin ls --type=recursive "$CID"`. If Kubo reports `is not pinned`, run `docker compose exec -T ipfs ipfs --offline pin add "$CID"`, then repeat the pin check. Look for the exact CID followed by `recursive`.
-- If the local block is missing, restore it from the archive below.
+- If Kubo 0.43.0 reports `block was not found locally (offline)` followed by `ipld: could not find` and the exact CID, restore the missing block from the archive below.
 - For service or storage errors at any step, stop and investigate. A failed command alone doesn’t establish that a block or pin is missing.
 
 ```bash
