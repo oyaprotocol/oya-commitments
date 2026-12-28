@@ -114,7 +114,7 @@ The rest of this guide is reference material for the operator and agent: [inputs
 | --- | --- |
 | Local device | Docker running, enough storage, permission to create private installation files |
 | Inbox hosting | Existing Linux host with SSH access, or explicit provider and spending authorization |
-| Inbox host for source builds | A matching inbox for the offline worker, storage for the [hosted publication store](host-inbox.md#hosted-publication-store-source-builds) and permission to open TCP and UDP 4002 for the public peer |
+| Inbox host for source builds | A matching inbox for the offline worker, storage for the [hosted publication store](host-inbox.md#hosted-publication-store-source-builds) and permission to open TCP and UDP 4001 for the public peer |
 | DNS | A registered hostname and permission to point it at the inbox host |
 | Access | Credential references, an existing SSH identity, or authenticated provider tooling |
 | Message senders | Existing public signer addresses, or permission to generate a local sender key |

@@ -40,7 +40,7 @@ services:
         aliases: [publication.invalid]
       swarm: {}
     volumes: ["publication-data:/data/ipfs"]
-    ports: ["4002:4002/tcp", "4002:4002/udp"]
+    ports: ["4001:4001/tcp", "4001:4001/udp"]
     entrypoint:
       - /bin/sh
       - -ec
@@ -48,7 +48,7 @@ services:
         if [ ! -f /data/ipfs/config ]; then
           ipfs init --empty-repo --profile=server
         fi
-        ipfs config --json Addresses.Swarm '["/ip4/0.0.0.0/tcp/4002","/ip4/0.0.0.0/udp/4002/quic-v1"]'
+        ipfs config --json Addresses.Swarm '["/ip4/0.0.0.0/tcp/4001","/ip4/0.0.0.0/udp/4001/quic-v1"]'
         ipfs config Addresses.API /ip4/0.0.0.0/tcp/5001
         ipfs config Addresses.Gateway /ip4/127.0.0.1/tcp/8080
         exec ipfs daemon

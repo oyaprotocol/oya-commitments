@@ -83,7 +83,7 @@ A target's execution identity is immutable in the database. Ordinary upgrades pr
 
 ### Hosted publication store (source builds)
 
-The inbox Compose stack starts a public Kubo peer with its own identity and a new `publication-data` volume. Allow TCP and UDP 4002 for swarm traffic. Never expose the admin API (5001) or gateway (8080). Keep unrelated containers off the publication networks. The cloud operator can see the worker’s source IP. The matching worker runs Kubo offline. Put the public peer on a separate network to keep the home address out of swarm traffic.
+The inbox Compose stack starts a public Kubo peer with its own identity and a new `publication-data` volume. Allow TCP and UDP 4001 for swarm traffic. Never expose the admin API (5001) or gateway (8080). Keep unrelated containers off the publication networks. The cloud operator can see the worker’s source IP. The matching worker runs Kubo offline. Put the public peer on a separate network to keep the home address out of swarm traffic.
 
 When the worker checkpoints a new signed message CID over authenticated HTTPS, the inbox verifies the leased job again. It reproduces the signed envelope from PostgreSQL, checks the CID before sending bytes to Kubo, then checks the recursive pin and reads back the bytes. This happens before Ledger submission, so a reverted transaction can still leave a public message. Queue metadata, signed transactions and unrelated local blocks are not copied. A resumed unsigned job repeats this check before signing or reporting success. Signed recovery uses the original transaction even if the store is down.
 
@@ -157,7 +157,7 @@ Use the client in the local guide to submit while the worker is stopped, observe
 
 A failed hosted write leaves the checkpoint unsaved. Check `docker compose ps publication` promptly: retries can exhaust the job’s attempt limit. After a successful job, set `OYA_MESSAGE_CID` to its CID and run `docker compose exec -T publication ipfs --offline pin ls --type=recursive "$OYA_MESSAGE_CID"` on the host.
 
-That pin proves local retention. To test public access, run `docker compose exec -T publication ipfs id` on the host. Copy its public TCP 4002 multiaddress, including `/p2p/` and the peer ID.
+That pin proves local retention. To test public access, run `docker compose exec -T publication ipfs id` on the host. Copy its public TCP 4001 multiaddress, including `/p2p/` and the peer ID.
 
 1. On another network, use a disposable machine with a fresh Kubo repository. Allow outbound traffic only to that IP and TCP port, plus loopback. A default reader might fetch another replica instead.
 2. Run `ipfs init --empty-repo --profile=test,announce-off`, then `ipfs config Routing.Type none` and `ipfs daemon`. In another shell on that machine, check that `ipfs swarm peers` is empty.
