@@ -322,6 +322,8 @@ Milestone 5 validation on Linux arm64 with Engine 27.4.0 and Compose 2.31.0 chec
 
 ### Back up and restore IPFS
 
+These commands back up the direct node’s or worker’s `ipfs-data` volume. If you run the hosted publication store, [back up its stopped `publication-data` volume separately](host-inbox.md#retention-recovery-and-migration). It has its own identity. Never restore a worker archive there.
+
 The archive contains Kubo's private identity, content and pins. Keep a protected off-host copy with the exact image versions. Back up node config/key files separately. Keep the signed bytes and returned CID of one published message for comparison.
 
 Stop submissions and let active work finish. Pause any other writers to this Kubo, including a worker if it shares the repository. Use the original Compose project and files throughout backup. Both the direct and worker stacks call the publisher `node`.
@@ -336,7 +338,7 @@ mkdir -p "$backup_root" &&
   OYA_BACKUP_FILE="$backup_dir/ipfs-repo.tar" &&
   docker compose stop node &&
   docker compose stop ipfs &&
-  docker compose run --rm --no-deps -T --entrypoint sh ipfs -eo pipefail -c '
+  docker compose run --rm --no-deps -T --user ipfs --entrypoint sh ipfs -eo pipefail -c '
     ipfs --offline id -f="<id>\n"
     ipfs --offline pin ls --type=recursive -q | LC_ALL=C sort | sha256sum
   ' &&
@@ -354,7 +356,7 @@ Allow time to read the whole repository. `repo verify` checks stored blocks agai
 
 ```sh
 docker compose -p oya-restore run --rm --no-deps -T --entrypoint tar ipfs -C /data/ipfs -xpf - < "$OYA_BACKUP_FILE" &&
-  docker compose -p oya-restore run --rm --no-deps -T --entrypoint sh ipfs -ec '
+  docker compose -p oya-restore run --rm --no-deps -T --user ipfs --entrypoint sh ipfs -ec '
     ipfs --offline id -f="<id>\n"
     ipfs --offline repo verify
     pins=$(mktemp)
