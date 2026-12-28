@@ -18,7 +18,7 @@ import { parseInboxConfig } from '../src/inbox/config.mjs';
 import { signJob } from '../src/inbox/protocol.mjs';
 import { createInboxClient } from '../src/inbox/http.mjs';
 import { waitForPostgres } from './postgres-readiness.mjs';
-import { cid } from '../test/runtime-fixture.mjs';
+import { receiptBlockCid } from '../src/retrieval-attestation.mjs';
 
 const execute = promisify(execFile);
 const runtime = fileURLToPath(new URL('../', import.meta.url));
@@ -147,7 +147,10 @@ test('registry publication with real PostgreSQL, process restart and ordinary CL
         await writeFile(file('text'), 'CLI exact bytes\n');
         const cli = async args => JSON.parse((await execute(process.execPath, [join(runtime, 'src/inbox/client.mjs'), ...args], { timeout: 15000 })).stdout);
         const start = async () => {
-            const child = spawn(process.execPath, [join(runtime, 'src/inbox/main.mjs'), file('inbox.json'), file('secrets.json')], { stdio: ['ignore', 'pipe', 'pipe'] });
+            const child = spawn(process.execPath, [
+                '--import', join(runtime, 'test/peer-publication-fixture.mjs'),
+                join(runtime, 'src/inbox/main.mjs'), file('inbox.json'), file('secrets.json')
+            ], { env: { ...process.env, OYA_HOSTED_PUBLICATION: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
             children.push(child); let output = ''; child.stdout.on('data', data => { output += data; }); child.stderr.resume();
             for (let i = 0; i < 100; i++) {
                 if (output.includes('inbox_listening')) return child;
@@ -172,13 +175,15 @@ test('registry publication with real PostgreSQL, process restart and ordinary CL
         assert.equal(ordinary.status, 202, 'registry grants ordinary admission');
         assert.equal((await ordinary.json()).requestId, accepted.requestId);
         // Real worker startup must independently adopt the installed registry grant.
-        let uploaded;
+        let uploaded, cid;
         const ipfs = httpServer(async (request, response) => {
             try {
                 const chunks = [];
                 for await (const chunk of request) chunks.push(chunk);
                 const form = await new Response(Buffer.concat(chunks), { headers: { 'content-type': request.headers['content-type'] } }).formData();
-                uploaded = JSON.parse(await form.get('file').text());
+                const block = Buffer.from(await form.get('file').arrayBuffer());
+                uploaded = JSON.parse(block);
+                cid = receiptBlockCid(block);
                 response.writeHead(200, { 'content-type': 'application/json' });
                 response.end(JSON.stringify({ Hash: cid }));
             } catch { response.writeHead(500); response.end(); }
