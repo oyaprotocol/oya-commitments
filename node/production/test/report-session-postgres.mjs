@@ -116,7 +116,7 @@ async function installation(t, harness, options) {
             broadcasts: s.f.broadcasts.length - before, attempts: (await s.store.status(s.job)).attempts };
         t.diagnostic(JSON.stringify({ label, status, calls, traffic: s.traffic, routes, ...seen }));
         assert.deepEqual(status, ['lost', 'signature reply lost'].includes(ackFault) ? [null, 'SIGKILL'] : [exit, null], label);
-        const allowed = [...readRoutes, ...['reserve', 'checkpoint', 'complete'].map(action => '/v1/worker/report/' + action)];
+        const allowed = [...readRoutes, ...['publish', 'reserve', 'checkpoint', 'complete'].map(action => '/v1/worker/report/' + action)];
         assert.ok(routes.every(path => allowed.includes(path))); assert.deepEqual(seen, { signs, claims: 0, broadcasts, attempts }, label);
         if (!signs) assert.deepEqual([...s.traffic, ...routes.filter(path => !readRoutes.includes(path))], []);
         return calls;

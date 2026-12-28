@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import fs, { chmod, link, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -96,6 +97,8 @@ for (const [name, response, reason] of [
     ['substituted bytes', () => new Response(Buffer.alloc(5)), /CID\/content mismatch/],
     ['HTTP error with matching body', () => new Response(content, { status: 503 }), /http_failure/],
     ['oversized announced length', () => new Response(content, { headers: { 'content-length': '6' } }), /body_limit/],
+    ['oversized Kubo stream', () => new Response(content, { headers: { 'x-content-length': '6' } }), /body_limit/],
+    ['understated Kubo length', () => new Response(content, { headers: { 'x-content-length': '4' } }), /transport_failure/],
     ['oversized streamed bytes', () => new Response(Buffer.alloc(6)), /body_limit/],
     ['non-byte chunk', () => new Response(new ReadableStream({ start(c) { c.enqueue('abc'); c.close(); } })), /transport_failure/],
     ['interrupted stream', () => new Response(new ReadableStream({ start(c) { c.enqueue(content); },
@@ -147,6 +150,34 @@ async function configFile(t) {
     await writeFile(file, JSON.stringify(settings));
     return file;
 }
+
+test('verify identifies the failed Kubo read without exposing private data or exporting either block', async t => {
+    const file = await configFile(t);
+    const dir = join(dirname(file), 'handoff');
+    const cli = fileURLToPath(new URL('../src/attest-retrieval.mjs', import.meta.url));
+    const requests = [];
+    let unavailable;
+    const server = createServer((req, res) => {
+        requests.push(req.url);
+        if (req.url === unavailable) res.writeHead(503).end('private diagnostic');
+        else res.end(req.url === cat(receiptCid) ? encode(receipt) : content);
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    await writeFile(file, JSON.stringify({ ...settings, ipfsUrl: `http://127.0.0.1:${server.address().port}` }));
+    for (const [block, routes] of [['receipt', [cat(receiptCid)]], ['content', [cat(receiptCid), cat(cid)]]]) {
+        unavailable = routes.at(-1);
+        await assert.rejects(promisify(execFile)(process.execPath,
+            [cli, 'verify', receiptCid, cid, file, '--export', dir], { env: {} }), error => {
+            assert.equal(error.code, 1);
+            assert.equal(error.stdout, '');
+            assert.equal(error.stderr, `Retrieval attestation failed. Could not read the ${block} block from Kubo.\n`);
+            return true;
+        });
+        assert.deepEqual(requests.splice(0), routes);
+        await assert.rejects(fs.stat(dir), { code: 'ENOENT' });
+    }
+});
 
 test('verify exports exactly the two checked blocks for offline verification', async t => {
     const file = await configFile(t);

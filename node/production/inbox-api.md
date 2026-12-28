@@ -155,7 +155,7 @@ The published Ledger decoder accepts canonical CIDv1 lowercase unpadded Base32 w
 | --- | --- |
 | `verified` / `0` | Ledger identity, retrieval and the stated byte-integrity comparison passed; inspect `cidBinding` and `contentVerification` for the exact guarantee. |
 | `mismatch` / `2` | Invalid input, malformed evidence, or contradictory identity, receipt/event, block or bytes. |
-| `unavailable` / `3` | Unreadable input, missing receipt/block, HTTP/RPC failure, timeout or body limit. |
+| `unavailable` / `3` | Unreadable input, missing receipt/block, HTTP/RPC failure, timeout or body limit. For `cat`, a byte count that differs from Kubo’s `X-Content-Length` triggers this result even with HTTP 200. If the endpoint omits the header, the verifier skips this comparison. |
 | `partial` / `4` | Ledger and retrieval checks passed, but this non-raw CID has no independent expected digest; content integrity is unsupported. |
 
 Reports include a fixed `reason`, `stage`, local UTC `observedAt`, validated public identifiers, `contentBytes` after retrieval, and per-check results. `block.number` and `block.timestamp` are decimal strings; timestamp is Unix seconds from RPC. Earlier successful checks remain visible on failure: corrupt bytes can be `available` while content is `mismatch`. Payloads, signatures, content digests, endpoints, credentials and raw errors are omitted.
@@ -172,6 +172,8 @@ All `/v1/worker/*` endpoints require `Authorization: Bearer TOKEN` and return HT
 
 Worker request bodies must be JSON objects (not null, arrays, or scalars); claim also requires an `execution` object. Invalid shapes return HTTP 400 `invalid_worker_request`, after worker authentication and before store access. Object-shaped execution identities that differ from the configured identity still return 409 `execution_identity_mismatch`; unexpected store failures remain 503 `inbox_unavailable`.
 
+Source workers send new and resumed unsigned CIDs to `/v1/worker/retain` with the checkpoint body. This requires the hosted store. If the route is missing, upgrade the host before retrying. Signed transactions still use the original checkpoint route.
+
 Renew takes `{requestId, lease}`. Checkpoint takes `{requestId, lease, checkpoint}` where checkpoint contains only `cid` or only `transaction`. Completion takes `{requestId, lease, result}`. Retry takes `{requestId, lease}` and lets the database decide whether to retry, fail after ten pre-transaction attempts, or keep a transaction awaiting reconciliation. Stale/expired leases return 409. Worker tokens are privileged: a holder can read queued messages and report execution results. This is operator-controlled infrastructure, not proof of work by an untrusted executor.
 
 ### Mycelium report writes
@@ -182,10 +184,11 @@ The report writer uses the existing worker bearer token, never a database passwo
 
 A null day discovers an outstanding or last-completed day without disclosing its transaction. A matching day returns its CID, saved transaction and completion flag. The reply includes `writesEnabled` and `claimRevision`, the target’s ordinary lease count as a decimal string. Without explicit write support a fresh writer stops before uploading.
 
-Three authenticated POSTs under `/v1/worker/report/` carry the same `target`, `execution`, `day`, and `cid`:
+Four authenticated POSTs under `/v1/worker/report/` carry the same `target`, `execution`, `day`, and `cid`:
 
 | Endpoint | Additional field | Acknowledged result (also includes `target`, `day`, `cid`) |
 | --- | --- | --- |
+| `publish` | `content`: canonical base64 of the approved frozen bytes (at most 131,072 bytes before encoding) | `content`: base64 of the offline read after verifying the recursive pin. Compare it and the CID locally before reservation or signing. Only this route allows 180,224-byte JSON requests and replies. |
 | `reserve` | `claimRevision` from the lookup before pricing, and `previous`: null for no prior report, otherwise the last completed `{day, transactionHash}` checked against the signer journal | `reserved`: boolean. `false` means the target is busy or another job acquired a lease. Duplicate reservations or a changed report history return 409. |
 | `checkpoint` | `transaction`: the original `{rawTransaction, transactionHash}` | `saved`: the committed hash. Do not broadcast until it matches the independently saved signer hash. |
 | `complete` | `result`: `{status, cid, transactionHash}`; a verified revert has `status: failed` and `error: transaction_reverted` | `completed`: the same hash, and `status`. A revert is not a published report. |

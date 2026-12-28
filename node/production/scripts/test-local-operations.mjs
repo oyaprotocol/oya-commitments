@@ -46,7 +46,7 @@ async function command(file, args, options) {
 
 test('local CLI deploys Ledger, publishes from a separate agent, and preserves identity across restart', { timeout: 180_000 }, async (t) => {
     const kuboVersion = (await execute('ipfs', ['version', '--number'], { timeout: 5000 })).stdout.trim();
-    assert.equal(kuboVersion, '0.43.0', 'Local integration requires Kubo 0.43.0 on PATH.');
+    assert.equal(kuboVersion, '0.43.2', 'Local integration requires Kubo 0.43.2 on PATH.');
     const directory = await mkdtemp(join(tmpdir(), 'oya-local-operations-'));
     const processes = [];
     t.after(async () => {

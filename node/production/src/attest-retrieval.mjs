@@ -76,6 +76,9 @@ if (await isMain(import.meta)) {
             console.error(JSON.stringify({ status: error.status, receiptCid: error.receiptCid,
                 action: 'Run verify with this receipt CID, the original CID and settings before retrying create.' }));
             process.exitCode = 2;
+        } else if (error?.status === 'unavailable' && ['receipt', 'content'].includes(error.retrievalBlock)) {
+            console.error(`Retrieval attestation failed. Could not read the ${error.retrievalBlock} block from Kubo.`);
+            process.exitCode = 1;
         } else {
             console.error(error?.message === usage ? usage : 'Retrieval attestation failed. Check settings, CIDs and node identity.');
             process.exitCode = 1;

@@ -80,7 +80,7 @@ async function setup(t) {
             } else {
                 assert.equal(req.headers.authorization, 'Bearer ' + token);
                 if (req.url === '/v1/worker/claim') result = { work: queue.shift() ?? null, leaseMs: 3000 };
-                else if (req.url === '/v1/worker/checkpoint') result = {};
+                else if (req.url === '/v1/worker/retain' || req.url === '/v1/worker/checkpoint') result = {};
                 else if (req.url === '/v1/worker/complete') { results.push(data.result); result = {}; }
                 else assert.fail('Unexpected worker route');
             }

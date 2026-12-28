@@ -161,6 +161,39 @@ test('direct-call inspection binds sender, destination and creation metadata on 
     }
 });
 
+test('a short Kubo stream is unavailable even when HTTP ends cleanly after a 200', async t => {
+    const f = await setup(t);
+    setContent(f, Buffer.from('first leaf and missing leaf'), 0x70);
+    f.state.hook = (req, res) => {
+        if (req.url === '/rpc') return false;
+        res.writeHead(200, { 'X-Content-Length': f.state.content.length, Trailer: 'X-Stream-Error' });
+        res.write('first leaf');
+        res.addTrailers({ 'X-Stream-Error': 'provider-secret' });
+        res.end();
+        return true;
+    };
+    const report = await f.run();
+    assert.equal(report.status, 'unavailable');
+    assert.equal(report.reason, 'transport_failure');
+    assert.equal(report.checks.ledger, 'verified');
+    assert.equal(report.checks.availability, 'unavailable');
+    assert.equal(report.checks.content, 'not_checked');
+    assert.equal(report.contentBytes, undefined);
+    assert.ok(!JSON.stringify(report).includes('provider-secret'));
+    readOnly(f.state);
+});
+
+test('only cat uses Kubo’s advertised byte count, including zero', async t => {
+    for (const bytes of [content, Buffer.alloc(0)]) {
+        const f = await setup(t);
+        setContent(f, bytes);
+        f.state.hook = (req, res) => {
+            res.setHeader('X-Content-Length', req.url === '/rpc' ? 1 : bytes.length);
+        };
+        assert.equal((await f.run()).status, 'verified');
+    }
+});
+
 test('non-raw codecs report partial integrity unless an independent content digest is supplied', async t => {
     for (const codec of [0x70, 0x71]) {
         const f = await setup(t);
@@ -869,6 +902,15 @@ test('range retention retries only missing content and preserves conflicting ent
         { transactionHash: txHash, logIndex: 7, cid, outcome: firstOutcome },
         { transactionHash: txHash, logIndex: 8, cid: secondCid, outcome: secondOutcome },
     ];
+    const oversized = Buffer.alloc(128 * 1024 + 1);
+    await writeFile(join(directory, cid), oversized);
+    await symlink(join(directory, 'missing'), join(directory, secondCid));
+    assert.deepEqual(await run('2', '2', 2), inRange('saved_unreadable', 'saved_unreadable'));
+    assert.deepEqual(fetches, []);
+    assert.deepEqual(await readFile(join(directory, cid)), oversized);
+    await rm(join(directory, cid));
+    await rm(join(directory, secondCid));
+
     assert.deepEqual(await run('2', '2', 2), inRange('saved', 'http_failure'));
     assert.deepEqual(await readFile(join(directory, cid)), content);
     assert.deepEqual(fetches.splice(0), [cid, secondCid]);

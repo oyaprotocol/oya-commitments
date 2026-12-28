@@ -57,7 +57,7 @@ test('PostgreSQL inbox persists offline work and fences competing workers and tr
     const newStore = async (overrides = {}) => {
         const config = parseInboxConfig({ target: `test-${randomUUID()}`, allowedSigners: [agent.address],
             execution: { mode: 'ipfs' }, leaseMs: 3000, ...overrides });
-        const store = new InboxStore(database, config);
+        const store = new InboxStore(database, config, async () => {});
         stores.push(store);
         // Readiness is separate from schema setup: initialization errors must fail immediately.
         await store.initialize();
@@ -65,7 +65,8 @@ test('PostgreSQL inbox persists offline work and fences competing workers and tr
     };
     const serve = async store => {
         const workerToken = randomBytes(32).toString('base64url');
-        const server = createInboxServer({ config: store.config, workerToken, store });
+        const server = createInboxServer({ config: store.config, workerToken, store,
+            publish: async ({ content }) => Buffer.from(content, 'base64') });
         servers.push(server);
         await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
         const url = `http://127.0.0.1:${server.address().port}`;
