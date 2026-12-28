@@ -30,10 +30,13 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - [ ] M4 — Verify, pin, audit and repair signed messages under a storage budget.
     - [x] 2026-12-27 20:38Z — Checked the difference between a local block and a pin on Kubo 0.43.0. The 223 baseline tests passed.
     - [x] 2026-12-27 20:47Z — M4 transfer (`kubo-verified-replica-v1`): verified one event, recovered a lost pin reply and repaired a removed copy in an isolated fixture.
+    - [x] 2026-12-28 23:04Z — M4 transfer: tested indirect pin recovery and size-only capacity checks with Kubo 0.43.2.
     - [ ] Connect reservations, retries and daily repair to the M3 journal.
 - [ ] M5 — Package the service, document operation and pass the outage and recovery tests.
 
 ## Surprises & Discoveries
+
+A single-CID lookup on Kubo 0.43.2 returned `indirect through <parent CID>` for a raw file wrapped in a pinned directory. An offline pin of the file changed the result to `recursive`.
 
 - [Range retention](../node/production/src/retain-range.mjs) writes verified files to an archive. A saved file and a successful Kubo read can both exist without a pin on the source CID. The [retrieval receipt](../node/production/src/retrieval-attestation.mjs) pins its own separate receipt.
 - A raw block in the local cache returned its bytes offline but `pin/ls` returned HTTP 500. Kubo 0.43.0 includes the exact missing CID in that error. Treat other errors as uncertainty, not permission to write.
@@ -56,7 +59,11 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - 2026-12-27, Oya Gardener — Use the authenticated worker CID checkpoint as the publication boundary for the hosted copy. The inbox already has the signed job. It can reproduce exactly the approved bytes without giving the cloud a link to the general-purpose local repository. A separate home-side publication link remains open.
 - 2026-12-28, Oya Gardener — Keep home Kubo offline. Send approved reports through an authenticated route with a separate body limit. The general proxy limit is too small for a 128 KiB frozen day. Refresh unsigned CID checkpoints but keep signed recovery independent of hosted availability.
 
+- 2026-12-28, Oya Gardener — Request `repo/stat?size-only=true` before downloading. The isolated Kubo API returned the same `RepoSize` and `StorageMax` without the object count.
+
 ## Outcomes & Retrospective
+
+The indirect pin regression failed with `pin_uncertain` before the fix. All 811 production tests passed on Node.js 26.12.1 after the fix.
 
 The M4 transfer module can verify, pin and audit a single message. On Node.js 24.24.0 all 792 production tests passed. In a local variant of M1 I dropped a successful pin reply. A new process confirmed the copy with zero downloads and zero writes. I then removed the fixture pin and collected the block. A fresh verification repaired it. After A stopped and B restarted, C retrieved the message but not the control. This used a test reservation callback. The durable reservation and retry queue still need the M3 journal.
 
@@ -121,7 +128,7 @@ Use the private loopback API of the replica you intend to measure. Set `localPee
 
 Call `createReplica({ evidence, localPeerId, publishers, directory })` in `src/replication/replicate.mjs` with the journal’s trusted publisher list, peer ID and state directory. `copy(position, reserve, signal)` takes one M3 position. The caller must commit the reservation in step 1 before `reserve(cid, byteCount)` returns true. False means capacity is exhausted. A thrown journal error stops the caller. On an uncertain write call `audit(cid, signal)` first. Only `pinned` confirms a local pin and matching offline bytes. Keep the reservation on any other result. Quarantine `conflict` and investigate `identity_mismatch` before continuing.
 
-Run `node --test node/production/test/replication-pins.test.mjs` from the repository root. Expect seven tests to pass with synthetic receipts and Kubo responses. The source module requires a trusted loopback Kubo API. Kubo can advertise pins publicly. Before fetching, leave room for one maximum-size message on each filesystem as measured by local free space and Kubo’s reported quota. This check cannot guarantee free space on the Kubo host.
+Run `node --test node/production/test/replication-pins.test.mjs` from the repository root. Expect eight tests to pass with synthetic receipts and Kubo responses. The source module requires a trusted loopback Kubo API. Kubo can advertise pins publicly. Before fetching, leave room for one maximum-size message on each filesystem as measured by local free space and Kubo’s reported quota. This check cannot guarantee free space on the Kubo host.
 
 `verifyLedgerSnapshot` supplies the publisher, block hash and transaction at the receipt index to the pre-fetch check. Compare these with the scanned transaction, height and block hash. Before fetching, apply one eligibility check to the authenticated event: on testnet, is its publisher registered? Keep that check separate so mainnet can instead verify payment for this log. Decide eligibility per event, not per CID. Require a canonical CIDv1 raw block with a 32-byte SHA-256 digest before traversal. Retain each eligible event position but share one reservation and pin per verified CID. Classify malformed claims, ineligible events, batches and unsupported formats separately from missing bytes.
 
@@ -131,7 +138,7 @@ The journal owns step 1. `src/replication/kubo.mjs` handles steps 2 and 3. Keep 
 
 1. Reserve the verified byte count against the configured limit, once per unique CID. Commit a `pin_pending` row before changing Kubo. A pre-existing local pin can satisfy this work and counts against the logical budget.
 2. Check local pin status. For a missing pin, use Kubo's `/api/v0/pin/add` for the checked raw CID only. A single raw block has no children. Preserve all existing pins. Require the exact expected CID in the result.
-3. Verify a direct or recursive pin with `/api/v0/pin/ls`. Read back with `/api/v0/block/get` in offline mode and compare the digest. Mark `pinned` and record the verification time only after both checks pass. The M1 fixture must prove this read cannot silently refetch a missing block.
+3. Treat an indirect pin as missing because removing the parent can release the message. Verify a direct or recursive pin with `/api/v0/pin/ls`. Read back with `/api/v0/block/get` in offline mode and compare the digest. Mark `pinned` and record the verification time only after both checks pass. The M1 fixture must prove this read cannot silently refetch a missing block.
 
 **Daily audit and repair.** Check the oldest verified copies first on a rolling daily schedule. Repeat the pin and offline read checks from step 3. If a pin or block is missing, requeue the original event and reuse its reservation. Quarantine conflicting bytes and report the discrepancy. Never overwrite a conflicting archive or automatically unpin data.
 

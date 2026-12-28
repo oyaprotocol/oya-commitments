@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { CID } from 'multiformats/cid';
 import { statfs } from 'node:fs/promises';
 import { assertCanonicalCid } from '@oyaprotocol/utils';
 import { EVIDENCE_BODY_LIMIT, evidenceJson, rawCidDigest, readEvidenceBytes } from '../ledger-evidence.mjs';
@@ -32,7 +33,7 @@ export function replicaKubo({ ipfs, requestTimeoutMs }, localPeerId, directory) 
         try {
             if (!await samePeer(signal)) return 'identity_mismatch';
             const { bavail, bsize } = await statfs(directory, { bigint: true });
-            const { RepoSize, StorageMax } = evidenceJson(await read('repo/stat', signal));
+            const { RepoSize, StorageMax } = evidenceJson(await read('repo/stat?size-only=true', signal));
             if (!Number.isSafeInteger(RepoSize) || RepoSize < 0 || !Number.isSafeInteger(StorageMax) || StorageMax <= 0) {
                 return 'capacity_unknown';
             }
@@ -47,6 +48,12 @@ export function replicaKubo({ ipfs, requestTimeoutMs }, localPeerId, directory) 
         if (bytes === null) return false;
         const type = evidenceJson(bytes).Keys[cid].Type;
         if (type === 'indirect') return false;
+        // A parent can be unpinned independently. Reject malformed replies before writing.
+        const prefix = 'indirect through ';
+        if (type.startsWith(prefix)) {
+            CID.parse(type.slice(prefix.length));
+            return false;
+        }
         if (type !== 'direct' && type !== 'recursive') throw new Error('Unknown pin');
         return true;
     }

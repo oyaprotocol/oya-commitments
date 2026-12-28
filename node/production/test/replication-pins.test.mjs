@@ -46,7 +46,7 @@ function fixture(t) {
         state.calls.push(route);
         if (options.redirect !== 'error' || options.method !== 'POST' || options.signal.aborted) throw new Error();
         if (route === 'id') return Response.json({ ID: state.peer });
-        if (route === 'repo/stat') return Response.json(state.stat);
+        if (route === 'repo/stat?size-only=true') return Response.json(state.stat);
         if (route === `cat?arg=${state.cid}`) return new Response(state.bytes);
         if (route === `pin/ls?arg=${cid}&offline=true`) {
             if (state.lsError) return missing(state.lsError);
@@ -129,7 +129,7 @@ test('check the local identity and disk headroom before a download', async t => 
     assert.equal((await copy(position, f.reserve)).reason, 'low_space');
     delete f.stat.RepoSize;
     assert.equal((await copy(position, f.reserve)).reason, 'capacity_unknown');
-    assert.ok(f.calls.every(route => ['id', 'repo/stat'].includes(route)));
+    assert.ok(f.calls.every(route => ['id', 'repo/stat?size-only=true'].includes(route)));
 });
 
 test('require a positive reservation and an unambiguous pin lookup before writing', async t => {
@@ -164,6 +164,18 @@ test('lost pin reply: a new reader confirms the reserved copy without another fe
     f.offline = Buffer.from('wrong bytes');
     assert.equal(await audit(cid), 'conflict');
     assert.deepEqual(writes(f), []);
+});
+
+test('replace indirect retention with an independent pin only after reservation', async t => {
+    const f = fixture(t), { copy, audit } = f.replica();
+    f.pin = 'indirect through invalid';
+    assert.equal((await copy(position, f.reserve)).reason, 'pin_uncertain');
+    f.pin = 'indirect through bafybeih5tfo4sezpqn6x65it2mxnj74zd3t5x6fdg7w3dr6uhlfzo5ob2m';
+    assert.equal(await audit(cid), 'pin_missing');
+    assert.equal((await copy(position, () => false)).status, 'capacity');
+    assert.deepEqual(writes(f), []);
+    assert.deepEqual(await copy(position, f.reserve), { status: 'pinned', cid });
+    assert.equal(writes(f).length, 1);
 });
 
 test('reuse direct and recursive pins, detect removal and repair only after fresh verification', async t => {
