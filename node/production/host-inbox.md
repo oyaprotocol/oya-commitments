@@ -155,6 +155,8 @@ Use the client in the local guide to submit while the worker is stopped, observe
 
 A failed hosted write leaves the checkpoint unsaved. Check `docker compose ps publication` promptly: retries can exhaust the job’s attempt limit. After a successful job, set `OYA_MESSAGE_CID` to its CID and run `docker compose exec -T publication ipfs --offline pin ls --type=recursive "$OYA_MESSAGE_CID"` on the host.
 
+That pin proves local retention. To check public access, run `docker compose exec -T publication ipfs id` and look for the host’s public address on TCP or QUIC/UDP 4002. From another network, use a fresh Kubo reader with only that peer as a route. Connect to the advertised address with the reported peer ID, set `OYA_MESSAGE_CID` on the reader, fetch the message in an empty directory with `ipfs block get "$OYA_MESSAGE_CID" > hosted.block` and compare the bytes with the original signed envelope. If the address is missing or retrieval fails, check port forwarding, firewall rules and Kubo announcements before relying on the hosted copy.
+
 ## Retention, recovery, and migration
 
 For the hosted publication store, monitor disk usage. Pins survive inbox pruning. Back up the stopped volume separately from PostgreSQL. Never mount an existing worker repository here. Adding this service changes the Compose topology and requires a separately reviewed migration for existing installs.
