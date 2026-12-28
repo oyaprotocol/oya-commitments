@@ -7,7 +7,7 @@ services:
     command: [/config/node.json, /run/secrets/node.env, /config/worker.json, /run/secrets/worker.json]
     read_only: true
     cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - type: bind
         source: ${OYA_LOCAL_DIR:?Set OYA_LOCAL_DIR}/node.json
@@ -45,8 +45,8 @@ services:
   ipfs:
     image: ipfs/kubo:v0.43.2@sha256:31b965f24ee47e3cb3832a5e3973f5102dd643932a9621a8c2fd7dbe5a0a799b
     environment: {IPFS_PROFILE: server}
-    volumes: [ipfs-data:/data/ipfs]
-    ports: ["${OYA_IPFS_PORT:-4001}:4001/tcp", "${OYA_IPFS_PORT:-4001}:4001/udp"]
+    volumes: ["ipfs-data:/data/ipfs"]
+    command: [daemon, --offline, --migrate=true]
     healthcheck:
       test: [CMD, ipfs, "--api=/ip4/127.0.0.1/tcp/5001", id]
       interval: 10s

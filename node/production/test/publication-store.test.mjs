@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Wallet } from 'ethers';
 import { signJob } from '../src/inbox/protocol.mjs';
-import { retainPublication } from '../src/inbox/publication-store.mjs';
+import { retainPublication, retainReport } from '../src/inbox/publication-store.mjs';
 import { InboxStore } from '../src/inbox/store.mjs';
 import { receiptBlockCid } from '../src/retrieval-attestation.mjs';
 
@@ -40,6 +40,21 @@ test('only the matching signed envelope reaches the publication store', async ()
     job.message = Object.fromEntries(Object.entries(job.message).reverse());
     await retainPublication(job, cid, config, rpc);
     assert.deepEqual(calls.map(call => new URL(call).pathname), ['/api/v0/block/put', '/api/v0/pin/ls', '/api/v0/block/get']);
+});
+
+test('bad report scope, bytes or size never reach Kubo', async () => {
+    const day = '2026-12-01';
+    const execution = { nodeAddress: 'sender', ledgerContract: 'ledger', chainId: 1 };
+    const bytes = Buffer.from(JSON.stringify({ version: 1, sender: 'sender', day, chainId: 1,
+        ledgerContract: 'ledger', validated: [], unconfirmed: [] }));
+    const input = { day, execution, cid: receiptBlockCid(bytes), content: bytes.toString('base64') };
+    const large = Buffer.concat([bytes, Buffer.alloc(131073 - bytes.length, 32)]);
+    let calls = 0;
+    for (const change of [{ day: '2026-12-02' }, { content: input.content + ' ' }, { cid: 'other' },
+        { execution: { ...execution, chainId: 2 } }, { content: large.toString('base64'), cid: receiptBlockCid(large) }]) {
+        await assert.rejects(retainReport({ ...input, ...change }, async () => { calls++; }), { code: 'invalid_report_content' });
+    }
+    assert.equal(calls, 0);
 });
 
 test('a put response alone cannot acknowledge retention', async () => {

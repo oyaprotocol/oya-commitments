@@ -10,7 +10,7 @@ export async function checkLedger(config, fetch = globalThis.fetch, signal) {
         !hasBytecode(await rpc('eth_getCode', [config.ledgerContract, 'latest']))) throw new Error('Ledger configuration mismatch.');
 }
 
-export async function processWork({ work, config, target, allowedSigners, signer, save,
+export async function processWork({ work, config, target, allowedSigners, signer, save, refreshPublication = false,
     fetch = globalThis.fetch, signal, log = () => {} }) {
     const execution = executionIdentity(config, signer?.address);
     await validateJob(work.job, { target, execution, allowedSigners, maxTextBytes: config.maxTextBytes, checkExpiry: false });
@@ -21,6 +21,9 @@ export async function processWork({ work, config, target, allowedSigners, signer
         cid = publication.cid;
         await save({ cid });
         log({ event: 'ipfs_published', requestId: work.requestId, cid });
+    } else if (!transaction && refreshPublication) {
+        // An older checkpoint may exist only at home. Never gate signed recovery on another pin.
+        await save({ cid });
     }
     if (config.mode === 'ipfs') return { status: 'published', cid };
     return logCheckpointedCid({ cid, transaction, config, signer, save, fetch, signal, log, requestId: work.requestId });

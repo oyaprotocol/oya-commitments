@@ -127,7 +127,7 @@ chmod 600 "$OYA_LOCAL_DIR/node.json" "$OYA_LOCAL_DIR/node.env"
 
 ## 3. Host and connect the inbox
 
-If you built from source, confirm the inbox host has disk space for the [hosted publication store](host-inbox.md#hosted-publication-store-source-builds) and can accept TCP and UDP 4002. The local worker still uses the public IPFS swarm.
+If you built from source, confirm the inbox host has disk space for the [hosted publication store](host-inbox.md#hosted-publication-store-source-builds) and can accept TCP and UDP 4002. The source worker runs Kubo offline with no published swarm ports. Use a matching hosted inbox. An older host cannot acknowledge the required pin. Before upgrading an existing installation, follow the [migration checks](host-inbox.md#retention-recovery-and-migration).
 
 Follow [Host the PostgreSQL inbox](host-inbox.md) in a separate terminal on your chosen host, then return to this local-worker terminal. Keep separate terminals even if both roles run on one device, because they select different Compose projects and private directories. The inbox supports bundled PostgreSQL or an existing managed/private database. It needs the same target, agent allowlist, and mode. For default Ledger mode, explicitly configure the same Sepolia chain and Ledger plus the dedicated node's real **public** address. Replace the new inbox template's `REPLACE_WITH_PUBLIC_NODE_ADDRESS` placeholder before starting. Never copy `node-key` or `node.env` to the inbox. The database binds the target to these execution settings.
 
@@ -143,7 +143,7 @@ Copy only the generated `worker-secrets.json` from that setup into `$OYA_LOCAL_D
 
 Use your actual HTTPS inbox origin and target. HTTP is allowed only at loopback for testing. For an inbox on the same computer as a Docker worker, use HTTPS with a hostname reachable from that container; its `127.0.0.1` refers to the container itself.
 
-To choose different host ports, set `OYA_HTTP_PORT` for worker health (default 8787) or `OYA_IPFS_PORT` for Kubo peers (default 4001, TCP and UDP) in this shell before saving the settings.
+For published bundles that still expose a local swarm port, set `OYA_HTTP_PORT` for worker health (default 8787) or `OYA_IPFS_PORT` for Kubo peers (default 4001, TCP and UDP) in this shell before saving the settings.
 
 ```sh
 chmod 600 "$OYA_LOCAL_DIR/worker.json" "$OYA_LOCAL_DIR/worker-secrets.json"

@@ -135,7 +135,7 @@ flowchart LR
     N -->|Default Ledger mode via RPC| L[Sepolia Ledger]
 ```
 
-In source builds, the inbox pins a second copy in the [hosted publication store](host-inbox.md#hosted-publication-store-source-builds) before the worker submits the Ledger transaction. Readers can retrieve that copy while the worker is offline. Both Kubo peers use the public swarm, so the worker’s IP can still be visible.
+In source builds, the inbox pins a second copy in the [hosted publication store](host-inbox.md#hosted-publication-store-source-builds) before the worker submits the Ledger transaction. Readers can retrieve that copy while the worker is offline. Only the hosted Kubo joins the public swarm. The worker keeps an offline copy. The inbox still sees the worker’s source IP.
 
 ## Advanced direct runtime reference
 

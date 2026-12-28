@@ -83,9 +83,11 @@ A target's execution identity is immutable in the database. Ordinary upgrades pr
 
 ### Hosted publication store (source builds)
 
-The inbox Compose stack starts a public Kubo peer with its own identity and a new `publication-data` volume. Allow TCP and UDP 4002 for swarm traffic. Never expose the admin API (5001) or gateway (8080). Keep unrelated containers off the publication networks. The cloud operator can see the worker’s source IP. The local Kubo still has its own public network access. Do not rely on this setup to hide a home IP.
+The inbox Compose stack starts a public Kubo peer with its own identity and a new `publication-data` volume. Allow TCP and UDP 4002 for swarm traffic. Never expose the admin API (5001) or gateway (8080). Keep unrelated containers off the publication networks. The cloud operator can see the worker’s source IP. The matching worker runs Kubo offline. Put the public peer on a separate network to keep the home address out of swarm traffic.
 
-When the worker checkpoints a new signed message CID over authenticated HTTPS, the inbox verifies the leased job again. It reproduces the signed envelope from PostgreSQL, checks the CID before sending bytes to Kubo, then checks the recursive pin and reads back the bytes. This happens before Ledger submission, so a reverted transaction can still leave a public message. Queue metadata, signed transactions and unrelated local blocks are not copied. Existing checkpoints and Mycelium reports are not backfilled.
+When the worker checkpoints a new signed message CID over authenticated HTTPS, the inbox verifies the leased job again. It reproduces the signed envelope from PostgreSQL, checks the CID before sending bytes to Kubo, then checks the recursive pin and reads back the bytes. This happens before Ledger submission, so a reverted transaction can still leave a public message. Queue metadata, signed transactions and unrelated local blocks are not copied. A resumed unsigned job repeats this check before signing or reporting success. Signed recovery uses the original transaction even if the store is down.
+
+With [report writes](inbox-api.md#mycelium-report-writes) enabled, an approved worker can also send a frozen Mycelium report to the public peer. Treat the worker token as permission to publish and consume disk. The host checks the report identity and CID but cannot enforce the local supervisor’s approval. Monitor space and protect the token.
 
 ## Choose PostgreSQL hosting
 
@@ -157,7 +159,7 @@ A failed hosted write leaves the checkpoint unsaved. Check `docker compose ps pu
 
 That pin proves local retention. To test public access, run `docker compose exec -T publication ipfs id` on the host. Copy its public TCP 4002 multiaddress, including `/p2p/` and the peer ID.
 
-1. On another network, use a disposable machine with a fresh Kubo repository. Allow outbound traffic only to that IP and TCP port, plus loopback. A default reader might fetch the message from the home worker instead.
+1. On another network, use a disposable machine with a fresh Kubo repository. Allow outbound traffic only to that IP and TCP port, plus loopback. A default reader might fetch another replica instead.
 2. Run `ipfs init --empty-repo --profile=test,announce-off`, then `ipfs config Routing.Type none` and `ipfs daemon`. In another shell on that machine, check that `ipfs swarm peers` is empty.
 3. Set `HOST_ADDR` to the copied multiaddress and `OYA_MESSAGE_CID` to the job’s CID. Run `ipfs swarm connect "$HOST_ADDR"`. Check that `ipfs swarm peers` lists only the hosted peer at that address.
 4. In an empty directory, run `ipfs --timeout=12s block get "$OYA_MESSAGE_CID" > hosted.block`. Require a successful exit and compare the bytes with the original signed envelope. If the address is missing or retrieval fails, check port forwarding, firewall rules and Kubo announcements before relying on the hosted copy.
@@ -166,7 +168,7 @@ That pin proves local retention. To test public access, run `docker compose exec
 
 For the hosted publication store, monitor disk usage. Pins survive inbox pruning. Back up the stopped volume separately from PostgreSQL. Never mount an existing worker repository here. Adding this service changes the Compose topology and requires a separately reviewed migration for existing installs.
 
-Before disconnecting an existing home store, account for every publication you intend to keep, including interrupted jobs, pruned history and Mycelium reports. A worker resuming from a saved CID skips the upload. Even a `published` result can therefore refer to the only copy at home. For each approved CID, verify a recursive pin on the hosted store and compare an offline read there with the original bytes. If the inventory is incomplete or a check fails, stop the migration. Preserve the home volume, queue, signing history and original transaction. Never replay a job to copy its data.
+Before disconnecting an existing home store, account for every publication you intend to keep, including interrupted jobs, pruned history and Mycelium reports. Completed jobs and signed recovery do not backfill the hosted store. A historical `published` result can refer to the only copy at home. For each approved CID, verify a recursive pin on the hosted store and compare an offline read there with the original bytes. If the inventory is incomplete or a check fails, stop the migration. Preserve the home volume, queue, signing history and original transaction. Never replay a job to copy its data.
 
 Capacity defaults to 10,000 retained jobs per target (`maxJobs`, configurable up to 1,000,000). New submissions receive 429 at capacity; exact duplicate jobs still return their existing status. Each message is at most 8 KiB of text and each API request at most 64 KiB. A shared 240 requests/minute public API limit includes rejected requests; add provider/proxy rate controls if needed. The worker API is authenticated separately. Sender signatures bind the target, ID, deadline, and message. A copied envelope cannot authorize a fresh job ID.
 
