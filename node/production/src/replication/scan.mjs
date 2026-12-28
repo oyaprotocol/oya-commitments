@@ -3,7 +3,8 @@ import { blockHash, blockQuantity, logPositions } from '../ledger-log-positions.
 
 export class ScanPause extends Error {}
 
-// One deadline across the whole page, including both halves of any split.
+// A page spans up to 1,024 finalized blocks starting at the first unscanned block.
+// Split ranges commit separately but share the page deadline.
 export async function scanPage(config, cursor, observe, commit, signal) {
     const deadline = AbortSignal.timeout(config.timeoutMs);
     const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;

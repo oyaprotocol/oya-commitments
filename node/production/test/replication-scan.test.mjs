@@ -152,6 +152,10 @@ test('malformed, conflicting and rate-limited responses pause without splitting 
         assert.equal((await store.scan()).status, 'paused');
     }
     assert.equal(chain.ranges.length, 9);
+    chain.ranges.length = 0;
+    chain.logs = () => ({ error: { code: -32005, message: 'project ID request rate exceeded' } });
+    assert.equal((await store.scan()).status, 'paused');
+    assert.equal(chain.ranges.length, 1);
     assert.equal(store.progress().nextBlock, 3);
     assert.equal(store.progress().events, 0);
 });

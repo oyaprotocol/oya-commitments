@@ -13,7 +13,7 @@ export class LogRangeLimit extends Error {}
 function rangeLimit(error) {
     if (!Number.isInteger(error?.code) || typeof error.message !== 'string') return false;
     const message = error.message.slice(0, 512);
-    if (/rate[- ]?limit|too many requests|per second|quota|requests per|credits/i.test(message)) return false;
+    if (/rate[- ]?limit|request rate exceeded|too many requests|per second|quota|requests per|credits/i.test(message)) return false;
     return error.code === -32005 || /block range|too many (logs|results)|response size|result limit/i.test(message) ||
         /more than [\d,]+ (logs|results)|limit.{0,30}blocks|exceeds.{0,30}(logs|results)/i.test(message);
 }
