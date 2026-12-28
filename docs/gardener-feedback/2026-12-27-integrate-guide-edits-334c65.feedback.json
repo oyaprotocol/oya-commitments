@@ -1,0 +1,32 @@
+{
+  "schema": "oya-gardener-feedback/v1",
+  "id": "2026-12-27-integrate-guide-edits-334c65",
+  "summary": "When revising a PR, fit documentation changes into the existing instructions so readers do not have to reconcile a new note with an older step.",
+  "evidence": [
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/339#discussion_r5068975513",
+      "lesson": "pemulis spotted a repeated note in the local setup guide that interrupted the instructions."
+    },
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/339#discussion_r5068977707",
+      "lesson": "pemulis asked for chronological decision logs."
+    },
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/339#discussion_r5068980256",
+      "lesson": "pemulis asked me to consider the whole document instead of putting updates at the top of a section."
+    },
+    {
+      "url": "https://github.com/oyaprotocol/oya-commitments/pull/339#discussion_r5068996704",
+      "lesson": "My correction moved checks into the setup steps and reconciled conflicting descriptions of where Kubo runs. That is the check I want to make before review."
+    }
+  ],
+  "evaluation": "On the next PR revisions that change guides or plans, check whether readers find the change at the relevant step and decisions stay in date order. Revise if duplicate or contradictory instructions recur; drop the check if it prompts unrelated rewrites.",
+  "changes": [
+    {
+      "target": "response-worker",
+      "before_sha256": "39491c3d2e91de41b5a2581a32038bc632fea95c46ad778b2bb400cb60ea2e4f",
+      "before_guidance": "When a reader asks what a PR is for, start with what someone can do after the change that they cannot do today. If terms are unclear, follow one example in order: name the people involved, what each does and what they can see. Explain a failure at the step where it happens.\n\nWhen a substantive correction or human clarity request warrants updating the assigned PR description, make the user, action and result clear in the opening alone. Retain decision-relevant safety and validation details. Do not perform description-only rewrites on otherwise unchanged PRs merely to apply this check.",
+      "after_guidance": "When a reader asks what a PR is for, start with what someone can do after the change that they cannot do today. If terms are unclear, follow one example in order: name the people involved, what each does and what they can see. Explain a failure at the step where it happens.\n\nWhen a substantive correction or human clarity request warrants updating the assigned PR description, make the user, action and result clear in the opening alone. Retain decision-relevant safety and validation details. Do not perform description-only rewrites on otherwise unchanged PRs merely to apply this check.\n\nWhen revising a guide or plan, read the whole document for places the change affects. Update the step or milestone where it matters, reconcile conflicting instructions and remove duplicate notes. Keep decision logs chronological."
+    }
+  ]
+}
