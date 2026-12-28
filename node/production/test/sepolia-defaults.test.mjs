@@ -252,7 +252,7 @@ test('default worker verifies, publishes, checkpoints, signs Sepolia Ledger call
             s.events.push('claim');
             return { work: s.options().work, leaseMs: 3000 };
         }
-        if (path === '/v1/worker/checkpoint') { await s.save(body.checkpoint); return {}; }
+        if (path === '/v1/worker/checkpoint' || path === '/v1/worker/retain') { await s.save(body.checkpoint); return {}; }
         if (path === '/v1/worker/complete') {
             s.events.push('complete');
             completions.push(body.result);

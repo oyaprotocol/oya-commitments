@@ -10,7 +10,7 @@ import { readFrozenOutcome, recoverReport } from './recover-report.mjs';
 function invalidAck() { throw new Error('Missing or inconsistent report acknowledgement. Reconcile the original attempt.'); }
 async function writeReport(api, action, scope, payload, signal) {
     const reply = await api('/v1/worker/report/' + action, { ...scope, ...payload }, signal);
-    const fields = { reserve: ['reserved'], checkpoint: ['saved'], complete: ['completed', 'status'] }[action];
+    const fields = { publish: ['content'], reserve: ['reserved'], checkpoint: ['saved'], complete: ['completed', 'status'] }[action];
     if (reply?.target !== scope.target || reply.day !== scope.day || reply.cid !== scope.cid ||
         Object.keys(reply).length !== 3 + fields.length || !fields.every(key => Object.hasOwn(reply, key))) invalidAck();
     return reply;
@@ -53,6 +53,10 @@ export async function logFrozenReport({ journal, day, api, target, config, setti
     if (added.cid !== cid) throw new Error('IPFS returned a different CID for the frozen Mycelium report.');
     const { bytes } = await readIpfsBytes({ ...ipfs, cid, maxBytes: content.length });
     if (!content.equals(bytes)) throw new Error('IPFS bytes differ from the frozen Mycelium report.');
+    signal?.throwIfAborted();
+    const encoded = content.toString('base64');
+    const hosted = await writeReport(api, 'publish', scope, { content: encoded }, signal);
+    if (hosted.content !== encoded) invalidAck();
     signal?.throwIfAborted();
     // Use the ordinary worker's exact balance and fee checks before occupying the target.
     // A job that finished during the quote also invalidates the quote's pending nonce.

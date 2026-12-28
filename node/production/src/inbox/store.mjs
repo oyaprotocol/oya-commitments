@@ -16,7 +16,8 @@ const workJob = row => ({ ...publicJob(row), job: row.payload, lease: row.lease,
     leaseUntil: row.lease_until, checkpoint: { cid: row.cid, transaction: row.transaction_data } });
 
 export class InboxStore {
-    constructor(options, config) {
+    constructor(options, config, retain) {
+        this.retain = retain;
         this.pool = new Pool(options);
         // Idle connection errors must not dump connection details or crash the process.
         this.pool.on('error', () => {});
@@ -101,11 +102,22 @@ export class InboxStore {
         });
     }
     async checkpoint(id, lease, checkpoint) {
+        if (checkpoint?.cid) {
+            try { assertCanonicalCid(checkpoint.cid, 'cid'); } catch { reject(400, 'invalid_cid'); }
+            if (Object.keys(checkpoint).join() !== 'cid') reject(400, 'invalid_checkpoint');
+            if (this.retain) {
+                // Do not hold the queue lock over Kubo I/O. Recheck the lease
+                // and any racing checkpoint before committing. Re-pinning is safe.
+                const job = await this.mutate(id, lease, async (_, row) => {
+                    if (row.cid && row.cid !== checkpoint.cid) reject(409, 'checkpoint_conflict');
+                    return row.payload;
+                });
+                await this.retain(job, checkpoint.cid, this.config);
+            }
+        }
         return this.mutate(id, lease, async (client, row) => {
             if (checkpoint?.cid) {
-                try { assertCanonicalCid(checkpoint.cid, 'cid'); } catch { reject(400, 'invalid_cid'); }
                 if (row.cid && row.cid !== checkpoint.cid) reject(409, 'checkpoint_conflict');
-                if (Object.keys(checkpoint).join() !== 'cid') reject(400, 'invalid_checkpoint');
                 await client.query('UPDATE oya_inbox_jobs SET cid=$3 WHERE target=$1 AND request_id=$2', [this.config.target, id, checkpoint.cid]);
             } else if (checkpoint?.transaction && row.cid) {
                 const transaction = checkpoint.transaction;

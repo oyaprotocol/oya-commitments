@@ -3,6 +3,9 @@ import { timingSafeEqual } from 'node:crypto';
 import { InboxError, reject, validateJob } from './protocol.mjs';
 import { openReportSlot, readReportSlot } from '../mycelium/report-slot.mjs';
 
+const publishPath = '/v1/worker/report/publish';
+// Base64 of 128 KiB plus bounded scope metadata.
+const publishLimit = 180224;
 const fields = (value, ...keys) => value !== null && typeof value === 'object' && !Array.isArray(value) &&
     Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 
@@ -26,7 +29,7 @@ export async function readBody(request, limit = 65536) {
         catch { reject(400, 'invalid_json'); }
     } finally { clearTimeout(timeout); }
 }
-export function createInboxServer({ config, workerToken, store, log = () => {} }) {
+export function createInboxServer({ config, workerToken, store, publish, log = () => {} }) {
     const credential = Buffer.from(`Bearer ${workerToken}`);
     let active = 0;
     let inspecting = false;
@@ -53,7 +56,7 @@ export function createInboxServer({ config, workerToken, store, log = () => {} }
                 if (windowStart === undefined || now - windowStart >= 60000) { windowStart = now; requests = 0; }
                 if (++requests > 240) reject(429, 'request_limit');
             }
-            const body = await readBody(request);
+            const body = await readBody(request, request.url === publishPath ? publishLimit : undefined);
             const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
             if (worker && !isObject(body)) reject(400, 'invalid_worker_request');
             let result;
@@ -72,17 +75,23 @@ export function createInboxServer({ config, workerToken, store, log = () => {} }
                     if (!fields(body, 'day', 'execution', 'target')) reject(400, 'invalid_worker_request');
                     if (body.target !== config.target) reject(409, 'target_mismatch');
                     result = { ...await readReportSlot(store, body.execution, body.day), writesEnabled: config.myceliumReportWrites === true }; break;
+                case publishPath:
                 case '/v1/worker/report/reserve':
                 case '/v1/worker/report/checkpoint':
                 case '/v1/worker/report/complete': {
                     if (config.myceliumReportWrites !== true) reject(403, 'report_writes_disabled');
                     const action = request.url.split('/').at(-1);
-                    const payload = { reserve: ['previous', 'claimRevision'], checkpoint: ['transaction'], complete: ['result'] }[action];
+                    const payload = { publish: ['content'], reserve: ['previous', 'claimRevision'], checkpoint: ['transaction'], complete: ['result'] }[action];
                     if (!fields(body, 'target', 'execution', 'day', 'cid', ...payload) || !isObject(body.execution)) reject(400, 'invalid_worker_request');
                     const { target, execution, day, cid, transaction } = body;
                     if (target !== config.target) reject(409, 'target_mismatch');
                     const slot = openReportSlot(store, execution, day, cid);
-                    if (action === 'reserve') result = { target, day, cid, reserved: await slot.reserve(body.claimRevision, body.previous) };
+                    if (action === 'publish') {
+                        if (!publish) reject(503, 'publication_unavailable');
+                        if (typeof body.content !== 'string') reject(400, 'invalid_report_content');
+                        const bytes = await publish(body);
+                        result = { target, day, cid, content: bytes.toString('base64') };
+                    } else if (action === 'reserve') result = { target, day, cid, reserved: await slot.reserve(body.claimRevision, body.previous) };
                     else if (action === 'checkpoint') {
                         if (!fields(transaction, 'rawTransaction', 'transactionHash')) reject(400, 'invalid_report_checkpoint');
                         await slot.checkpoint({ transaction });
@@ -108,6 +117,9 @@ export function createInboxServer({ config, workerToken, store, log = () => {} }
                     if (body.target !== config.target) reject(409, 'target_mismatch');
                     result = { work: await store.claim(body.execution), leaseMs: config.leaseMs }; break;
                 case '/v1/worker/renew': result = await store.renew(body.requestId, body.lease); break;
+                case '/v1/worker/retain':
+                    if (!store.retain || !body.checkpoint?.cid) reject(503, 'publication_unavailable');
+                    result = await store.checkpoint(body.requestId, body.lease, body.checkpoint); break;
                 case '/v1/worker/checkpoint': result = await store.checkpoint(body.requestId, body.lease, body.checkpoint); break;
                 case '/v1/worker/complete': result = await store.complete(body.requestId, body.lease, body.result); break;
                 case '/v1/worker/retry': result = await store.retry(body.requestId, body.lease); break;
@@ -134,7 +146,7 @@ export function createInboxClient(url, workerToken, transport = globalThis.fetch
         const chunks = [];
         for await (const chunk of response.body ?? []) {
             size += chunk.length;
-            if (size > 131072) throw new Error('Inbox response exceeds limit.');
+            if (size > (path === publishPath ? publishLimit : 131072)) throw new Error('Inbox response exceeds limit.');
             chunks.push(chunk);
         }
         if (!response.ok) throw new InboxError(response.status, 'inbox_request_failed');

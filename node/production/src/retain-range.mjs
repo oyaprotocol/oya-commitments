@@ -2,7 +2,7 @@ import { isMain } from './is-main.mjs';
 import { lstat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { ChunkError, discoverLedger } from './discover-ledger.mjs';
-import { checkSavedContent, readEvidenceJson, verifyLedgerSnapshot } from './ledger-evidence.mjs';
+import { readEvidenceJson, readSavedSnapshot, verifyLedgerSnapshot } from './ledger-evidence.mjs';
 import { saveContent } from './verify-ledger.mjs';
 
 async function retain(record, settings, directory, from, to) {
@@ -12,10 +12,10 @@ async function retain(record, settings, directory, from, to) {
         async shouldFetchContent(cid, block) {
             if (block < from || block > to) local = 'outside_range';
             else {
-                const check = await checkSavedContent(cid, directory);
+                const { report: check, missing } = await readSavedSnapshot(cid, directory);
                 if (check.status === 'verified') local = 'already_saved';
                 else if (check.status === 'mismatch') local = 'saved_conflict';
-                else if (check.status === 'partial') local = check.reason;
+                else if (!missing) local = check.reason;
             }
             return local === undefined;
         },

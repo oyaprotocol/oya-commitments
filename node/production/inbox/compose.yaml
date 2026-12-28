@@ -1,13 +1,15 @@
 # Inbox host only. Add compose.postgres.yaml for a bundled database and compose.https.yaml for public HTTPS.
 services:
   inbox:
+    environment: {OYA_HOSTED_PUBLICATION: "1"}
+    networks: [default, publication-rpc]
     image: ${OYA_NODE_IMAGE:-oya-node:local}
     user: ${OYA_CONTAINER_USER:-1000:1000}
     entrypoint: [node, /app/src/inbox/main.mjs]
     command: [/config/inbox.json, /run/secrets/inbox.json]
     read_only: true
     cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - type: bind
         source: ${OYA_INBOX_DIR:?Set OYA_INBOX_DIR}/inbox.json
@@ -30,3 +32,38 @@ services:
     logging:
       driver: local
       options: {max-size: 10m, max-file: "3"}
+  publication:
+    image: ipfs/kubo:v0.43.2@sha256:31b965f24ee47e3cb3832a5e3973f5102dd643932a9621a8c2fd7dbe5a0a799b
+    user: ipfs
+    networks:
+      publication-rpc:
+        aliases: [publication.invalid]
+      swarm: {}
+    volumes: ["publication-data:/data/ipfs"]
+    ports: ["4001:4001/tcp", "4001:4001/udp"]
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ ! -f /data/ipfs/config ]; then
+          ipfs init --empty-repo --profile=server
+        fi
+        ipfs config --json Addresses.Swarm '["/ip4/0.0.0.0/tcp/4001","/ip4/0.0.0.0/udp/4001/quic-v1"]'
+        ipfs config Addresses.API /ip4/0.0.0.0/tcp/5001
+        ipfs config Addresses.Gateway /ip4/127.0.0.1/tcp/8080
+        exec ipfs daemon
+    healthcheck:
+      test: [CMD, ipfs, "--api=/ip4/127.0.0.1/tcp/5001", id]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    stop_grace_period: 1m
+    logging:
+      driver: local
+      options: {max-size: 10m, max-file: "3"}
+networks:
+  publication-rpc: {internal: true}
+  swarm: {}
+volumes:
+  publication-data:

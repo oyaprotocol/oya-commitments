@@ -127,6 +127,8 @@ chmod 600 "$OYA_LOCAL_DIR/node.json" "$OYA_LOCAL_DIR/node.env"
 
 ## 3. Host and connect the inbox
 
+If you built from source, confirm the inbox host has disk space for the [hosted publication store](host-inbox.md#hosted-publication-store-source-builds) and can accept TCP and UDP 4001. The source worker runs Kubo offline with no published swarm ports. Use a matching hosted inbox. An older host cannot acknowledge the required pin. Before upgrading an existing installation, follow the [migration checks](host-inbox.md#retention-recovery-and-migration).
+
 Follow [Host the PostgreSQL inbox](host-inbox.md) in a separate terminal on your chosen host, then return to this local-worker terminal. Keep separate terminals even if both roles run on one device, because they select different Compose projects and private directories. The inbox supports bundled PostgreSQL or an existing managed/private database. It needs the same target, agent allowlist, and mode. For default Ledger mode, explicitly configure the same Sepolia chain and Ledger plus the dedicated node's real **public** address. Replace the new inbox template's `REPLACE_WITH_PUBLIC_NODE_ADDRESS` placeholder before starting. Never copy `node-key` or `node.env` to the inbox. The database binds the target to these execution settings.
 
 Copy only the generated `worker-secrets.json` from that setup into `$OYA_LOCAL_DIR` over a trusted channel. This is a shared worker token; the local node does not need the database password. Create `$OYA_LOCAL_DIR/worker.json`:
@@ -141,7 +143,7 @@ Copy only the generated `worker-secrets.json` from that setup into `$OYA_LOCAL_D
 
 Use your actual HTTPS inbox origin and target. HTTP is allowed only at loopback for testing. For an inbox on the same computer as a Docker worker, use HTTPS with a hostname reachable from that container; its `127.0.0.1` refers to the container itself.
 
-To choose different host ports, set `OYA_HTTP_PORT` for worker health (default 8787) or `OYA_IPFS_PORT` for Kubo peers (default 4001, TCP and UDP) in this shell before saving the settings.
+For published bundles that still expose a local swarm port, set `OYA_HTTP_PORT` for worker health (default 8787) or `OYA_IPFS_PORT` for Kubo peers (default 4001, TCP and UDP) in this shell before saving the settings.
 
 ```sh
 chmod 600 "$OYA_LOCAL_DIR/worker.json" "$OYA_LOCAL_DIR/worker-secrets.json"
@@ -183,11 +185,30 @@ oya_client status https://inbox.example.com /private/job.json
 
 `prepare` saves a signed request with a random ID and a seven-day submission/start deadline. If `job.json` already exists, `prepare` stops and `submit` does not run. Keep the existing file. For a new message, use a fresh filename in all three commands. If you retry submission, use **the same job file**. Preparing another ID authorizes another job, including another Ledger transaction. Status reads require the saved signed envelope, even after its deadline. Keep the file private until you intend to publish its contents.
 
-Default Ledger completion requires `logged` status. Check the successful receipt and `Log` event from the configured Ledger for your node and exact CID, then retrieve the signed envelope with `docker compose exec -T ipfs ipfs cat /ipfs/REPLACE_WITH_RETURNED_CID` and verify its message and client signature. Use the [testnet acceptance checklist](testnet-ledger.md) for detailed receipt evidence. For IPFS-only mode, expect `published`. Check independent retrieval separately if replication is required.
+In Ledger mode, require `logged` status and [verify the receipt and `Log` event](testnet-ledger.md) from the configured Ledger for your node and exact CID. In IPFS-only mode, expect `published`. In both modes, [check the local Kubo pin](#check-the-local-kubo-pin).
 
 For a shorter deadline, append `--expires-in 3600` to `oya_client prepare` for one hour. The permitted range is 1–604800 integer seconds. Preparation prints the absolute signed deadline in Unix milliseconds. Keep the sender and inbox clocks synchronized; a sender ahead of the inbox can exceed its seven-day maximum. Existing job files retain their deadlines.
 
 To verify offline delivery, run `docker compose stop node`, prepare a different job file, submit it, and observe `queued`. Run `docker compose start node`; that job becomes `published` or `logged`. Unstarted jobs become `expired` on a worker claim after their deadline. Started jobs continue recovery after the deadline. The hourly agent uses the synchronous API; use it only with the [direct profile](run-direct.md). New senders use this client or the [inbox API](inbox-api.md).
+
+### Check the local Kubo pin
+
+On the worker host, use the Compose settings from step 3 and the CID from job status. Keep Kubo running. `--offline` prevents these commands from fetching a missing message from another peer.
+
+```sh
+OYA_MESSAGE_CID='REPLACE_WITH_RETURNED_CID'
+docker compose exec -T ipfs ipfs --offline pin ls --type=recursive "/ipfs/$OYA_MESSAGE_CID" &&
+  docker compose exec -T ipfs ipfs --offline cat "/ipfs/$OYA_MESSAGE_CID"
+```
+
+Check both results:
+
+- `pin ls` must show the exact CID followed by `recursive`. The worker creates a recursive pin. A direct or indirect pin does not establish that result.
+- `cat` must return the original signed JSON. Compare the message and verify the client signature. An offline read alone can succeed from an unpinned cache.
+
+If either check fails, keep the saved job and confirm the Compose project, IPFS volume and CID. Retry the checks without submitting a new job. If they still fail, stop and report the mismatch before handoff. Pinning by hand would hide the failure.
+
+To check availability beyond this host, test retrieval from an independent peer.
 
 ## Monitor, stop, and resume
 

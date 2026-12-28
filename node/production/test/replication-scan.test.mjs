@@ -53,6 +53,7 @@ function fixture(t, head = 6) {
     let store;
     function restart(overrides) {
         store?.close();
+        store = undefined;
         store = open(overrides);
         return store;
     }
@@ -63,6 +64,21 @@ function fixture(t, head = 6) {
     });
     return { chain, open, restart, directory, path };
 }
+
+test('switching to the home peer or narrowing publisher policy leaves replica work intact', async t => {
+    const { chain, restart } = fixture(t);
+    chain.logs = () => ({ result: [entry(3, 1, 'pending')] });
+    const replica = { localPeerId: 'HostedPeer' };
+    const first = restart(replica);
+    await first.scan();
+    const pending = first.pendingBatch();
+    assert.equal(pending.length, 1);
+    assert.throws(() => restart({ localPeerId: 'HomePeer' }), /Replica identity mismatch/);
+    assert.throws(() => restart({ ...replica, publishers: publishers.slice(1) }), /Replica identity mismatch/);
+    const resumed = restart(replica);
+    assert.deepEqual(resumed.pendingBatch(), pending);
+    assert.equal(resumed.progress().nextBlock, 7);
+});
 
 test('two different messages survive restart without a receipt or fetch; empty pages also advance', async t => {
     const { chain, restart } = fixture(t, 1030);

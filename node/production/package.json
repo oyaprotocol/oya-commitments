@@ -11,6 +11,7 @@
     "test:local": "node scripts/test-local-operations.mjs",
     "test:docker": "node scripts/test-docker.mjs",
     "test:ipfs": "node scripts/test-docker-ipfs.mjs",
+    "test:replication": "node scripts/test-kubo-replication.mjs",
     "test:inbox": "node scripts/test-inbox.mjs",
     "test:peers": "node scripts/test-peer-receive.mjs",
     "test:inbox:docker": "node scripts/test-inbox-docker.mjs",
@@ -19,11 +20,13 @@
     "smoke:local": "node scripts/smoke-local.mjs"
   },
   "dependencies": {
+    "@multiformats/multiaddr": "13.0.3",
     "@oyaprotocol/ethereum": "0.2.0",
     "@oyaprotocol/ipfs": "0.1.2",
     "@oyaprotocol/messages": "0.2.0",
     "@oyaprotocol/utils": "0.1.1",
     "ethers": "6.17.0",
+    "multiformats": "14.0.8",
     "pg": "8.23.1"
   },
   "overrides": {

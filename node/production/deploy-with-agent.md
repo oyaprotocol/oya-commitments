@@ -114,6 +114,7 @@ The rest of this guide is reference material for the operator and agent: [inputs
 | --- | --- |
 | Local device | Docker running, enough storage, permission to create private installation files |
 | Inbox hosting | Existing Linux host with SSH access, or explicit provider and spending authorization |
+| Inbox host for source builds | A matching inbox for the offline worker, storage for the [hosted publication store](host-inbox.md#hosted-publication-store-source-builds) and permission to open TCP and UDP 4001 for the public peer |
 | DNS | A registered hostname and permission to point it at the inbox host |
 | Access | Credential references, an existing SSH identity, or authenticated provider tooling |
 | Message senders | Existing public signer addresses, or permission to generate a local sender key |
@@ -217,12 +218,12 @@ Use harmless test content: publication sends it to IPFS and default Ledger opera
 
 - Verify HTTPS using normal certificate validation. The public health route should be unavailable, an unauthenticated worker request rejected, and a correctly signed request from an unlisted sender rejected.
 - With the local worker stopped, prepare and save an authorized envelope, submit it through the public hostname, and observe `queued`. Restart the inbox/database in a controlled way and verify that the same job remains.
-- Start the worker and wait for `logged` with a verified Sepolia Ledger receipt and matching event, or `published` in explicitly selected IPFS-only mode. Follow the [receipt evidence checklist](testnet-ledger.md#controlled-live-acceptance). Retrieve the CID through local Kubo and compare the exact signed message and client signature with the submitted message.
+- Start the worker and wait for `logged` with a verified Sepolia Ledger receipt and matching event, or `published` in explicitly selected IPFS-only mode. Follow the [receipt evidence checklist](testnet-ledger.md#controlled-live-acceptance). [Check the local Kubo pin and read the message offline](run-locally.md#check-the-local-kubo-pin). Compare the exact signed message and client signature with the submitted message.
 - Submit the same saved envelope again and verify its request identity and result remain unchanged. Do not prepare a fresh request to retry uncertain work.
 - Restart the selected worker and verify health and retained results. Check memory, swap, disk, container health/restarts, and logs under startup and message processing.
 - Create a protected PostgreSQL dump, copy it to another device, and restore into an isolated database. Compare the restored job state with your backup-time record, as in the [bundled PostgreSQL drill](host-inbox.md#verify-a-backup-copy). Never test restoration by rolling back the live database.
 
-Local retrieval proves publication and local pinning. It does not prove that another IPFS peer can retrieve the CID. Test from an independent peer before claiming public content availability, and arrange replication if availability while the local device sleeps matters. The remote inbox can keep accepting work while the worker is offline, subject to capacity and signed job deadlines. Default client jobs expire after seven days; offline work is not retained for execution indefinitely.
+A local pin does not establish that another peer can retrieve the CID. Test from an independent peer before claiming public content availability, and arrange replication if availability while the local device sleeps matters. The remote inbox can keep accepting work while the worker is offline, subject to capacity and signed job deadlines. Default client jobs expire after seven days; offline work is not retained for execution indefinitely.
 
 ## Private handoff and daily operation
 
