@@ -188,9 +188,10 @@ mkdir "$3"
     assert.notEqual(f.run().status, 0, 'must not overwrite previous release output');
 });
 
-test('runtime image allowlist includes public health dependencies and the Mycelium observer', () => {
+test('runtime image allowlist includes health checks, the Ledger verifier and the Mycelium observer', () => {
     const rules = readFileSync(join(runtime, '.dockerignore'), 'utf8').split('\n');
     for (const path of ['src/defaults.mjs', 'src/public-settings.mjs', 'src/health.mjs', 'src/is-main.mjs', 'src/ledger-log-positions.mjs',
+        'src/verify-ledger.mjs', 'src/ledger-evidence.mjs',
         'src/mycelium/', 'src/mycelium/check.mjs', 'src/mycelium/worker.mjs', 'src/mycelium/days.mjs', 'src/mycelium/journal.mjs',
         'src/mycelium/runtime-error.mjs', 'peers/testnet-directory.json']) {
         assert.ok(rules.includes(`!${path}`), `${path} must be shipped to the runtime image`);
