@@ -86,10 +86,27 @@ test('rejects a whole CID lookup on contradictory event data or a later failed c
     assert.deepEqual(calls.slice(-2).map(c => c.params[0].topics), [[topic, null, id(cid)], [topic, null, id(cid)]]);
 });
 
+test('rejects a transaction in two blocks within one reply or across queries', async t => {
+    const { results, scan } = await fixture(t);
+    const first = { ...event(cid), blockNumber: '0x0' };
+    results.eth_getLogs = [first, { ...first, blockNumber: '0x8', logIndex: '0x2' }];
+    await assert.rejects(scan(0, 8), /blocks 0 and 8/);
+
+    results.eth_blockNumber = '0x400';
+    const second = { ...first, blockNumber: '0x400', transactionHash: `0x${'AB'.repeat(32)}` };
+    results.eth_getLogs = ({ params: [filter] }) => [filter.fromBlock === '0x0' ? first : second];
+    await assert.rejects(scan(0, 1024, undefined, cid), /blocks 0 and 1024/);
+
+    second.transactionHash = id('another publication');
+    assert.deepEqual(await scan(0, 1024, undefined, cid), [tx, second.transactionHash].map(transactionHash =>
+        ({ transactionHash, logIndex: 1, cid })));
+});
+
 test('chunks adjacent ranges and rejects incomplete or over-limit scans', async t => {
     const { results, calls, scan } = await fixture(t);
     results.eth_blockNumber = '0x900';
-    results.eth_getLogs = ({ params: [filter] }) => [{ ...log, blockNumber: filter.fromBlock }];
+    const atStart = filter => ({ ...log, blockNumber: filter.fromBlock, transactionHash: id(filter.fromBlock) });
+    results.eth_getLogs = ({ params: [filter] }) => [atStart(filter)];
     assert.equal((await scan(0, 2048)).length, 3);
     assert.deepEqual(calls.slice(2).map(c => [c.params[0].fromBlock, c.params[0].toBlock]),
         [['0x0', '0x3ff'], ['0x400', '0x7ff'], ['0x800', '0x800']]);
@@ -97,7 +114,7 @@ test('chunks adjacent ranges and rejects incomplete or over-limit scans', async 
     results.eth_getLogs = [log];
     await assert.rejects(scan(0, 2048), /1024-2047/);
     results.eth_getLogs = ({ params: [filter] }) => Array.from({ length: 17 }, (_, i) =>
-        ({ ...log, blockNumber: filter.fromBlock, logIndex: `0x${i.toString(16)}` }));
+        ({ ...atStart(filter), logIndex: `0x${i.toString(16)}` }));
     await assert.rejects(scan(0, 2048, 32), /Too many records/);
     assert.equal(calls.at(-1).params[0].fromBlock, '0x400');
 });

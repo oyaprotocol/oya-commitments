@@ -64,6 +64,8 @@ The command prints a JSON array in block and log order. Save one object from the
 
 Pass the full mined range. Discovery queries up to 1,024 blocks at a time under one scan deadline and prints results only after all queries succeed. If the provider refuses a range or the response exceeds the verifier’s 128 KiB limit, divide the range and retry. A failed query exits nonzero without printing partial results. If even a single block exceeds the limit this command cannot enumerate that block. Keep verifier settings private.
 
+If the RPC reports one transaction hash at two different block heights, discovery and range retention stop before fetching content. A chain reorganization between queries can move a transaction to another block. Retry the full range. If the conflict persists, check the provider. Multiple logs from one transaction in the same block and separate transactions for the same CID are valid.
+
 ## Verify Ledger evidence
 
 When all three expectations `cid`, `nodeAddress` and `contentSha256` are supplied, `logIndex` may be omitted. The verifier then requires exactly one matching nonremoved Ledger event in the receipt and returns its block-global index. Missing or ambiguous matches fail closed. This is the selection mode used by the [finite chosen-node diagnostic](peers/send.md#finite-publication-diagnostic). The JavaScript API also accepts a third `{signal}` argument to cancel bounded reads.
