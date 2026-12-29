@@ -134,18 +134,29 @@ test('resume past cutoff freezes yesterday before starting today; no missed days
     assert.deepEqual((await readdir(join(opts.directory, 'reports'))).sort(), [previous, day].map(d => d + '.json'));
 });
 
-test('a stalled status cannot extend the original cutoff or contribute a late hash', async t => {
+test('a stalled status cannot extend the original cutoff or contribute a late hash', { timeout: 15000 }, async t => {
     const { f, opts, run, start, clock, report, noSigning } = await setup(t);
     await run({}, (_ms, c) => c.abort());
-    clock.time = start + 3600_000 - 80;
-    let reply, reached;
-    await run({ signer: noSigning, transport: (url, req) => {
-        assert.ok(url.endsWith('/v1/status')); reached = req.signal;
-        return new Promise(resolve => { reply = resolve; });
+    const remainingMs = 80;
+    clock.time = start + 3600_000 - remainingMs;
+    // Reading and validating the saved job can take longer than the remaining window.
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const started = Promise.withResolvers(), reply = Promise.withResolvers();
+    const resumed = run({ signer: noSigning, transport: (url, req) => {
+        started.resolve({ url, signal: req.signal });
+        return reply.promise;
     } });
-    assert.ok(reached.aborted);
+    const request = await Promise.race([started.promise, resumed]);
+    assert.ok(request?.url.endsWith('/v1/status'));
+    t.mock.timers.tick(remainingMs - 1);
+    assert.equal(request.signal.aborted, false);
+    t.mock.timers.tick(1);
+    assert.equal(request.signal.aborted, true);
+    await resumed;
+    t.mock.timers.reset();
+
     const bytes = await readFile(report), [id] = f.submissions;
-    reply(Response.json({ requestId: id, ...f.jobs.get(id).result }));
+    reply.resolve(Response.json({ requestId: id, ...f.jobs.get(id).result }));
     await run({ signer: noSigning });
     assert.deepEqual(await readFile(report), bytes);
     assert.deepEqual(JSON.parse(bytes).validated, []);
