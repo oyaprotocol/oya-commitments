@@ -54,6 +54,6 @@ First run `docker compose exec -T ipfs ipfs --offline block get "$CID" >/dev/nul
 ) </dev/null
 ```
 
-Require exit 0 and the exact CID followed by `recursive`. This confirms a local pin and a byte-for-byte offline read. In source builds, the worker’s Kubo stays offline. Restoring its copy doesn’t repopulate the inbox’s hosted publication store or make the worker reachable. To check public availability, retrieve the CID from a separate peer.
+Require exit 0 and the exact CID followed by `recursive`. This confirms a local pin and a byte-for-byte offline read. In source builds, the worker’s Kubo stays offline. Restoring its copy doesn’t repopulate the inbox’s hosted publication store or make the worker reachable. [Check the hosted pin](host-inbox.md#check-a-hosted-copy-source-builds) on the inbox host, then test public access from a separate peer.
 
 On failure, preserve the archive and check the [message verification result](inbox-api.md#verify-the-author-of-a-saved-message) and local pin before retrying. The pin may already have succeeded.
