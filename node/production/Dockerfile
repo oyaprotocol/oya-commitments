@@ -8,6 +8,8 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
 
 COPY src/ ./src/
 COPY peers/testnet-directory.json ./peers/testnet-directory.json
+# Let the non-root runtime read the code even when the checkout used umask 077.
+RUN chmod -R u=rwX,go=rX package.json package-lock.json src peers
 
 USER node
 ENTRYPOINT ["node", "src/main.mjs"]
