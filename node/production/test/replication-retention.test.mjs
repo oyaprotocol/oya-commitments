@@ -156,6 +156,11 @@ test('the daily check restores lost pins, retries uncertain reads and stops on c
     assert.equal((await resumed.processOne()).status, 'idle');
     assert.equal(resumed.retentionStatus().reservedBytes, 1);
     assert.deepEqual(f.calls.slice(-2), ['audit X', 'audit X']);
+
+    f.run('INSERT INTO events (block, logIndex) VALUES (0, 1)');
+    assert.equal((await resumed.processOne()).status, 'conflict');
+    assert.deepEqual(f.calls.slice(-2), ['audit X', 'copy 0']);
+    assert.partialDeepStrictEqual(resumed.retentionStatus(), { reservedBytes: 1, counts: { conflict: 2 } });
 });
 
 test('the replica stops reporting a lost copy as verified before trying to download a replacement', async t => {
