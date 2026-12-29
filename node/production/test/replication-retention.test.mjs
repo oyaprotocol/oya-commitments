@@ -53,7 +53,7 @@ function fixture(t, messages) {
     return { calls, pins, replica, reopen, advance(ms) { now += ms; }, run: sql => db.exec(sql) };
 }
 
-test('two publishers share one charge, not an eligibility decision; raise the limit to resume', async t => {
+test('the replica checks each publication but counts the same message only once toward its storage limit', async t => {
     const f = fixture(t, ['X', 'X', 'Y', 'denied']);
     const store = f.reopen(1);
     for (const status of ['pinned', 'linked', 'capacity', 'rejected', 'idle']) {
@@ -69,7 +69,7 @@ test('two publishers share one charge, not an eligibility decision; raise the li
     assert.throws(() => f.reopen(1), /below existing/);
 });
 
-test('recover a committed reservation by local audit before another download or pin', async t => {
+test('if the reply from Kubo never arrives, the replica checks its local copy after restart instead of downloading again', async t => {
     const f = fixture(t, ['X']);
     f.replica.interrupt = true;
     await assert.rejects(f.reopen().processOne(), /lost reply/);
@@ -80,7 +80,7 @@ test('recover a committed reservation by local audit before another download or 
     assert.equal(resumed.retentionStatus().reservedBytes, 1);
 });
 
-test('storage checks remain visible behind an older gap until retries succeed', async t => {
+test('operators can see low or unknown disk space even when an earlier download timed out', async t => {
     const f = fixture(t, [null, 'X', 'Y']);
     const store = f.reopen();
     await store.processOne();
@@ -102,7 +102,7 @@ test('storage checks remain visible behind an older gap until retries succeed', 
     assert.partialDeepStrictEqual(resumed.retentionStatus(), { spaceRetryDue: null, lowSpace: 0, capacityUnknown: 0 });
 });
 
-test('shutdown during pin confirmation leaves the reservation due for immediate audit', async t => {
+test('if shutdown interrupts pin confirmation, the replica checks the local copy as soon as it restarts', async t => {
     const f = fixture(t, ['X']);
     f.replica.stop = new AbortController();
     f.replica.readback = 'pin_uncertain';
@@ -113,7 +113,7 @@ test('shutdown during pin confirmation leaves the reservation due for immediate 
     assert.deepEqual(f.calls, ['copy 0', 'pin X', 'audit X']);
 });
 
-test('a post-pin miss survives restart and an inconclusive audit until a verified read', async t => {
+test('a missing block stays marked missing after restart until the replica can read it again', async t => {
     const f = fixture(t, ['X']);
     f.replica.readback = 'block_missing';
     assert.equal((await f.reopen().processOne()).status, 'pin_pending');
@@ -131,7 +131,7 @@ test('a post-pin miss survives restart and an inconclusive audit until a verifie
     assert.deepEqual(f.calls, ['copy 0', 'pin X', 'audit X', 'audit X']);
 });
 
-test('daily audit repairs a lost pin, defers an uncertain read and quarantines a conflict', async t => {
+test('the daily check restores lost pins, retries uncertain reads and stops on conflicting data', async t => {
     const f = fixture(t, ['X']);
     const store = f.reopen(1);
     await store.processOne();
@@ -158,7 +158,7 @@ test('daily audit repairs a lost pin, defers an uncertain read and quarantines a
     assert.deepEqual(f.calls.slice(-2), ['audit X', 'audit X']);
 });
 
-test('a missing copy stops counting as verified before repair contacts the provider', async t => {
+test('the replica stops reporting a lost copy as verified before trying to download a replacement', async t => {
     const f = fixture(t, ['X']);
     const store = f.reopen(1);
     await store.processOne();
@@ -174,7 +174,7 @@ test('a missing copy stops counting as verified before repair contacts the provi
     assert.equal(resumed.retentionStatus().reservedBytes, 1);
 });
 
-test('a missing message does not block the next; retries and audits get turns after restart', async t => {
+test('one unavailable message does not stop the replica from saving later messages', async t => {
     const messages = [null, 'Y', 'Z', 'W'];
     const f = fixture(t, messages);
     const store = f.reopen();
@@ -186,7 +186,7 @@ test('a missing message does not block the next; retries and audits get turns af
     assert.deepEqual(f.calls.slice(0, 6), ['copy 0', 'copy 1', 'pin Y', 'copy 0', 'pin X', 'audit Y']);
 });
 
-test('retry delay survives restart and caps at one hour', async t => {
+test('restarting the replica preserves the wait between download attempts, up to one hour', async t => {
     const f = fixture(t, [null]);
     for (const seconds of [30, 60, 120, 240, 480, 960, 1920, 3600, 3600]) {
         assert.equal((await f.reopen().processOne()).status, 'retry');
@@ -196,7 +196,7 @@ test('retry delay survives restart and caps at one hour', async t => {
     }
 });
 
-test('failed commit prevents pinning; cancellation and concurrent calls cannot take another item', async t => {
+test('the replica must record its storage reservation before pinning and handles only one message at a time', async t => {
     const f = fixture(t, ['X', 'Y']);
     const store = f.reopen();
     f.run(`CREATE TRIGGER refuse BEFORE UPDATE OF charged ON events BEGIN SELECT RAISE(ABORT, 'stop'); END`);
@@ -210,7 +210,7 @@ test('failed commit prevents pinning; cancellation and concurrent calls cannot t
     assert.deepEqual(f.calls, ['copy 0', 'copy 0', 'pin X']);
 });
 
-test('two waits in one block share a charge while a larger message waits for a restart', async t => {
+test('with more space the replica saves duplicate messages once and leaves oversized messages waiting', async t => {
     const f = fixture(t, ['ABC', 'AB', 'AB']);
     f.run('UPDATE events SET block = 1, logIndex = 1 WHERE block = 2');
     const small = f.reopen(1);
@@ -224,7 +224,7 @@ test('two waits in one block share a charge while a larger message waits for a r
     assert.deepEqual([...f.pins], ['AB', 'ABC']);
 });
 
-test('a confirmed gap stays identifiable behind an older storage wait and beside an uncertain audit', async t => {
+test('operators can identify a lost pin separately from messages waiting for space or an inconclusive check', async t => {
     const messages = ['large', 'X', 'Y'];
     const f = fixture(t, messages);
     const store = f.reopen(2);
@@ -251,7 +251,7 @@ test('a confirmed gap stays identifiable behind an older storage wait and beside
         counts: { pin_pending: 1 } });
 });
 
-test('raising capacity cannot put a whole backlog ahead of a due repair', async t => {
+test('raising the storage limit lets new copies start without making repairs wait for the whole queue', async t => {
     const messages = ['X', ...Array.from({ length: 33 }, (_, i) => `message-${i}`)];
     const f = fixture(t, messages);
     const store = f.reopen(1);
