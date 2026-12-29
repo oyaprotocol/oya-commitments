@@ -49,7 +49,7 @@ function fixture(t, head = 6) {
         chain.unexpected.push(method);
         throw new Error('Unexpected request');
     });
-    const open = overrides => openReplicationStore(directory, { ...settings, ...overrides });
+    const open = (overrides, options) => openReplicationStore(directory, { ...settings, ...overrides }, options);
     let store;
     function restart(overrides) {
         store?.close();
@@ -204,6 +204,8 @@ test('rolls back inserts if advancing the cursor fails; retries the entire page 
     assert.equal(resumed.progress().nextBlock, 3);
     assert.equal((await resumed.scan()).events, 2);
     resumed.close();
+    change('UPDATE events SET transactionHash = (SELECT transactionHash FROM events WHERE block = 3) WHERE block = 5');
+    assert.throws(() => open({ maxPinnedBytes: 1 }), /Conflicting replica transaction blocks/);
 });
 
 test('a repeated transaction/log key rolls back the whole later page', async t => {
@@ -216,6 +218,22 @@ test('a repeated transaction/log key rolls back the whole later page', async t =
     assert.equal((await store.scan()).status, 'paused');
     assert.equal(store.progress().nextBlock, 4);
     assert.equal(store.progress().events, 1);
+});
+
+test('a transaction at two heights stops the scan even when the page cannot fit', async t => {
+    const { chain, restart } = fixture(t, 3);
+    const saved = id('two logs'), fresh = id('new transaction');
+    chain.logs = () => ({ result: [entry(3, 1, 'first', saved), entry(3, 2, 'second', saved)] });
+    assert.equal((await restart().scan()).events, 2);
+    chain.head = 5;
+    const conflict = { status: 'paused', reason: 'transaction_block_conflict', nextBlock: 4, events: 2 };
+    for (const tx of [saved, fresh]) {
+        chain.logs = () => ({ result: [entry(4, 0, 'new', fresh), entry(5, 3, 'third', tx)] });
+        assert.partialDeepStrictEqual(await restart({ maxEvents: 3 }).scan(), conflict);
+        assert.partialDeepStrictEqual(await restart().scan(), conflict);
+    }
+    chain.logs = () => ({ result: [entry(4, 0)] });
+    assert.equal((await restart().scan()).events, 3);
 });
 
 test('only one writer and one identity per private journal; refuse missing state', async t => {
@@ -237,6 +255,7 @@ test('only one writer and one identity per private journal; refuse missing state
     writeFileSync(path, '', { mode: 0o600 });
     assert.throws(() => open(), /cursor/); // Never reset an unknown database.
     rmSync(path);
+    assert.throws(() => open({}, { create: false }), /ENOENT/);
     writeFileSync(join(directory, 'status'), 'old');
     assert.throws(() => open(), /ENOENT/);
 });

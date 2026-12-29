@@ -48,6 +48,7 @@ export function createReplica({ evidence, localPeerId, publishers, directory }) 
             if (report.stage === 'event' && report.reason === 'malformed_evidence') return retry('malformed_claim');
             if (report.stage === 'content' && report.reason === 'body_limit') return reject('oversize');
             if (report.reason === 'cid_content') return { status: 'conflict', cid: report.cid };
+            if (report.reason === 'block_missing') return retry('ledger_block_missing');
             return retry(report.reason);
         }
         const { reason } = checkMessageBytes(content);
