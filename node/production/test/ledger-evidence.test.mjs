@@ -161,6 +161,35 @@ test('direct-call inspection binds sender, destination and creation metadata on 
     }
 });
 
+test('HTTP 206 from Kubo leaves content unchecked after verifying the Ledger event', async t => {
+    const f = await setup(t);
+    f.state.hook = (req, res) => {
+        if (req.url === '/rpc') return false;
+        res.writeHead(206, { 'Content-Range': `bytes 0-2/${content.length}` });
+        res.end(content.subarray(0, 3));
+        return true;
+    };
+    const report = await f.run();
+    assert.equal(report.status, 'unavailable');
+    assert.equal(report.reason, 'http_failure');
+    assert.equal(report.checks.ledger, 'verified');
+    assert.equal(report.checks.availability, 'unavailable');
+    assert.equal(report.checks.cidBinding, 'not_checked');
+    assert.equal(report.contentBytes, undefined);
+    readOnly(f.state);
+});
+
+test('HTTP 206 from the RPC stops verification even if the JSON parses', async t => {
+    const f = await setup(t);
+    f.state.hook = (req, res) => {
+        if (req.url === '/rpc') res.statusCode = 206;
+    };
+    const report = await f.run();
+    assert.equal(report.status, 'unavailable');
+    assert.equal(report.checks.ledger, 'unavailable');
+    assert.equal(f.state.requests.length, 1);
+});
+
 test('a short Kubo stream is unavailable even when HTTP ends cleanly after a 200', async t => {
     const f = await setup(t);
     setContent(f, Buffer.from('first leaf and missing leaf'), 0x70);

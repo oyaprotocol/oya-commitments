@@ -109,7 +109,8 @@ async function readBytes(endpoint, suffix, body, signal, timeoutMs,
             signal: controller.signal, headers: { ...(multipart ? {} : { 'content-type': 'application/json' }),
                 ...(endpoint.authorization === undefined ? {} : { authorization: endpoint.authorization }) },
             ...(body === undefined ? {} : { body: multipart ? body : JSON.stringify(body) }) });
-        if (!response.ok) unavailable('http_failure');
+        // Evidence requests need a complete reply. Fetch counts 206 Partial Content as OK.
+        if (!response.ok || response.status === 206) unavailable('http_failure');
         // Kubo can end a chunked cat with an error trailer that fetch does not expose.
         const catLength = suffix.startsWith('/api/v0/cat?') ? response.headers.get('x-content-length') : null;
         if (Number(response.headers.get('content-length')) > maxBytes || Number(catLength) > maxBytes) unavailable('body_limit');
