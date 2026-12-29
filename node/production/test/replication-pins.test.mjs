@@ -44,6 +44,7 @@ function fixture(t) {
         }
         const route = url.slice(evidence.ipfsUrl.length + '/api/v0/'.length);
         state.calls.push(route);
+        if (route === state.switchAt) state.peer = 'OtherPeer';
         if (options.redirect !== 'error' || options.method !== 'POST' || options.signal.aborted) throw new Error();
         if (route === 'id') return Response.json({ ID: state.peer });
         if (route === 'repo/stat?size-only=true') return Response.json(state.stat);
@@ -145,6 +146,37 @@ test('require a positive reservation and an unambiguous pin lookup before writin
     f.lsError = `path '${cid}' is not pinned`;
     assert.equal((await copy(position, f.reserve)).reason, 'pin_missing');
     assert.equal(writes(f).length, 1);
+});
+
+test('a different peer answering the pin lookup must not receive a pin request', async t => {
+    const f = fixture(t), { copy } = f.replica();
+    f.switchAt = `pin/ls?arg=${cid}&offline=true`;
+    assert.deepEqual(await copy(position, f.reserve), { status: 'retry', reason: 'identity_mismatch', cid });
+    assert.deepEqual(writes(f), []);
+    assert.equal(f.reservations.get(cid), bytes.length);
+});
+
+test('a missing pin on a different peer cannot confirm loss after a write', async t => {
+    const f = fixture(t), { copy } = f.replica();
+    f.switchAt = `pin/add?arg=${cid}&offline=true`;
+    f.lsError = `path '${cid}' is not pinned`;
+    assert.deepEqual(await copy(position, f.reserve), { status: 'retry', reason: 'identity_mismatch', cid });
+    assert.equal(writes(f).length, 1);
+});
+
+test('a missing pin, missing block or conflicting bytes on another peer cannot settle an audit', async t => {
+    const f = fixture(t), { audit } = f.replica();
+    f.switchAt = `pin/ls?arg=${cid}&offline=true`;
+    assert.equal(await audit(cid), 'identity_mismatch');
+    f.pin = 'recursive';
+    f.switchAt = `block/get?arg=${cid}&offline=true`;
+    f.offline = Buffer.from('wrong bytes');
+    for (const absent of [true, false]) {
+        f.peer = localPeerId;
+        f.absent = absent;
+        assert.equal(await audit(cid), 'identity_mismatch');
+    }
+    assert.deepEqual(writes(f), []);
 });
 
 test('lost pin reply: a new reader confirms the reserved copy without another fetch or write', async t => {
