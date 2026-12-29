@@ -55,7 +55,7 @@ export async function discoverLedger(from, to, input, maxRecords = Infinity, cid
             // One transaction can emit several logs, but they must all belong to one block.
             const previous = transactionBlocks.get(transactionHash);
             if (previous !== undefined && previous !== block) {
-                throw new ChunkError(`RPC returned the same transaction in blocks ${previous} and ${block}. Check the provider and retry the full range.`);
+                throw new ChunkError(`RPC returned the same transaction in blocks ${previous} and ${block}. Retry the full range. If the conflict persists, check the provider.`);
             }
             transactionBlocks.set(transactionHash, block);
             records.push(cid === undefined ? { transactionHash, logIndex } : { transactionHash, logIndex, cid });
