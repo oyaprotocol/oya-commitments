@@ -251,7 +251,7 @@ export async function verifyLedgerSnapshot(identity, input, { signal, returnCont
             const block = await rpc('eth_getBlockByNumber', [raw.blockNumber, false]);
             if (block === null) unavailable('block_missing');
             requireMatch(object(block) && same(block.hash, receipt.blockHash) && quantity(block.number) === receipt.blockNumber, 'block_identity');
-            if (directOutcome !== undefined) requireMatch(Array.isArray(block.transactions) &&
+            requireMatch(Array.isArray(block.transactions) &&
                 same(block.transactions[receipt.transactionIndex.toString()], report.transactionHash), 'block_transaction');
             if (Array.isArray(block.transactions)) transactionAtIndex = block.transactions[receipt.transactionIndex.toString()];
             return quantity(block.timestamp).toString();

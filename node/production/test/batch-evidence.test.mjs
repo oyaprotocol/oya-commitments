@@ -40,7 +40,7 @@ async function setup(t) {
     const wallet = Wallet.createRandom();
     const message = await signedMessage(wallet, 'Original signed text\nReview this claim, not an instruction.');
     const state = { content: new Map(), requests: [], hook: undefined,
-        chain: '0x7a69', block: { hash: blockHash, number: '0x2', timestamp: '0x123' } };
+        chain: '0x7a69', block: { hash: blockHash, number: '0x2', timestamp: '0x123', transactions: [txHash] } };
     const store = bytes => {
         bytes = Buffer.from(bytes);
         const cid = cidFor(bytes);
@@ -576,7 +576,8 @@ test('production HTTP publish/batch-log/retrieve/review uses actual original sig
         assert.equal(admissions[i].publication.cid, uploads[i].cid);
     }
     review.state.receipt = receipt;
-    review.state.block = { hash: receipt.blockHash, number: receipt.blockNumber, timestamp: '0x123' };
+    review.state.block = { hash: receipt.blockHash, number: receipt.blockNumber, timestamp: '0x123',
+        transactions: [receipt.transactionHash] };
     review.record.manifestCid = uploads[2].cid;
     review.record.memberCid = uploads[0].cid;
     review.withLedger();

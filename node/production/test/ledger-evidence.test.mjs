@@ -231,6 +231,23 @@ test('wrong bytes remain available but fail integrity; an expected hash cannot o
     assert.equal(report.checks.cidBinding, 'mismatch');
 });
 
+test('checks the receipt transaction position before fetching Ledger content', async t => {
+    const { state, run } = await setup(t);
+    const otherTx = `0x${'ef'.repeat(32)}`;
+    state.receipt.transactionIndex = '0x1';
+    state.receipt.logs[0].transactionIndex = '0x1';
+    for (const transactions of [[txHash, otherTx], [txHash], undefined]) {
+        state.block.transactions = transactions;
+        const report = await run();
+        assert.equal(report.status, 'mismatch');
+        assert.equal(report.reason, 'block_transaction');
+        assert.equal(report.checks.ledger, 'mismatch');
+    }
+    assert.ok(state.requests.every(request => request.url === '/rpc'));
+    state.block.transactions = [otherTx, txHash];
+    assert.equal((await run()).status, 'verified');
+});
+
 test('selects block-global log index, not array offset or any matching event', async t => {
     const f = await setup(t);
     f.state.receipt.logs.unshift({ ...f.state.receipt.logs[0], logIndex: '0x6', ...encode(cid, other) });
@@ -914,6 +931,12 @@ test('range retention retries only missing content and preserves conflicting ent
     assert.deepEqual(await run('2', '2', 2), inRange('saved', 'http_failure'));
     assert.deepEqual(await readFile(join(directory, cid)), content);
     assert.deepEqual(fetches.splice(0), [cid, secondCid]);
+    state.block.transactions = [`0x${'ef'.repeat(32)}`, txHash];
+    assert.deepEqual(await run('2', '2', 2), [7, 8].map(logIndex =>
+        ({ transactionHash: txHash, logIndex, outcome: 'block_transaction' })));
+    assert.deepEqual(fetches, []);
+    assert.deepEqual(await readFile(join(directory, cid)), content);
+    state.block.transactions = [txHash];
     secondBody = content;
     assert.deepEqual(await run('2', '2', 2), inRange('already_saved', 'cid_content'));
     assert.deepEqual(fetches.splice(0), [secondCid]);
