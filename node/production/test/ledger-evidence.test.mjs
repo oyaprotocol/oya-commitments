@@ -560,6 +560,15 @@ test('RPC failures and malformed envelopes are distinguished and sanitized', asy
     }
 });
 
+for (const delimiter of ['?', '#']) {
+    test(`rejects a Kubo base ending in ${delimiter} before any HTTP request`, async t => {
+        const f = await setup(t);
+        f.config.ipfsUrl += `/reader${delimiter}`;
+        assert.equal((await f.run()).reason, 'invalid_settings');
+        assert.equal(f.state.requests.length, 0);
+    });
+}
+
 test('strict settings reject unsafe endpoints, credentials, old inbox settings and excessive limits before HTTP', async t => {
     for (const patch of [{ privateKey: 'not-used' }, { target: '' }, { chainId: 0 }, { chainId: '31337' },
         { nodeAddress: node }, { inboxUrl: 'https://inbox.example' }, { ledgerContract: 'bad' },
