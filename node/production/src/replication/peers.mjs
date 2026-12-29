@@ -105,28 +105,35 @@ export function createPeering({ directory, peerNodes, localPeerId, evidence }, {
             undefined, signal, timeout, { fetchImpl }));
         const listed = async () => new Set((await rpc('swarm/peering/ls')).Peers.map(peer => checkPeerId(peer.ID)));
         const matched = ids => [...desired.keys()].filter(id => ids.has(id)).length;
-        let peered = null, connected = null;
+        const samePeer = async () => checkPeerId((await rpc('id')).ID) === localPeerId;
+        const connections = async () => {
+            const { Peers } = await rpc('swarm/peers');
+            // Kubo returns null for an empty swarm, [] for an empty peering list.
+            return Peers === null ? 0 : matched(new Set(Peers.map(peer => checkPeerId(peer.Peer))));
+        };
+        const unavailable = { desired: count, peered: null, connected: null, status: 'unavailable' };
+        const mismatch = { ...unavailable, status: 'identity_mismatch' };
         try {
-            if (checkPeerId((await rpc('id')).ID) !== localPeerId) {
-                return { desired: count, peered, connected, status: 'identity_mismatch' };
-            }
+            if (!await samePeer()) return mismatch;
             const current = await listed();
             const missing = [...desired].filter(([id]) => !current.has(id));
             for (const [, request] of missing) {
                 signal.throwIfAborted();
+                // A different Kubo can take over the same endpoint between requests.
+                if (!await samePeer()) return mismatch;
                 // An add can land even if we lose its reply. Check membership below.
                 await rpc(request).catch(() => {});
             }
-            peered = matched(missing.length ? await listed() : current);
-            const { Peers } = await rpc('swarm/peers');
-            // Kubo returns null for an empty swarm, [] for an empty peering list.
-            connected = Peers === null ? 0 : matched(new Set(Peers.map(peer => checkPeerId(peer.Peer))));
+            const peered = matched(missing.length ? await listed() : current);
+            const connected = await connections().catch(() => null);
+            if (!await samePeer()) return mismatch;
+            if (connected === null) return { ...unavailable, peered };
+            return { desired: count, peered, connected,
+                status: peered === count && connected === count ? 'connected' : 'degraded' };
         } catch {
             signal.throwIfAborted();
-            return { desired: count, peered, connected, status: 'unavailable' };
+            return unavailable;
         }
-        return { desired: count, peered, connected,
-            status: peered === count && connected === count ? 'connected' : 'degraded' };
     }
 
     async function* watch(signal) {
