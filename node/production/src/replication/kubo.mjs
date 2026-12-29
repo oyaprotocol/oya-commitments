@@ -65,17 +65,20 @@ export function replicaKubo({ ipfs, requestTimeoutMs }, localPeerId, directory) 
             const digest = rawCidDigest(assertCanonicalCid(cid, 'cid'));
             if (!digest) throw new Error('Expected raw CID');
             if (!await samePeer(signal)) return 'identity_mismatch';
-            if (!await pinned(cid, signal)) {
-                if (!add) return 'pin_missing';
+            let hasPin = await pinned(cid, signal);
+            if (!hasPin && add) {
+                // A replacement daemon can answer the lookup. Check again before writing.
+                if (!await samePeer(signal)) return 'identity_mismatch';
                 const { Pins } = evidenceJson(await read(`pin/add?arg=${cid}&offline=true`, signal));
                 if (!Array.isArray(Pins) || Pins.length !== 1 || Pins[0] !== cid) return 'pin_uncertain';
-                if (!await pinned(cid, signal)) return 'pin_missing';
+                hasPin = await pinned(cid, signal);
             }
+            if (!hasPin) return await samePeer(signal) ? 'pin_missing' : 'identity_mismatch';
             const bytes = await read(`block/get?arg=${cid}&offline=true`, signal,
                 `block was not found locally (offline): ipld: could not find ${cid}`);
+            if (!await samePeer(signal)) return 'identity_mismatch';
             if (bytes === null) return 'block_missing';
             if (createHash('sha256').update(bytes).digest('hex') !== digest) return 'conflict';
-            if (!await samePeer(signal)) return 'identity_mismatch';
             return 'pinned';
         } catch { return 'pin_uncertain'; }
     }
