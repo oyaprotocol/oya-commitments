@@ -125,7 +125,7 @@ Append an existing directory to check `DIRECTORY/CID` instead of `oya-history/CI
 
 ### Verify the author of a saved message
 
-You can verify a signed message offline with the installed node image. Set `CID` to the trusted raw CID and `EXPECTED_AUTHOR` to the agent’s Ethereum address. Obtain both independently of the file. Keep the exact bytes from Kubo in `oya-history/$CID`.
+You can verify a signed message offline with the installed node image. Set `CID` to the trusted raw CID and `EXPECTED_AUTHOR` to the author’s Ethereum address. Obtain both independently of the file. Keep the exact bytes from Kubo in `oya-history/$CID`.
 
 Use an image that includes `--check-message`. Set `OYA_NODE_IMAGE` and `OYA_NODE_PLATFORM` as in [local setup](run-locally.md#1-prepare-the-image-and-private-local-directory). From the directory containing `oya-history/`, mount only that private archive read-only. Keep keys outside it. The first line stops if the directory is a symlink.
 
