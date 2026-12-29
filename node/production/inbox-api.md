@@ -106,7 +106,9 @@ To keep the verified bytes, run from a trusted working directory outside Git con
 node "$VERIFY_LEDGER" log.json evidence.json --save
 ```
 
-`--save` creates a private `oya-history/` directory there and saves the content under its canonical IPFS CID, without an extension. Use `--save DIRECTORY` to select an existing private directory instead. The filesystem must support hard links. Only a `verified` observation saves content, without a second retrieval. The completed file has owner-only permissions and never replaces an existing entry. The command syncs the file before publishing and the parent directory after removing the temporary name. If directory sync fails, the destination may already exist but its persistence is unconfirmed. A local write, sync or cleanup failure reports `stage: save`, `reason: save_failed` (exit 3); inspect the directory before retrying. An interruption can leave a private `.ledger-save-*` temporary file; remove it once the command has stopped.
+`--save` creates a private `oya-history/` directory there and saves the content under its canonical IPFS CID, without an extension. To use `--save DIRECTORY`, choose an existing directory you own with no group or other permissions (for example, `mkdir -m 700 archive`). Pass the directory itself, not a symlink, so you can recheck the same path offline. The filesystem must support hard links.
+
+Only a `verified` observation saves content, without a second retrieval. The completed file has owner-only permissions and never replaces an existing entry. The command syncs the file before publishing and the parent directory after removing the temporary name. If directory sync fails, the destination may already exist but its persistence is unconfirmed. If the command refuses the directory or a write, sync or cleanup fails, it reports `stage: save`, `reason: save_failed` (exit 3). Check the directory path, ownership and permissions before retrying. An interruption can leave a private `.ledger-save-*` temporary file; remove it once the command has stopped.
 
 ### Recheck a saved file offline
 

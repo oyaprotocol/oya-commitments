@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
-import { mkdtemp, writeFile, rm, readFile, readdir, stat, symlink, mkdir } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm, readFile, readdir, stat, symlink, mkdir, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -688,6 +688,30 @@ test('save publishes only complete verified snapshots at a new private filename'
     f.state.receipt = null;
     await check(3, 'receipt_missing');
     assert.deepEqual((await readdir(dir)).sort(), ['record', 'settings']);
+});
+
+test('--save refuses a symlink or shared directory even when the CID is new', async t => {
+    const f = await setup(t);
+    const dir = await mkdtemp(join(tmpdir(), 'oya-evidence-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const record = join(dir, 'record'), config = join(dir, 'settings');
+    await writeFile(record, JSON.stringify(f.record));
+    await writeFile(config, JSON.stringify(f.config));
+    const archive = await mkdtemp(join(dir, 'archive-'));
+    const link = join(dir, 'link');
+    await symlink(archive, link);
+    async function checkRefusal(destination) {
+        const { code, stdout, stderr } = await cli(record, config, false, ['--save', destination], dir);
+        assert.equal(code, 3, stdout + stderr);
+        const report = JSON.parse(stdout);
+        assert.equal(report.stage, 'save');
+        assert.equal(report.reason, 'save_failed');
+        assert.equal(report.checks.content, 'verified');
+        assert.deepEqual(await readdir(archive), []);
+    }
+    await checkRefusal(link);
+    await chmod(archive, 0o750);
+    await checkRefusal(archive);
 });
 
 test('bare --save creates cwd/oya-history and preserves a colliding CID file', async t => {
