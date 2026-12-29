@@ -4,16 +4,20 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { Interface, Wallet, id } from 'ethers';
-import { decodeLedgerEvent, requestEthereumJsonRpc } from '@oyaprotocol/ethereum';
+import { Interface, Wallet, id, toQuantity } from 'ethers';
+import { decodeLedgerEvent } from '@oyaprotocol/ethereum';
 import { verifySignedMessage } from '@oyaprotocol/messages';
 import { logPositions } from '../src/ledger-log-positions.mjs';
 import { receiptBlockCid } from '../src/retrieval-attestation.mjs';
+import { SEPOLIA_DEFAULTS } from '../src/defaults.mjs';
+import { createPeering } from '../src/replication/peers.mjs';
+import { createMyceliumCheck } from '../src/mycelium/check.mjs';
 
 const execute = promisify(execFile);
 const api = '--api=/ip4/127.0.0.1/tcp/5001';
-const roles = ['a', 'b', 'c'];
+const roles = ['a', 'b', 'c', 'd'];
 class FixtureFailure extends Error {}
 let stage = 'prepare isolated Kubo repositories';
 
@@ -49,39 +53,32 @@ async function fixture() {
     return { services, volumes, networks: { default: { internal: true } } };
 }
 
-// One finalized Ethereum block and one Log, in memory. Only the message CID
-// crosses from this fixture to the reader. All content reads go through Kubo.
-async function loggedCid(cid) {
-    const ledger = '0x' + '11'.repeat(20), publisher = '0x' + '22'.repeat(20);
-    const abi = new Interface(['event Log(address indexed node, bytes32 indexed cidKeccak256Hash, string cid)']);
-    const block = { number: '0x1', hash: id('fixture block') };
-    const log = { address: ledger, blockHash: block.hash, blockNumber: block.number, removed: false,
-        transactionHash: id('fixture transaction'), logIndex: '0x0',
-        ...abi.encodeEventLog(abi.getEvent('Log'), [publisher, id(cid), cid]) };
-    const rpc = async (method, params) => (await requestEthereumJsonRpc({
-        config: { url: 'https://fixture.invalid', headers: {}, timeoutMs: 1000, maxRetries: 0, retryDelayMs: 0 },
-        method, params, fetch: async (_, request) => {
-            const call = JSON.parse(request.body);
-            if (call.method === 'eth_getBlockByNumber') assert.deepEqual(call.params, ['finalized', false]);
-            else {
-                assert.equal(call.method, 'eth_getLogs');
-                assert.deepEqual(call.params, [{ address: ledger, fromBlock: block.number, toBlock: block.number }]);
-            }
-            return Response.json({ jsonrpc: '2.0', id: call.id, result: call.method === 'eth_getLogs' ? [log] : block });
-        },
-    })).result;
-    const head = await rpc('eth_getBlockByNumber', ['finalized', false]);
-    const logs = await rpc('eth_getLogs', [{ address: ledger, fromBlock: head.number, toBlock: head.number }]);
-    assert.equal(logPositions(logs, 1, 1, ledger).length, 1);
-    assert.equal(logs[0].blockHash, head.hash);
-    const event = decodeLedgerEvent(logs[0], ledger);
-    assert.equal(event.node, publisher);
-    return event.cid;
+const evidence = { ...SEPOLIA_DEFAULTS, requestTimeoutMs: 20000,
+    rpcUrl: 'http://127.0.0.1:9509/rpc', ipfsUrl: 'http://127.0.0.1:9509' };
+function entry({ peer }, n) {
+    return { nodeAddress: '0x' + String(n).repeat(40), url: `https://peer${n}.example/v1/jobs`,
+        kubo: { peerId: peer, addrs: [`/ip4/11.22.33.${n}/tcp/4001`] } };
 }
 
-async function message(kind) {
+function finalized(cid, publisher) {
+    const ledger = evidence.ledgerContract;
+    const abi = new Interface(['event Log(address indexed node, bytes32 indexed cidKeccak256Hash, string cid)']);
+    const block = { number: '0x1', hash: id('fixture block'), timestamp: '0x1', transactions: [id('fixture transaction')] };
+    const position = { blockHash: block.hash, blockNumber: block.number,
+        transactionHash: block.transactions[0], transactionIndex: '0x0' };
+    const log = { ...position, address: ledger, removed: false, logIndex: '0x0',
+        ...abi.encodeEventLog(abi.getEvent('Log'), [publisher, id(cid), cid]) };
+    const receipt = { ...position, from: publisher, to: ledger, contractAddress: null, status: '0x1', gasUsed: '0x8000',
+        cumulativeGasUsed: '0x8000', logsBloom: '0x' + '00'.repeat(256), logs: [log] };
+    return { eth_chainId: toQuantity(evidence.chainId), eth_getBlockByNumber: block,
+        eth_getTransactionReceipt: receipt, eth_getLogs: [log] };
+}
+
+async function message(publisher) {
     const author = Wallet.createRandom();
-    const text = `Oya replication ${kind} ${randomUUID()}`;
+    const roster = [publisher, { nodeAddress: author.address, url: 'https://sender.example/v1/jobs', mycelium: true }];
+    const text = publisher ? createMyceliumCheck({ day: '2026-12-01', roster, sender: author.address,
+        settings: evidence }).signals[0].text : `Oya replication control ${randomUUID()}`;
     const bytes = Buffer.from(JSON.stringify({ text, signer: author.address, signature: await author.signMessage(text) }));
     return { bytes, cid: receiptBlockCid(bytes), signer: author.address };
 }
@@ -161,11 +158,94 @@ async function run() {
         assert.equal(receiptBlockCid(bytes), item.cid);
         assert.equal(verifySignedMessage(JSON.parse(bytes)).signer.toLowerCase(), item.signer.toLowerCase());
     }
+    let built = false;
+    const image = `${project}-node`;
+    const stack = await fixture();
+    const configure = () => writeFile(join(directory, 'fixture.json'), JSON.stringify(stack));
+    async function replicate(a, b, publisher, ledger, bytes) {
+        stage = 'start the packaged replica and loopback fixture';
+        const server = await readFile(new URL('./replication-ledger.mjs', import.meta.url), 'utf8');
+        const data = { evidence, ledger, bytes, ip: a.ip, localPeerId: b.peer, publishers: [publisher] };
+        const base = { image, pull_policy: 'never', entrypoint: ['node'], read_only: true, cap_drop: ['ALL'],
+            security_opt: ['no-new-privileges:true'], network_mode: 'service:b' };
+        Object.assign(stack.volumes, { settings: {}, state: {} });
+        stack.services.ledger = { ...base, volumes: ['settings:/home/node'],
+            healthcheck: { interval: '1s', timeout: '3s', retries: 20,
+                test: ['CMD', 'node', '-e', "require('node:net').connect(9509, '127.0.0.1').end()"] },
+            command: ['--input-type=module', '-e', server, JSON.stringify(data)] };
+        stack.services.replica = { ...base, volumes: ['settings:/app/peers:ro', 'state:/home/node'] };
+        await configure();
+        const attach = () => manage('up', '-d', '--no-deps', '--force-recreate', '--wait', '--wait-timeout', '30', 'ledger');
+        async function logs() {
+            const service = await manage('ps', '-q', '--status', 'running', 'ledger');
+            assert.match(service, /^[a-f0-9]{64}$/);
+            return (await docker(['logs', service])).toString().trim().split('\n');
+        }
+        const cli = async (command, limit) => JSON.parse(await manage('run', '--rm', '--no-deps', '-T', 'replica',
+            'src/replication/main.mjs', command, '/app/peers/' + limit, '/home/node/replica'));
+        await attach();
+        stage = 'check that a message over budget waits without a pin or a reported loss';
+        await cli('init', 'small');
+        const small = await cli('once', 'small');
+        assert.partialDeepStrictEqual(small, { events: 1, scan: 'caught_up', peers: { peered: 1 },
+            retention: { counts: { capacity: 1 }, missing: 0, reservedBytes: 0 } });
+        await onlyPeer(b, a);
+        assert.ok(!(await logs()).includes('pin/add'));
+        stage = 'resume with the exact byte allowance';
+        const pinned = { counts: { pinned: 1 }, oldest: null, reservedBytes: bytes };
+        assert.partialDeepStrictEqual(await cli('once', 'exact'), { events: 1, scan: 'caught_up',
+            peers: { peered: 1, connected: 1 }, retention: pinned });
+        await onlyPeer(b, a);
+        const calls = await logs();
+        for (const method of ['eth_getLogs', 'swarm/peering/add', 'pin/add']) {
+            assert.equal(calls.filter(call => call === method).length, 1);
+        }
+        await manage('stop', 'ledger');
+        return async () => {
+            stage = 'reattach to restarted Kubo with A offline';
+            await attach();
+            assert.partialDeepStrictEqual(await cli('once', 'exact'), { events: 1, retention: pinned,
+                peers: { status: 'degraded', connected: 0, peered: 1 } });
+            const calls = await logs();
+            assert.ok(calls.includes('swarm/peering/add'));
+            assert.ok(!calls.some(name => ['eth_getLogs', 'cat', 'pin/add'].includes(name)));
+            await manage('stop', 'ledger');
+        };
+    }
+    // Only the Ledger log and listed routes reach the reader. Route translation
+    // maps the synthetic directory into the internal network, as on B.
+    async function readFromDirectory(c, logs, directory, routes) {
+        assert.equal(logPositions(logs, 1, 1, evidence.ledgerContract).length, 1);
+        const { cid } = decodeLedgerEvent(logs[0], evidence.ledgerContract);
+        createPeering({ directory, peerNodes: directory.map(p => p.nodeAddress), localPeerId: c.peer, evidence });
+        const missed = [];
+        for (const { kubo } of directory) {
+            const peer = { peer: kubo.peerId, ip: routes.get(kubo.addrs[0]) ?? assert.fail('Unlisted route') };
+            await connect(c, peer);
+            await expectMiss(c, cid);
+            try {
+                const bytes = await ipfs(c, ['--timeout=5s', 'block', 'get', cid]);
+                assert.equal(receiptBlockCid(bytes), cid);
+                verifySignedMessage(JSON.parse(bytes));
+                return { bytes, missed };
+            } catch (error) {
+                if (interrupted || error.code !== 1 || error.killed || error.stdout.length ||
+                    error.stderr.toString().trim() !== 'Error: context deadline exceeded') throw error;
+                missed.push(peer.peer);
+                await output(c, 'swarm', 'disconnect', `/p2p/${peer.peer}`);
+            }
+        }
+        throw new FixtureFailure('No selected peer returned the logged message');
+    }
     let network;
     try {
-        await writeFile(join(directory, 'fixture.json'), JSON.stringify(await fixture()));
+        await configure();
         await writeFile(join(directory, 'empty.env'), '');
         console.log(`Starting disposable project ${project}`);
+        stage = 'build the test image';
+        await docker(['build', '-q', '-t', image, fileURLToPath(new URL('..', import.meta.url))], undefined, 300000);
+        built = true;
+        if (interrupted) throw new Error('Interrupted');
         started = true;
         await manage('create', 'a', 'b');
         const [bridge] = JSON.parse(await docker(['network', 'inspect', `${project}_default`]));
@@ -174,28 +254,35 @@ async function run() {
         const a = await up('a'), b = await up('b');
         assert.ok(a.peer !== b.peer);
         stage = 'publish two signed messages and decode the fixture log';
-        const retained = await message('retained'), control = await message('control');
+        const publisher = entry(a, 1);
+        const retained = await message(publisher), control = await message();
         for (const item of [retained, control]) {
             const cid = await ipfs(a, ['block', 'put', '--cid-codec=raw', '--pin'], item.bytes);
             assert.equal(cid.toString().trim(), item.cid);
         }
-        const cid = await loggedCid(retained.cid);
-        assert.equal(cid, retained.cid);
+        const { cid } = retained;
+        const ledger = finalized(cid, publisher.nodeAddress);
         console.log(`Synthetic Ledger block 1: ${cid}, SHA-256 ${createHash('sha256').update(retained.bytes).digest('hex')}`);
-        stage = 'transfer both blocks to B and pin the logged CID';
-        await connect(b, a);
-        for (const item of [retained, control]) {
-            await expectMiss(b, item.cid);
-            await check(b, item);
-        }
-        await output(b, 'pin', 'add', cid);
-        console.log('B → A: verified both messages, pinned only the logged one on B');
+        await expectMiss(b, cid);
+        const reattach = await replicate(a, b, publisher, ledger, retained.bytes.length);
+        await check(b, retained, true);
+        await expectMiss(b, control.cid);
+        await check(b, control);
+        console.log('B → A: one log, capacity pause, restart and one pin after verification');
 
-        stage = 'stop A and restart B with both blocks';
+        stage = 'replace B with A offline and read the last snapshot without Kubo';
         await manage('stop', 'a', 'b');
         assert.equal((await inspect(a.container)).State.Running, false);
+        await manage('rm', '-f', 'b');
+        const saved = JSON.parse(await docker(['run', '--rm', '--pull=never', '--network=none', '--read-only',
+            '--cap-drop=ALL', '--security-opt=no-new-privileges:true', '--entrypoint=node',
+            '--mount', `type=volume,src=${project}_state,dst=/home/node,readonly`, image,
+            '/app/src/replication/main.mjs', 'status', '/home/node/replica']));
+        assert.partialDeepStrictEqual(saved, { running: false,
+            retention: { counts: { pinned: 1 }, reservedBytes: retained.bytes.length } });
         const replica = await up('b');
         assert.ok(replica.peer === b.peer && replica.since !== b.since);
+        assert.notEqual(replica.container, b.container);
         for (const item of [retained, control]) await check(replica, item, true);
         stage = 'collect only the unpinned control and verify the surviving pin offline';
         const removed = await output(replica, 'repo', 'gc', '--quiet');
@@ -203,21 +290,30 @@ async function run() {
         assert.equal(await output(replica, 'pin', 'ls', '--type=recursive', '--quiet', cid), cid);
         await expectMiss(replica, control.cid);
         await check(replica, retained, true);
-        console.log('A offline, B restarted: GC removed the control, pinned bytes verified offline');
+        console.log('A offline, B replaced: status readable without Kubo, control collected, pin verified offline');
 
-        stage = 'confirm cold misses on C with B connected';
+        await reattach();
+        console.log('B: peering restored, A disconnected, no replay, download or new pin');
+        stage = 'start a fresh reader and a reachable peer without the message';
         const c = await up('c');
-        assert.ok(c.peer !== a.peer && c.peer !== b.peer);
-        await connect(c, replica);
-        await expectMiss(c, cid);
+        const d = await up('d');
+        assert.equal(new Set([a.peer, b.peer, c.peer, d.peer]).size, 4);
+        await expectMiss(d, cid);
+        const candidates = [entry(d, 2), entry(replica, 3)];
+        const routes = new Map([[candidates[0].kubo.addrs[0], d.ip], [candidates[1].kubo.addrs[0], replica.ip]]);
+        stage = 'retrieve from the directory without a holder hint';
+        const result = await readFromDirectory(c, ledger.eth_getLogs, candidates, routes);
+        assert.deepEqual(result, { bytes: retained.bytes, missed: [d.peer] });
+        await expectMiss(d, cid);
+        await onlyPeer(c, replica);
+        console.log('C: first peer timed out, second returned the exact signed signal');
         await expectMiss(c, control.cid);
         // A timeout alone is inconclusive. GC and B's offline miss above establish removal.
         stage = 'confirm C cannot read the collected control';
         await expectMiss(c, control.cid, true);
         await expectMiss(c, control.cid);
         await onlyPeer(c, replica);
-        stage = 'retrieve and authenticate the logged bytes from B';
-        await check(c, retained);
+        stage = 'check the signed bytes offline after the independent read';
         await check(c, retained, true);
         await onlyPeer(c, replica);
         assert.equal((await inspect(a.container)).State.Running, false);
@@ -230,6 +326,7 @@ async function run() {
                 throw new Error('Cleanup failed');
             }
         }
+        if (built) await docker(['image', 'rm', image]);
         await rm(directory, { recursive: true, force: true });
         process.off('SIGINT', interrupt);
         process.off('SIGTERM', interrupt);

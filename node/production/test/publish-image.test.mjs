@@ -193,7 +193,7 @@ test('runtime image allowlist includes health checks, the Ledger verifier and th
     for (const path of ['src/defaults.mjs', 'src/public-settings.mjs', 'src/health.mjs', 'src/is-main.mjs', 'src/ledger-log-positions.mjs',
         'src/verify-ledger.mjs', 'src/ledger-evidence.mjs',
         'src/mycelium/', 'src/mycelium/check.mjs', 'src/mycelium/worker.mjs', 'src/mycelium/days.mjs', 'src/mycelium/journal.mjs',
-        'src/mycelium/runtime-error.mjs', 'peers/testnet-directory.json']) {
+        'src/mycelium/runtime-error.mjs', 'src/replication/', 'src/replication/*.mjs', 'peers/testnet-directory.json']) {
         assert.ok(rules.includes(`!${path}`), `${path} must be shipped to the runtime image`);
     }
 });

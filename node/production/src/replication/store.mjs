@@ -1,4 +1,4 @@
-import { closeSync, lstatSync, openSync, readdirSync } from 'node:fs';
+import { closeSync, lstatSync, mkdirSync, openSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { SEPOLIA_DEFAULTS } from '../defaults.mjs';
@@ -9,6 +9,8 @@ import { createReplica } from './replicate.mjs';
 import { retention, upgradeRetention, validateBudget } from './retention.mjs';
 
 function privateFile(directory, create) {
+    if (![true, false, 'new-directory'].includes(create)) throw new Error('Invalid replica creation mode');
+    if (create === 'new-directory') mkdirSync(directory, { mode: 0o700 });
     const dir = lstatSync(directory);
     if (!dir.isDirectory() || dir.uid !== process.getuid() || (dir.mode & 0o777) !== 0o700) {
         throw new Error('Expected an owned mode-0700 replica directory');

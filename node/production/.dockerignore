@@ -29,6 +29,8 @@ src/**
 !src/inbox/
 !src/inbox/*.mjs
 !src/inbox/schema.sql
+!src/replication/
+!src/replication/*.mjs
 !src/peers/
 !src/peers/config.mjs
 !src/peers/send.mjs
