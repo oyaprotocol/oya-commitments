@@ -37,6 +37,7 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
     - [x] 2026-12-28 23:04Z — M4 transfer: tested indirect pin recovery and size-only capacity checks with Kubo 0.43.2.
     - [x] 2026-12-29 00:04Z — Integrated the M3 scanner with the M4 branch. All 825 production tests passed on Node 26.12.1.
     - [x] 2026-12-29 18:49Z — Connected the M3 journal to the merged transfer module from #351. Tested upgrade, restart, capacity and daily repair.
+    - [x] 2026-12-29 19:14Z — M4: verified first setup can retry after an invalid byte limit.
 - [ ] M5 — Package the service, document operation and pass the outage and recovery tests.
 
 ## Surprises & Discoveries
@@ -74,9 +75,11 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - 2026-12-29, Oya Gardener — Audit the hosted peer directly. Home and hosted pins can diverge after publication, so a local read at home cannot establish hosted retention.
 - 2026-12-29, Oya Gardener — Report download pauses separately from refused reservations. Inbox pins can fill the shared repository even when the replica has budget left.
 
+- 2026-12-29, Oya Gardener — Validate the byte limit before creating the journal. Rolling back the schema left an empty file that blocked the next setup attempt.
+
 ## Outcomes & Retrospective
 
-M4 journal (`kubo-replica-journal-v1`): 45 replication tests and all 840 production tests passed on Node 24.22.2. The M1 outage test passed separately. In an isolated service prototype I stopped the writer just before and just after Kubo accepted a pin. Both restarts kept one charge. Only the first needed another download. Packaging the service remains M5.
+M4 journal (`kubo-replica-journal-v1`): 46 replication tests and all 841 production tests passed on Node 24.22.2. The M1 outage test passed separately. In an isolated service prototype I stopped the writer just before and just after Kubo accepted a pin. Both restarts kept one charge. Only the first needed another download. Packaging the service remains M5.
 
 The indirect pin regression failed with `pin_uncertain` before the fix. All 811 production tests passed on Node.js 26.12.1 after the fix.
 
@@ -163,7 +166,7 @@ Retry timeouts, absent providers and uncertain writes with bounded exponential b
 
 #### Resume work and locate a missing copy
 
-Use `openReplicationStore(directory, settings, { create: false })` to resume. For first setup only, use an empty private directory and omit the third argument. Before upgrading, check the hosted Kubo peer ID even with no peers selected. Set a positive `maxPinnedBytes` in the scanner settings to enable `src/replication/retention.mjs`. Leaving it out keeps version 1 in scan-only mode.
+Use `openReplicationStore(directory, settings, { create: false })` to resume. For first setup only, use an empty private directory and omit the third argument. Before upgrading, check the hosted Kubo peer ID even with no peers selected. Set `maxPinnedBytes` to a positive safe integer in the scanner settings to enable `src/replication/retention.mjs`. Leaving it out keeps version 1 in scan-only mode.
 
 Call `scan(signal)` and check the result before running `processOne(signal)` serially. Stop on a journal error, identity mismatch or conflicting history. In particular, reconcile `transaction_block_conflict` with a trusted provider before retrying. An ordinary `event_limit` wait still permits existing repairs. `processOne` returns `idle` when nothing can run yet. Close the store after outstanding calls finish.
 
@@ -187,7 +190,7 @@ A read records access at a point in time, as discussed in [Q031](../docs/gardene
 
 ## Next feature — candidate when capacity permits
 
-`kubo-replica-service-v1` (M5): let an operator run the journal and inspect gaps without opening it a second time. Build `src/replication/main.mjs`, update the image allowlist and extend the M1 harness (about 540 changed lines including tests). Use the M4 store and approved peering. Test exclusive ownership, offline status, shutdown during an identity recheck, missing state and the cold-reader scenario below. Keep the Kubo API private and the signer out of the service. Separate first setup from resume so an empty volume stops a returning writer.
+`kubo-replica-service-v1` (M5): let an operator run the journal and inspect gaps without opening it a second time. Build `src/replication/main.mjs`, update the image allowlist and extend the M1 harness (at most 527 changed lines including tests). Use the M4 store and approved peering. Test exclusive ownership, offline status, shutdown during an identity recheck, missing state and the cold-reader scenario below. Keep the Kubo API private and the signer out of the service. Separate first setup from resume so an empty volume stops a returning writer.
 
 ## Concrete Steps
 

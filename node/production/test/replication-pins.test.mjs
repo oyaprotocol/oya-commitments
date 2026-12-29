@@ -69,6 +69,14 @@ function fixture(t) {
     return state;
 }
 
+test('retry first setup in the same directory after correcting the replica budget', t => {
+    const directory = mkdtempSync(join(tmpdir(), 'replica-budget-'));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const config = { evidence, localPeerId, publishers: [publisher], startBlock: 2, maxEvents: 10 };
+    assert.throws(() => openReplicationStore(directory, { ...config, maxPinnedBytes: 0 }), /Invalid replica budget/);
+    openReplicationStore(directory, { ...config, maxPinnedBytes: bytes.length }).close();
+});
+
 test('recover a lost pin reply after upgrade and distinguish a missing pin from a missing Ledger block', async t => {
     const f = fixture(t);
     const directory = mkdtempSync(join(tmpdir(), 'replica-upgrade-'));

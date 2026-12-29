@@ -22,10 +22,14 @@ export function upgradeRetention(db, identity) {
     db.prepare('UPDATE cursor SET identity = ?').run(identity);
 }
 
+export function validateBudget(maxPinnedBytes) {
+    if (!Number.isSafeInteger(maxPinnedBytes) || maxPinnedBytes < 1) throw new Error('Invalid replica budget');
+}
+
 // The scanner holds the exclusive journal lock. One event owns each reservation.
 // Other verified events link to it, without asserting another successful read.
 export function retention(db, replica, maxPinnedBytes) {
-    if (!Number.isSafeInteger(maxPinnedBytes) || maxPinnedBytes < 1) throw new Error('Invalid replica budget');
+    validateBudget(maxPinnedBytes);
     const prepare = sql => db.prepare(sql);
     const owner = prepare('SELECT charged FROM events WHERE cid = ? AND charged IS NOT NULL');
     const conflict = prepare("SELECT 1 FROM events WHERE cid = ? AND state = 'conflict' LIMIT 1");

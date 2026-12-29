@@ -6,7 +6,7 @@ import { ledgerEvidenceSettings } from '../ledger-evidence.mjs';
 import { publicAddress } from '../public-settings.mjs';
 import { scanPage, ScanPause } from './scan.mjs';
 import { createReplica } from './replicate.mjs';
-import { retention, upgradeRetention } from './retention.mjs';
+import { retention, upgradeRetention, validateBudget } from './retention.mjs';
 
 function privateFile(directory, create) {
     const dir = lstatSync(directory);
@@ -35,6 +35,7 @@ export function openReplicationStore(directory, settings, { create = true } = {}
     if (new Set(addresses).size !== addresses.length) throw new Error('Duplicate publisher');
     const identityFor = version => JSON.stringify({ version, chainId, ledgerContract, startBlock, localPeerId, addresses });
     const identity = identityFor(1);
+    if (maxPinnedBytes !== undefined) validateBudget(maxPinnedBytes);
     const replica = maxPinnedBytes === undefined ? null : createReplica({ evidence, localPeerId,
         publishers: addresses, directory: resolve(directory) });
     const { path, created } = privateFile(resolve(directory), create);
