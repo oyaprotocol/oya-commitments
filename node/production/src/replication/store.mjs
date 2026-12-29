@@ -5,14 +5,16 @@ import { SEPOLIA_DEFAULTS } from '../defaults.mjs';
 import { ledgerEvidenceSettings } from '../ledger-evidence.mjs';
 import { publicAddress } from '../public-settings.mjs';
 import { scanPage, ScanPause } from './scan.mjs';
+import { createReplica } from './replicate.mjs';
+import { retention, upgradeRetention, validateBudget } from './retention.mjs';
 
-function privateFile(directory) {
+function privateFile(directory, create) {
     const dir = lstatSync(directory);
     if (!dir.isDirectory() || dir.uid !== process.getuid() || (dir.mode & 0o777) !== 0o700) {
         throw new Error('Expected an owned mode-0700 replica directory');
     }
     const path = join(directory, 'replica.sqlite');
-    const created = !readdirSync(directory).length;
+    const created = create && !readdirSync(directory).length;
     if (created) closeSync(openSync(path, 'wx', 0o600));
     const file = lstatSync(path);
     if (!file.isFile() || file.nlink !== 1 || file.uid !== process.getuid() || (file.mode & 0o777) !== 0o600) {
@@ -21,7 +23,8 @@ function privateFile(directory) {
     return { path, created };
 }
 
-export function openReplicationStore(directory, { evidence, startBlock, maxEvents, localPeerId, publishers }) {
+export function openReplicationStore(directory, settings, { create = true } = {}) {
+    const { evidence, startBlock, maxEvents, localPeerId, publishers, maxPinnedBytes } = settings;
     const config = ledgerEvidenceSettings(evidence);
     const { chainId, ledgerContract } = config;
     if (chainId !== SEPOLIA_DEFAULTS.chainId || ledgerContract !== publicAddress(SEPOLIA_DEFAULTS.ledgerContract) ||
@@ -30,8 +33,12 @@ export function openReplicationStore(directory, { evidence, startBlock, maxEvent
         !Array.isArray(publishers) || publishers.length > 1000) throw new Error('Invalid replica settings');
     const addresses = publishers.map(publicAddress).sort();
     if (new Set(addresses).size !== addresses.length) throw new Error('Duplicate publisher');
-    const identity = JSON.stringify({ version: 1, chainId, ledgerContract, startBlock, localPeerId, addresses });
-    const { path, created } = privateFile(resolve(directory));
+    const identityFor = version => JSON.stringify({ version, chainId, ledgerContract, startBlock, localPeerId, addresses });
+    const identity = identityFor(1);
+    if (maxPinnedBytes !== undefined) validateBudget(maxPinnedBytes);
+    const replica = maxPinnedBytes === undefined ? null : createReplica({ evidence, localPeerId,
+        publishers: addresses, directory: resolve(directory) });
+    const { path, created } = privateFile(resolve(directory), create);
     const db = new DatabaseSync(path);
     const prepare = sql => db.prepare(sql);
     try {
@@ -45,7 +52,13 @@ export function openReplicationStore(directory, { evidence, startBlock, maxEvent
             prepare('INSERT INTO cursor (identity, nextBlock) VALUES (?, ?)').run(identity, startBlock);
         }
         const rows = prepare('SELECT * FROM cursor LIMIT 2').all();
-        if (rows.length !== 1 || rows[0].identity !== identity) throw new Error('Replica identity mismatch');
+        if (rows.length !== 1) throw new Error('Replica identity mismatch');
+        if (replica && rows[0].identity === identity) upgradeRetention(db, identityFor(2));
+        else if (rows[0].identity !== identityFor(replica ? 2 : 1)) throw new Error('Replica identity mismatch');
+        const work = replica ? retention(db, replica, maxPinnedBytes) : {};
+        if (prepare(`SELECT 1 FROM events GROUP BY transactionHash HAVING min(block) <> max(block) LIMIT 1`).get()) {
+            throw new Error('Conflicting replica transaction blocks');
+        }
         const { nextBlock, lastHash, finalized, finalizedHash } = rows[0];
         if (nextBlock < startBlock || (nextBlock === startBlock) !== (lastHash === null) ||
             (finalized === null) !== (finalizedHash === null) ||
@@ -53,6 +66,7 @@ export function openReplicationStore(directory, { evidence, startBlock, maxEvent
         db.exec('COMMIT');
         const cursor = prepare('SELECT nextBlock, lastHash, finalized, finalizedHash FROM cursor');
         const count = prepare('SELECT count(*) AS total FROM events');
+        const prior = prepare('SELECT block FROM events WHERE transactionHash = ? LIMIT 1');
         const record = prepare('INSERT INTO events (transactionHash, logIndex, block, blockHash) VALUES (?, ?, ?, ?)');
         const advance = prepare('UPDATE cursor SET nextBlock = ?, lastHash = ? WHERE nextBlock = ?');
         const pending = prepare(`SELECT transactionHash, logIndex, block, blockHash FROM events
@@ -65,6 +79,13 @@ export function openReplicationStore(directory, { evidence, startBlock, maxEvent
             prepare('UPDATE cursor SET finalized = ?, finalizedHash = ?').run(head, hash);
         }
         function commit(from, to, hash, positions) {
+            // A capacity pause allows repairs to continue. Conflicting history must stop them.
+            const heights = new Map();
+            for (const { transactionHash, block } of positions) {
+                const seen = heights.get(transactionHash) ?? prior.get(transactionHash)?.block;
+                if (seen !== undefined && seen !== block) throw new ScanPause('transaction_block_conflict');
+                heights.set(transactionHash, block);
+            }
             if (positions.length > maxEvents - count.get().total) throw new ScanPause('event_limit');
             db.exec('BEGIN IMMEDIATE');
             try {
@@ -92,7 +113,7 @@ export function openReplicationStore(directory, { evidence, startBlock, maxEvent
                 return { ...progress(), status: 'paused', reason };
             } finally { busy = false; }
         }
-        return { scan, progress, pendingBatch: () => pending.all(), close: () => db.close() };
+        return { ...work, scan, progress, pendingBatch: () => pending.all(), close: () => db.close() };
     } catch (error) {
         db.close();
         throw error;

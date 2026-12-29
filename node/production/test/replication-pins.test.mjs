@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { tmpdir } from 'node:os';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { openReplicationStore } from '../src/replication/store.mjs';
 import { Interface, Wallet, id, toQuantity } from 'ethers';
 import { SEPOLIA_DEFAULTS } from '../src/defaults.mjs';
 import { receiptBlockCid } from '../src/retrieval-attestation.mjs';
@@ -39,7 +42,7 @@ function fixture(t) {
             const receipt = { ...location, from: other, to: other, contractAddress: null, status: '0x1',
                 gasUsed: '0x8000', cumulativeGasUsed: '0x8000', logsBloom: '0x' + '00'.repeat(256), logs: [log] };
             const results = { eth_chainId: toQuantity(evidence.chainId), eth_getTransactionReceipt: receipt,
-                eth_getBlockByNumber: block };
+                eth_getBlockByNumber: state.block, eth_getLogs: [log] };
             return Response.json({ jsonrpc: '2.0', id: request.id, result: results[request.method] });
         }
         const route = url.slice(evidence.ipfsUrl.length + '/api/v0/'.length);
@@ -66,6 +69,57 @@ function fixture(t) {
     });
     return state;
 }
+
+test('retry first setup in the same directory after correcting the replica budget', t => {
+    const directory = mkdtempSync(join(tmpdir(), 'replica-budget-'));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const config = { evidence, localPeerId, publishers: [publisher], startBlock: 2, maxEvents: 10 };
+    assert.throws(() => openReplicationStore(directory, { ...config, maxPinnedBytes: 0 }), /Invalid replica budget/);
+    openReplicationStore(directory, { ...config, maxPinnedBytes: bytes.length }).close();
+});
+
+test('recover a lost pin reply after upgrade and distinguish a missing pin from a missing Ledger block', async t => {
+    const f = fixture(t);
+    const directory = mkdtempSync(join(tmpdir(), 'replica-upgrade-'));
+    const config = { evidence, localPeerId, publishers: [publisher], startBlock: 2, maxEvents: 10 };
+    const withBudget = { ...config, maxPinnedBytes: bytes.length };
+    let store = openReplicationStore(directory, config);
+    t.after(() => {
+        store?.close();
+        rmSync(directory, { recursive: true });
+    });
+    const initial = await store.scan();
+    assert.equal(initial.status, 'caught_up', initial.reason);
+    assert.deepEqual(store.pendingBatch().map(row => ({ ...row })), [position]);
+    store.close();
+    store = null;
+    assert.throws(() => openReplicationStore(directory, { ...withBudget, maxPinnedBytes: 0 }), /budget/);
+    store = openReplicationStore(directory, config);
+    assert.equal(store.progress().nextBlock, 3);
+    store.close();
+    store = openReplicationStore(directory, withBudget);
+    f.lost = true;
+    assert.equal((await store.processOne()).status, 'pin_pending');
+    assert.equal(writes(f).length, 1);
+    store.close();
+    store = null;
+    assert.throws(() => openReplicationStore(directory, config), /identity/);
+    assert.throws(() => openReplicationStore(directory, { ...withBudget, localPeerId: 'HomePeer' }), /identity/);
+    let now = Date.now() + 30_000;
+    t.mock.method(Date, 'now', () => now);
+    store = openReplicationStore(directory, withBudget);
+    f.calls.length = 0;
+    assert.equal((await store.processOne()).status, 'pinned');
+    assert.deepEqual(f.calls, ['id', `pin/ls?arg=${cid}&offline=true`, `block/get?arg=${cid}&offline=true`, 'id']);
+    assert.equal(store.retentionStatus().reservedBytes, bytes.length);
+    assert.equal(store.progress().nextBlock, 3);
+
+    now += 86_400_000;
+    f.pin = null;
+    f.block = null;
+    assert.equal((await store.processOne()).reason, 'ledger_block_missing');
+    assert.equal(store.retentionStatus().oldest.missing, 'pin_missing');
+});
 
 test('two publishers at one height require a distinct pre-fetch decision', async t => {
     const f = fixture(t);

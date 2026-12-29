@@ -26,21 +26,24 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
     - [x] 2026-12-28 00:25Z — Resumed an interrupted job against a saved CID and documented when operators must stop migration.
     - [x] 2026-12-28 20:56Z — Isolated home Kubo and verified hosted report publication through the packaged proxy. Keep release work gated on M5.
     - [ ] Recheck in the packaged service with operator settings in M5.
-- [ ] M3 — Discover eligible events and durably record work and gaps.
+- [x] 2026-12-29 18:49Z — M3: discover eligible events and durably record work and gaps.
     - [x] 2026-12-27 01:35Z — Reproduced a two-block discovery failure when each half succeeds.
     - [x] 2026-12-27 01:44Z — M3 scanner (`kubo-finalized-scan-v1`) passed the page, restart and failure tests. Forced exits before and after commit preserved the expected cursor.
     - [x] 2026-12-28 21:56Z — Integrated M2. All 817 production tests passed on Node 26.12.1, including recovery of the pending position and cursor after rejecting both the home identity and a narrower publisher set.
-    - [ ] Check each pending position’s eligibility and surface transfer gaps in M4–M5.
-- [ ] M4 — Verify, pin, audit and repair signed messages under a storage budget.
+    - [x] 2026-12-29 18:49Z — Check each event separately. Report unresolved positions through `retentionStatus()`.
+- [x] 2026-12-29 18:49Z — M4: verify, pin, audit and repair signed messages under a storage budget.
     - [x] 2026-12-27 20:38Z — Checked the difference between a local block and a pin on Kubo 0.43.0. The 223 baseline tests passed.
     - [x] 2026-12-27 20:47Z — M4 transfer (`kubo-verified-replica-v1`): verified one event, recovered a lost pin reply and repaired a removed copy in an isolated fixture.
     - [x] 2026-12-28 23:04Z — M4 transfer: tested indirect pin recovery and size-only capacity checks with Kubo 0.43.2.
     - [x] 2026-12-29 00:04Z — Integrated the M3 scanner with the M4 branch. All 825 production tests passed on Node 26.12.1.
-    - [ ] Connect reservations, retries and daily repair to the M3 journal.
+    - [x] 2026-12-29 18:49Z — Connected the M3 journal to the merged transfer module from #351. Tested upgrade, restart, capacity and daily repair.
+    - [x] 2026-12-29 19:14Z — M4: verified first setup can retry after an invalid byte limit.
 - [ ] M5 — Package the service, document operation and pass the outage and recovery tests.
 
 ## Surprises & Discoveries
 
+- `block_missing` could mean either a missing Ledger header or an offline Kubo miss. A failed Ledger lookup now reports `ledger_block_missing` and preserves the last confirmed local gap.
+- A page exceeding the event limit could hide one transaction at two block heights. Check the full bounded reply against itself and saved history before reporting a capacity wait.
 - A single-CID lookup on Kubo 0.43.2 returned `indirect through <parent CID>` for a raw file wrapped in a pinned directory. An offline pin of the file changed the result to `recursive`.
 - During backfill the finalized head can retreat while remaining far ahead of the scan. A fixture moved the head from 2,000 to 1,999 with the scan only at 1,026. The journal remembers both heights and hashes.
 
@@ -54,6 +57,8 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 
 ## Decision Log
 
+- 2026-12-29, Oya Gardener — Commit the reservation before pinning. After interruption, check the pin and bytes offline first. Repeating the download would waste bandwidth and could obscure which data survived.
+- 2026-12-29, Oya Gardener — Save whose turn comes next among new events, retries, audits and storage waits. Raising the limit must not put every deferred message ahead of a due repair.
 - 2026-12-22, Codex — Use the existing Ledger as the index and public IPFS for transfer. Every opt-in node can replicate, including nodes without the Mycelium sender role. Readers need no account, signing key, paid pinning service or additional Ledger write.
 - 2026-12-22, Codex — Start with bounded, ordinary signed messages logged by registered publishers. The Ledger accepts arbitrary strings and has no fee gate. This is a local testnet policy. [Q022](../docs/gardener-dialogue.md#q022) and [Q033](../docs/gardener-dialogue.md#q033) describe future fee and availability requirements. Neither is settled protocol policy.
 - 2026-12-22, Codex — Scan finalized history from an explicit start block and show gaps separately. This favors recoverable history over immediate copying. Publishers must keep serving through finalization and transfer. [Q024](../docs/gardener-dialogue.md#q024) motivates full backfill and [Q030](../docs/gardener-dialogue.md#q030) motivates making omissions visible.
@@ -70,11 +75,15 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - 2026-12-29, Oya Gardener — Audit the hosted peer directly. Home and hosted pins can diverge after publication, so a local read at home cannot establish hosted retention.
 - 2026-12-29, Oya Gardener — Report download pauses separately from refused reservations. Inbox pins can fill the shared repository even when the replica has budget left.
 
+- 2026-12-29, Oya Gardener — Validate the byte limit before creating the journal. Rolling back the schema left an empty file that blocked the next setup attempt.
+
 ## Outcomes & Retrospective
+
+M4 journal (`kubo-replica-journal-v1`): 46 replication tests and all 841 production tests passed on Node 24.22.2. The M1 outage test passed separately. In an isolated service prototype I stopped the writer just before and just after Kubo accepted a pin. Both restarts kept one charge. Only the first needed another download. Packaging the service remains M5.
 
 The indirect pin regression failed with `pin_uncertain` before the fix. All 811 production tests passed on Node.js 26.12.1 after the fix.
 
-The M4 transfer module can verify, pin and audit a single message. On Node.js 24.24.0 all 792 production tests passed. In a local variant of M1 I dropped a successful pin reply. A new process confirmed the copy with zero downloads and zero writes. I then removed the fixture pin and collected the block. A fresh verification repaired it. After A stopped and B restarted, C retrieved the message but not the control. This used a test reservation callback. The durable reservation and retry queue still need the M3 journal.
+The M4 transfer module can verify, pin and audit a single message. On Node.js 24.24.0 all 792 production tests passed. In a local variant of M1 I dropped a successful pin reply. A new process confirmed the copy with zero downloads and zero writes. I then removed the fixture pin and collected the block. A fresh verification repaired it. After A stopped and B restarted, C retrieved the message but not the control. This used a test reservation callback. The journal tests above now exercise the durable callback.
 
 M3: 20 scanner and discovery tests and all 798 production tests passed on Node 24.24.0. I killed a disposable scanner immediately before and after SQLite committed block 3 with 40 synthetic events. Before commit, reopening showed zero events and next block 3. One retry recorded all 40. After commit, reopening showed 40 and next block 4 without replay. The committed test aborts the cursor update after insertion to exercise rollback deterministically.
 
@@ -137,9 +146,9 @@ Keep the closed state directory on rollback. Earlier one-shot tools ignore it. T
 
 Use the private loopback API of the replica you intend to measure. Set `localPeerId` to that peer’s trusted ID. A pin on the offline home node cannot confirm a hosted copy. For a cloud replica, run the transfer process beside the hosted Kubo. A successful inbox publication confirms retention at publication time. It does not show that the replica scanned the Ledger or still has those bytes today.
 
-Call `createReplica({ evidence, localPeerId, publishers, directory })` in `src/replication/replicate.mjs` with the journal’s trusted publisher list, peer ID and state directory. Pass the same complete set of registered publishers to the store and transfer module. Selecting fewer peers must not narrow eligibility. `copy(position, reserve, signal)` takes one M3 position. The caller must commit the reservation in step 1 before `reserve(cid, byteCount)` returns true. False means capacity is exhausted. A thrown journal error stops the caller. On an uncertain write call `audit(cid, signal)` first. Only `pinned` confirms a local pin and matching offline bytes. Keep the reservation on any other result. Quarantine `conflict` and investigate `identity_mismatch` before continuing.
+Call `createReplica({ evidence, localPeerId, publishers, directory })` in `src/replication/replicate.mjs` with the journal’s trusted publisher list, peer ID and state directory. Pass the same complete set of registered publishers to the store and transfer module. Selecting fewer peers must not narrow eligibility. `copy(position, reserve, signal)` takes one M3 position. The caller must commit the reservation in step 1 before `reserve(cid, byteCount)` returns true. False prevents a write. The journal distinguishes a shared reservation, a capacity wait and a conflict. A thrown journal error stops the caller. On an uncertain write call `audit(cid, signal)` first. Only `pinned` confirms a local pin and matching offline bytes. Keep the reservation on any other result. Quarantine `conflict` and investigate `identity_mismatch` before continuing.
 
-Run `node --test node/production/test/replication-pins.test.mjs` from the repository root. Expect eight tests to pass with synthetic receipts and Kubo responses. The source module requires a trusted loopback Kubo API. Kubo can advertise pins publicly. Before fetching, require at least 128 KiB free on the journal filesystem and at least 128 KiB between Kubo’s `RepoSize` and `StorageMax`. The latter is a garbage collection threshold, not a measure of free disk space.
+Run `node --test node/production/test/replication-pins.test.mjs` from the repository root. Expect nine tests to pass with synthetic receipts and Kubo responses. The source module requires a trusted loopback Kubo API. Kubo can advertise pins publicly. Before fetching, require at least 128 KiB free on the journal filesystem and at least 128 KiB between Kubo’s `RepoSize` and `StorageMax`. The latter is a garbage collection threshold, not a measure of free disk space.
 
 `verifyLedgerSnapshot` supplies the publisher, block hash and transaction at the receipt index to the pre-fetch check. Compare these with the scanned transaction, height and block hash. Before fetching, apply one eligibility check to the authenticated event: on testnet, is its publisher registered? Keep that check separate so mainnet can instead verify payment for this log. Decide eligibility per event, not per CID. Require a canonical CIDv1 raw block with a 32-byte SHA-256 digest before traversal. Retain each eligible event position but share one reservation and pin per verified CID. Classify malformed claims, ineligible events, batches and unsupported formats separately from missing bytes.
 
@@ -154,6 +163,16 @@ The journal owns step 1. `src/replication/kubo.mjs` handles steps 2 and 3. Keep 
 **Daily audit and repair.** Check the oldest verified copies first on a rolling daily schedule. Repeat the pin and offline read checks from step 3. If a pin or block is missing, requeue the original event and reuse its reservation. Quarantine conflicting bytes and report the discrepancy. Never overwrite a conflicting archive or automatically unpin data.
 
 Retry timeouts, absent providers and uncertain writes with bounded exponential backoff from 30 seconds to one hour, using persistent due times. Recheck chain evidence and policy before each new fetch. Alternate first attempts with due retries and audits so a gap cannot starve new work. Record deterministic invalid content as rejected. Treat RPC inconsistency as a verification gap. Deduplicate storage by CID only after verifying each event's eligibility.
+
+#### Resume work and locate a missing copy
+
+Use `openReplicationStore(directory, settings, { create: false })` to resume. For first setup only, use an empty private directory and omit the third argument. Before upgrading, check the hosted Kubo peer ID even with no peers selected. Set `maxPinnedBytes` to a positive safe integer in the scanner settings to enable `src/replication/retention.mjs`. Leaving it out keeps version 1 in scan-only mode.
+
+Call `scan(signal)` and check the result before running `processOne(signal)` serially. Stop on a journal error, identity mismatch or conflicting history. In particular, reconcile `transaction_block_conflict` with a trusted provider before retrying. An ordinary `event_limit` wait still permits existing repairs. `processOne` returns `idle` when nothing can run yet. Close the store after outstanding calls finish.
+
+Read `retentionStatus()` while holding the journal. `reservedBytes` includes uncertain and quarantined pins. `counts.pinned` counts unique copies at last verification. `linked` events share a reservation. `auditsDue` counts overdue checks, not missing messages. `lastAudit` is the latest attempt in Unix milliseconds, including inconclusive checks. On `conflict`, the replica stops retrying and keeps the reservation. Later eligible events for the same CID also end in `conflict` without another pin request.
+
+`oldest` may be a storage wait. `oldestMissing` identifies the first confirmed gap by block and log index, or is null. Compare `missing` on that event (last confirmed absence) with `reason` (latest failure). A missing pin does not establish loss of the bytes. `lowSpace` and `capacityUnknown` count pauses before download. `spaceRetryDue` gives their earliest retry time in Unix milliseconds. A `capacity` wait instead needs room in the replica’s own byte budget.
 
 ### M5. Operate and observe an independent replica
 
@@ -171,7 +190,7 @@ A read records access at a point in time, as discussed in [Q031](../docs/gardene
 
 ## Next feature — candidate when capacity permits
 
-`kubo-replica-journal-v1` (remaining M4): connect `src/replication/store.mjs` to `replicate.mjs` and extend `test/replication-pins.test.mjs` (estimated 500–650 changed lines). Let operators restart without charging twice. Test capacity and repair, including a crash after pinning, fair retries and daily audits. Upgrade pending positions transactionally. Require the old reader to stop at the new journal version. Keep a closed backup and preserve existing pins.
+`kubo-replica-service-v1` (M5): let an operator run the journal and inspect gaps without opening it a second time. Build `src/replication/main.mjs`, update the image allowlist and extend the M1 harness (at most 527 changed lines including tests). Use the M4 store and approved peering. Test exclusive ownership, offline status, shutdown during an identity recheck, missing state and the cold-reader scenario below. Keep the Kubo API private and the signer out of the service. Separate first setup from resume so an empty volume stops a returning writer.
 
 ## Concrete Steps
 
@@ -184,11 +203,13 @@ Run M1 with Linux containers and Docker Compose. The script prints its disposabl
 
     npm --prefix node/production run test:replication
 
-The remaining tests named for replication are implementation targets. Run each as it lands and repeat the full set before release review.
+Run the replication tests below. Add the runtime test in M5 before release review.
 
     node --test node/production/test/replication-peers.test.mjs node/production/test/peer-directory.test.mjs
     node --test node/production/test/replication-scan.test.mjs node/production/test/discover-ledger.test.mjs
     node --test node/production/test/replication-pins.test.mjs node/production/test/ledger-evidence.test.mjs
+    node --test node/production/test/replication-retention.test.mjs
+    # M5, once the service lands:
     node --test node/production/test/replication-runtime.test.mjs node/production/test/publish-image.test.mjs
     npm --prefix node/production test
     git diff --check
@@ -210,6 +231,10 @@ Before implementation handoff, review the complete diff and generated fixtures f
 ## Idempotence and Recovery
 
 M1 creates a new project on every run. It removes the containers, network and volumes on exit, including a handled interruption. After a hard kill, match the printed project name to its temporary directory and inspect `fixture.json`. From that directory run `docker compose -p PROJECT --env-file empty.env -f fixture.json down --volumes` with only that exact project name.
+
+Back up the closed journal and stopped Kubo repository together. Opening a matching version 1 journal with `maxPinnedBytes` upgrades it to version 2 in one transaction. It preserves the cursor and pending positions and refuses unexpected event states. Never lower the limit below existing reservations.
+
+If interrupted, preserve the entire stopped directory, including `replica.sqlite-journal`. Check an isolated copy with `{ create: false }` and omit `maxPinnedBytes` to check version 1 without upgrading. A refusal alone does not identify the version. Use the older scanner only after confirming version 1, consistent history and no later transfers. After commit it refuses version 2. Resume with the new reader and matching repository. Never clear a reservation by restoring an older journal.
 
 Keep event progress and CID reservations in the same private database. On restart inspect any `pin_pending` CID locally first. Finish a landed pin after verification or resume its existing reservation. A full budget pauses new admissions and reports the oldest outstanding work. Resume after increasing the approved budget. Persist existing reservations across retries.
 
