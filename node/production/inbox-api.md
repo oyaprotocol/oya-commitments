@@ -129,15 +129,32 @@ Append an existing directory to check `DIRECTORY/CID` instead of `oya-history/CI
 
 ### Verify the author of a saved message
 
-To read an ordinary signed node publication, use a source checkout that includes `--check-message`, with production dependencies installed. Obtain the raw CID and expected author's Ethereum address independently of the file. Keep the original bytes under that CID, as above. From the directory containing `oya-history/`, run:
+You can verify a signed message offline with the installed node image. Set `CID` to the trusted raw CID and `EXPECTED_AUTHOR` to the author’s Ethereum address. Obtain both independently of the file. Keep the exact bytes from Kubo in `oya-history/$CID`.
+
+Use an image that includes `--check-message`. Set `OYA_NODE_IMAGE` and `OYA_NODE_PLATFORM` as in [local setup](run-locally.md#1-prepare-the-image-and-private-local-directory). From the directory containing `oya-history/`, mount only that private archive read-only. Keep keys outside it. The first line stops if the directory is a symlink.
+
+```sh
+test ! -L "$PWD/oya-history" &&
+  docker run --rm --pull=never --network none --read-only \
+    --platform "$OYA_NODE_PLATFORM" --user "$(id -u):$(id -g)" \
+    --mount "type=bind,src=$PWD/oya-history,dst=/history,readonly" \
+    --entrypoint node "$OYA_NODE_IMAGE" /app/src/verify-ledger.mjs \
+    --check-message "$CID" "$EXPECTED_AUTHOR" /history
+```
+
+With a source checkout and production dependencies installed, use `VERIFY_LEDGER` from the previous section instead. Append a trusted directory to select a different archive:
 
 ```sh
 node "$VERIFY_LEDGER" --check-message "$CID" "$EXPECTED_AUTHOR"
 ```
 
-Append a trusted archive directory to use it instead. Exit 0 prints the verified `signer` and `text` as JSON. Keep this output private if needed. The command checks the CID, the node publisher’s exact JSON encoding, and the signature over the text using one bounded read.
+Exit 0 prints the verified `signer` and `text` as JSON. Keep this output private if needed. The command checks the CID, the node publisher’s exact JSON encoding, and the signature over the text using one bounded read.
 
-On exit 2, check the reported reason. `invalid_expected_author` means the address you supplied is malformed. Correct it and retry. `cid_content` means the bytes differ from the expected CID. `publication_encoding` means the JSON is not in the publisher’s exact format. `invalid_signed_message` means the message or its signature is invalid. `signer_identity` means a different address signed it. No failure prints the message. Missing or unreadable files exit 3. Non-raw CIDs exit 4.
+On exit 2, check the reported reason. `invalid_expected_author` means the address you supplied is malformed. Correct it and retry. `cid_content` means the bytes differ from the expected CID. `publication_encoding` means the JSON is not in the publisher’s exact format. `invalid_signed_message` means the message or its signature is invalid. `signer_identity` means a different address signed it. No failure prints the message.
+
+On exit 3, `saved_unreadable` means the verifier could not read the saved file. Check the archive path and file permissions. For `input_unreadable`, check the arguments and confirm that your image or checkout supports `--check-message`.
+
+Non-raw CIDs exit 4.
 
 The author can differ from the node that logged the CID. This offline check does not establish delivery to a particular peer or a Ledger event. Use `--check-saved` for arbitrary content.
 
