@@ -37,7 +37,7 @@ export function discoveryReader(config, signal) {
         try {
             bytes = await readEvidenceBytes(config.rpc, '', request, signal, config.requestTimeoutMs, { fetchImpl });
         } catch (error) {
-            // An oversized error page says nothing about the number of logs in the range.
+            // An oversized HTTP 200 reply suggests too many logs. An oversized error page does not.
             if (method === 'eth_getLogs' && status === 200 && error.reason === 'body_limit') throw new LogRangeLimit();
             throw error;
         }
