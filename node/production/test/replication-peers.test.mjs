@@ -78,6 +78,7 @@ function fixture(overrides = {}) {
     async function fetchImpl(url, options) {
         const { origin, pathname, searchParams } = new URL(url);
         state.calls.push([origin, pathname, options.method, options.redirect, options.headers.authorization]);
+        if (state.changeAt === pathname) state.local = state.nextId;
         if (state.failure === pathname) return new Response('private details', { status: 503 });
         switch (pathname) {
             case '/api/v0/id': return Response.json({ ID: state.local });
@@ -146,6 +147,33 @@ test('stop before writes on identity change or unreadable membership, distinguis
     assert.equal(state.adds.length, 0);
 });
 
+test('if another Kubo answers the peer list, the watcher stops before adding any peers', async () => {
+    const { state, reconcile } = fixture({ changeAt: '/api/v0/swarm/peering/ls', nextId: operator });
+    const result = await reconcile();
+    assert.equal(state.adds.length, 0);
+    assert.deepEqual(result, { desired: 1, peered: null, connected: null, status: 'identity_mismatch' });
+});
+
+test('after a lost reply, the watcher stops before adding the next peer to a replacement Kubo', async () => {
+    const { state, reconcile } = fixture({ selection: [remote.nodeAddress, other.nodeAddress],
+        loseReply: true, changeAt: '/api/v0/swarm/peering/add', nextId: operator });
+    const result = await reconcile();
+    assert.equal(state.adds.length, 1);
+    assert.deepEqual(result, { desired: 2, peered: null, connected: null, status: 'identity_mismatch' });
+});
+
+test('the watcher withholds both counts if it cannot confirm which Kubo reported them', async () => {
+    for (const [nextId, status] of [[operator, 'identity_mismatch'], ['bad id', 'unavailable']]) {
+        const { state, reconcile } = fixture({ peered: [peerId], connected: [{ Peer: peerId }],
+            changeAt: '/api/v0/swarm/peers', nextId });
+        const unknown = { desired: 1, peered: null, connected: null, status };
+        assert.deepEqual(await reconcile(), unknown);
+        state.local = localPeerId;
+        state.failure = '/api/v0/swarm/peers';
+        assert.deepEqual(await reconcile(), unknown);
+    }
+});
+
 test('cancel an in-flight read before the first add and bound untrusted RPC responses', async () => {
     const controller = new AbortController();
     const paths = [];
@@ -163,6 +191,21 @@ test('cancel an in-flight read before the first add and bound untrusted RPC resp
     const oversized = createPeering(settings, { fetchImpl: async () =>
         Response.json({ ID: localPeerId, padding: 'x'.repeat(131072) }) });
     assert.deepEqual(await oversized.reconcile(), { desired: 1, peered: null, connected: null, status: 'unavailable' });
+});
+
+test('cancelling the connection read rejects instead of reporting partial counts', async () => {
+    const controller = new AbortController();
+    const paths = [];
+    const peers = createPeering(settings, { fetchImpl: async url => {
+        const path = new URL(url).pathname;
+        paths.push(path);
+        if (path === '/api/v0/id') return Response.json({ ID: localPeerId });
+        if (path === '/api/v0/swarm/peering/ls') return Response.json({ Peers: [{ ID: peerId }] });
+        controller.abort();
+        throw controller.signal.reason;
+    } });
+    await assert.rejects(peers.reconcile(controller.signal), { name: 'AbortError' });
+    assert.deepEqual(paths, ['/api/v0/id', '/api/v0/swarm/peering/ls', '/api/v0/swarm/peers']);
 });
 
 test('watch reconciles immediately and on the next minute, then stops', async t => {
