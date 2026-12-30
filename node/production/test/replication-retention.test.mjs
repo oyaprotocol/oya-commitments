@@ -15,9 +15,10 @@ function fixture(t, messages) {
     t.after(() => { db.close(); rmSync(dir, { recursive: true }); });
     db.exec(`CREATE TABLE cursor (identity TEXT NOT NULL) STRICT;
              INSERT INTO cursor VALUES ('v1');
-             CREATE TABLE events (block INTEGER, logIndex INTEGER, state TEXT DEFAULT 'pending',
+             CREATE TABLE events (block INTEGER, logIndex INTEGER, transactionHash TEXT, state TEXT DEFAULT 'pending',
                  UNIQUE(block, logIndex)) STRICT`);
-    for (const [index] of messages.entries()) db.prepare('INSERT INTO events (block, logIndex) VALUES (?,0)').run(index);
+    const insert = db.prepare('INSERT INTO events (block, logIndex, transactionHash) VALUES (?, 0, ?)');
+    for (const [index] of messages.entries()) insert.run(index, `tx-${index}`);
     db.exec('BEGIN EXCLUSIVE');
     upgradeRetention(db, 'v2');
     db.exec('COMMIT');
@@ -123,7 +124,7 @@ test('a missing block stays marked missing after restart until the replica can r
     f.replica.observed = 'pin_uncertain';
     assert.equal((await resumed.processOne()).reason, 'pin_uncertain');
     assert.partialDeepStrictEqual(resumed.retentionStatus(), { oldest: { missing: 'block_missing' },
-        oldestMissing: { reason: 'pin_uncertain', missing: 'block_missing' } });
+        oldestMissing: { transactionHash: 'tx-0', cid: 'X', reason: 'pin_uncertain', missing: 'block_missing' } });
     f.advance(60_000);
     delete f.replica.observed;
     assert.equal((await resumed.processOne()).status, 'pinned');
@@ -246,7 +247,8 @@ test('operators can identify a lost pin separately from messages waiting for spa
     assert.partialDeepStrictEqual(resumed.retentionStatus(), {
         counts: { capacity: 1, pin_pending: 2 }, missing: 1, lastAudit: day * 2, auditsDue: 0,
         oldest: { block: 0, state: 'capacity', missing: null },
-        oldestMissing: { block: 1, logIndex: 0, reason: 'deadline', missing: 'pin_missing' },
+        oldestMissing: { block: 1, logIndex: 0, transactionHash: 'tx-1', cid: 'X',
+            reason: 'deadline', missing: 'pin_missing' },
     });
     f.advance(30_000);
     messages[1] = 'X';
