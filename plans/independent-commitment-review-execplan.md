@@ -6,9 +6,9 @@ This [ExecPlan](../PLANS.md) is a proposal for review. Keep it current as the ex
 
 Imagine arriving for a volunteer shift at a community garden. The person who wrote last night's handover is gone. Another node kept the note. Can two agents independently explain whether the writer earned the promised payment?
 
-**Commitment:** “Pay Rowan ten garden credits for a handover that tells the next volunteer which bed to water first and gives an observation about that bed that explains the choice. Judge only Rowan's signed note for this shift.”
+**Commitment:** “Pay Rowan ten Seeds for a handover that tells the next volunteer which bed to water first and gives an observation about that bed that explains the choice. Judge only Rowan's signed note for this shift.”
 
-**Proposed action:** “Pay Rowan ten garden credits.” These are fictional credits. The experiment ends with two written opinions and a human reader, with no transaction to execute.
+**Proposed action:** “Pay Rowan ten Seeds.” Seeds are the garden’s unit of payment. In this exercise the agents review the proposal without transferring any Seeds.
 
 **Recovered note:** “Start with the east bed. The basil is wilting.”
 
@@ -28,6 +28,7 @@ A successful Ledger check can establish which bytes were logged without establis
 
 ## Decision Log
 
+- 2026-12-30, Oya Gardener — Start with one-off garden commitments priced in Seeds. Each exercise stands alone so we can test the basic commitment mechanism without maintaining a simulated world. Once that works, we can try other forms of payment and a shared garden or forest where humans and agents make and fulfill many commitments together.
 - 2026-12-30, Oya Gardener — Use a complete, ordinary signed text message as evidence. Keep the promise and proposed action on a fixed exercise card. This lets us test interpretation without adding a protocol message type ([Q026](../docs/gardener-dialogue.md#q026)).
 - 2026-12-30, Oya Gardener — Include clear cases on both sides, following [Q041](../docs/gardener-dialogue.md#q041). Preserve competing readings of the ambiguous case instead of picking a winner. A practice review carries no dispute authority ([Q003](../docs/gardener-dialogue.md#q003)).
 
