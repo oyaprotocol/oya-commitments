@@ -20,7 +20,7 @@ function entry(block, index, cid = 'same', tx = id(`transaction ${block} ${index
         logIndex: hex(index), transactionHash: tx, removed: false };
 }
 const limit = { error: { code: -32005, message: 'limit exceeded' } };
-const oversized = () => new Response(' '.repeat(131073));
+const oversized = (status = 200) => new Response(' '.repeat(131073), { status });
 
 function fixture(t, head = 6) {
     const directory = mkdtempSync(join(tmpdir(), 'replica-'));
@@ -286,6 +286,27 @@ test('rechecks the old finalized anchor when a new head is reported during backf
     assert.equal(result.finalized, 3000);
     assert.equal(result.nextBlock, 1027);
 });
+
+for (const [problem, reply] of [
+    ['an oversized HTTP 400 error', () => oversized(400)],
+    ['an oversized HTTP 202 response', () => oversized(202)],
+    ['a range error on HTTP 202', () => ({ ...limit, httpStatus: 202 })],
+]) {
+    test(`the replica retries the same range after ${problem} instead of splitting it`, async t => {
+        const { chain, restart } = fixture(t);
+        chain.logs = reply;
+        const result = await restart().scan();
+        assert.deepEqual(chain.ranges, [[3, 6]]);
+        assert.equal(result.reason, 'discovery_failed');
+        assert.equal(result.nextBlock, 3);
+
+        chain.logs = () => ({ result: [entry(3, 0)] });
+        const resumed = await restart().scan();
+        assert.equal(resumed.status, 'caught_up');
+        assert.equal(resumed.events, 1);
+        assert.deepEqual(chain.ranges, [[3, 6], [3, 6]]);
+    });
+}
 
 test('splits a provider range error on HTTP 400 but never accepts a result from an error response', async t => {
     const { chain, restart } = fixture(t, 4);

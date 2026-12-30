@@ -33,7 +33,7 @@ export async function scanPage(config, cursor, observe, commit, signal) {
         try {
             logs = await logsForRange(from, to);
         } catch (error) {
-            if (!(error instanceof LogRangeLimit) && error.reason !== 'body_limit') throw error;
+            if (!(error instanceof LogRangeLimit)) throw error;
             if (from === to) throw new ScanPause('block_limit');
             const middle = from + Math.floor((to - from) / 2);
             await scan(from, middle);

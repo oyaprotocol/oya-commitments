@@ -33,10 +33,18 @@ export function discoveryReader(config, signal) {
             }
             return response;
         }
-        const bytes = await readEvidenceBytes(config.rpc, '', request, signal, config.requestTimeoutMs, { fetchImpl });
+        let bytes;
+        try {
+            bytes = await readEvidenceBytes(config.rpc, '', request, signal, config.requestTimeoutMs, { fetchImpl });
+        } catch (error) {
+            // An oversized error page says nothing about the number of logs in the range.
+            if (method === 'eth_getLogs' && status === 200 && error.reason === 'body_limit') throw new LogRangeLimit();
+            throw error;
+        }
         const reply = evidenceJson(bytes);
         if (reply?.jsonrpc !== '2.0' || reply.id !== request.id) throw new Error('Invalid RPC response');
-        if (method === 'eth_getLogs' && !Object.hasOwn(reply, 'result') && rangeLimit(reply.error)) throw new LogRangeLimit();
+        if (method === 'eth_getLogs' && (status === 200 || status === 400) &&
+            !Object.hasOwn(reply, 'result') && rangeLimit(reply.error)) throw new LogRangeLimit();
         if (status !== 200 || !Object.hasOwn(reply, 'result') || Object.hasOwn(reply, 'error')) throw new Error('Invalid RPC response');
         return reply.result;
     }
