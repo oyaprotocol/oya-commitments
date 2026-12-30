@@ -47,6 +47,7 @@ function fixture(t) {
         }
         const route = url.slice(evidence.ipfsUrl.length + '/api/v0/'.length);
         state.calls.push(route);
+        if (route === state.pending) return new Response('pending', { status: 202 });
         if (route === state.switchAt) state.peer = 'OtherPeer';
         if (options.redirect !== 'error' || options.method !== 'POST' || options.signal.aborted) throw new Error();
         if (route === 'id') return Response.json({ ID: state.peer });
@@ -231,6 +232,26 @@ test('a missing pin, missing block or conflicting bytes on another peer cannot s
         assert.equal(await audit(cid), 'identity_mismatch');
     }
     assert.deepEqual(writes(f), []);
+});
+
+test('a pending download leaves the replica free to retry without reserving space', async t => {
+    const f = fixture(t), { copy } = f.replica();
+    f.pending = `cat?arg=${cid}`;
+    assert.deepEqual(await copy(position, f.reserve), { status: 'retry', reason: 'http_failure' });
+    assert.equal(f.reservations.size, 0);
+    assert.deepEqual(writes(f), []);
+    f.pending = undefined;
+    assert.deepEqual(await copy(position, f.reserve), { status: 'pinned', cid });
+});
+
+test('a pending offline read leaves the pin unconfirmed until the next audit', async t => {
+    const f = fixture(t), { copy, audit } = f.replica();
+    f.pending = `block/get?arg=${cid}&offline=true`;
+    assert.deepEqual(await copy(position, f.reserve), { status: 'retry', reason: 'pin_uncertain', cid });
+    assert.deepEqual([...f.reservations], [[cid, bytes.length]]);
+    f.pending = undefined;
+    assert.equal(await audit(cid), 'pinned');
+    assert.equal(writes(f).length, 1);
 });
 
 test('lost pin reply: a new reader confirms the reserved copy without another fetch or write', async t => {

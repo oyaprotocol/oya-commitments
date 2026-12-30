@@ -179,16 +179,18 @@ test('HTTP 206 from Kubo leaves content unchecked after verifying the Ledger eve
     readOnly(f.state);
 });
 
-test('HTTP 206 from the RPC stops verification even if the JSON parses', async t => {
-    const f = await setup(t);
-    f.state.hook = (req, res) => {
-        if (req.url === '/rpc') res.statusCode = 206;
-    };
-    const report = await f.run();
-    assert.equal(report.status, 'unavailable');
-    assert.equal(report.checks.ledger, 'unavailable');
-    assert.equal(f.state.requests.length, 1);
-});
+for (const status of [202, 206]) {
+    test(`HTTP ${status} from the RPC stops verification even if the JSON parses`, async t => {
+        const f = await setup(t);
+        f.state.hook = (req, res) => {
+            if (req.url === '/rpc') res.statusCode = status;
+        };
+        const report = await f.run();
+        assert.equal(report.status, 'unavailable');
+        assert.equal(report.checks.ledger, 'unavailable');
+        assert.equal(f.state.requests.length, 1);
+    });
+}
 
 test('a short Kubo stream is unavailable even when HTTP ends cleanly after a 200', async t => {
     const f = await setup(t);
