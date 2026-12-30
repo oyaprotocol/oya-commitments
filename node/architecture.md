@@ -11,12 +11,12 @@ This example follows a new job in a [source build with a hosted publication stor
 ```mermaid
 flowchart LR
     S[Sender] -->|"1. signed job"| I[("Inbox and PostgreSQL")]
-    W["Local worker, offline Kubo"] -->|"2. polls, pins locally"| I
+    W["Local worker<br/>pins locally in offline Kubo"] -->|"2. reports CID"| I
     I -->|"3. pins the same bytes"| A["Hosted Kubo A"]
     W -->|"4. transaction with the CID"| L["Sepolia Ledger"]
     L -.->|"event: node and CID"| B["Replica B (pilot)"]
     A -.->|"bytes by CID"| B
-    B -.->|"bytes by CID"| C["Reader C"]
+    B -.->|"bytes after A stops"| C["Reader C"]
 ```
 
 Solid arrows show the source build. Dotted arrows show the replication pilot.
