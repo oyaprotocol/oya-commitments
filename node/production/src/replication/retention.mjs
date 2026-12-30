@@ -42,17 +42,17 @@ export function retention(db, replica, maxPinnedBytes) {
         verified = ?, audited = ?, missing = ?, due = ?, failures = ? WHERE block = ? AND logIndex = ?`);
 
     // A later log can expose conflicting bytes before copy asks for a reservation.
-    // Quarantine the log and any scheduled work for its CID in one statement.
+    // Quarantine the shared copy, its links and pending work for its CID in one statement.
     // Match the owner by charge so SQLite can use the reservation index.
-    const active = `((charged IS NOT NULL AND state IN ('pinned', 'pin_pending'))
-        OR state IN ('capacity', 'retry'))`;
+    const affected = `((charged IS NOT NULL AND state IN ('pinned', 'pin_pending'))
+        OR state IN ('capacity', 'retry', 'linked'))`;
     const quarantine = `UPDATE events SET state = 'conflict', reason = NULL, missing = NULL,
         needed = NULL, due = 0, failures = 0`;
     const recordConflict = prepare(`${quarantine}, cid = :cid,
         audited = CASE WHEN block = :block AND logIndex = :logIndex THEN :audited ELSE audited END
-        WHERE (block = :block AND logIndex = :logIndex) OR (cid = :cid AND ${active})`);
+        WHERE (block = :block AND logIndex = :logIndex) OR (cid = :cid AND ${affected})`);
     // Older journals can already have a scheduled copy alongside a conflict.
-    db.exec(`${quarantine} WHERE ${active} AND cid IN (SELECT cid FROM events WHERE state = 'conflict')`);
+    db.exec(`${quarantine} WHERE ${affected} AND cid IN (SELECT cid FROM events WHERE state = 'conflict')`);
 
     const rotation = prepare('SELECT turn FROM cursor');
     const advance = prepare('UPDATE cursor SET turn = ?');

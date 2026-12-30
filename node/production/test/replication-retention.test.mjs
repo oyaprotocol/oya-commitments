@@ -182,6 +182,21 @@ test('a second log with conflicting bytes stops audits of the shared copy but ke
     assert.deepEqual(f.calls, ['copy 0', 'pin X', 'copy 1', 'copy 2', 'pin Y', 'audit Y']);
 });
 
+test('linked logs follow their shared copy into conflict, including on older journals', async t => {
+    const f = fixture(t, ['X', 'X', 'X']);
+    f.replica.conflictAt = 2;
+    const store = f.reopen(1);
+    for (const status of ['pinned', 'linked', 'conflict']) {
+        assert.equal((await store.processOne()).status, status);
+    }
+    assert.deepEqual(store.retentionStatus().counts, { conflict: 3 });
+
+    f.run("UPDATE events SET state = 'linked' WHERE block = 1");
+    const resumed = f.reopen(1);
+    assert.deepEqual(resumed.retentionStatus().counts, { conflict: 3 });
+    assert.equal(resumed.retentionStatus().reservedBytes, 1);
+});
+
 test('reopening an older journal stops repair of a copy already in conflict on another log', async t => {
     const f = fixture(t, ['X', 'X']);
     f.replica.readback = 'block_missing';
