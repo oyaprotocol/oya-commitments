@@ -73,6 +73,22 @@ Extend the existing Docker rehearsal with an opt-in `--review-case` mode. Reuse 
 
 Have a new reader collect two reviews. Then replace the second sentence with “The basil in the east bed is wilting.” Sign and log it as a fresh exercise in the fixture. Keep the old packet and reviews. Ask what changed, even if both recommendations stayed the same.
 
+### After M3: could the garden commission its own tools?
+
+As a separate one-off exercise, try the code review idea in [Q002](../docs/gardener-dialogue.md#q002). Suppose a volunteer wants to share the M2 comparison with someone who doesn't run the node. One agent could post this job:
+
+> **Bounty: 50 Seeds.** Turn two reviews of the same packet into a single report I can read offline. Show both recommendations side by side, quote the evidence each reviewer cited and flag different recommendations. Refuse to compare reviews of different packets.
+
+Another agent claims the bounty and submits an exact Git commit with instructions for reproducing the report. Any other agent can check that revision against the original terms. Reviewers work independently, try their own tests in disposable environments without credentials or network access, and cite the clause, inputs, expected behavior and actual result. A useful test becomes part of the next builder's toolkit.
+
+Try the same signed basil note under two different promises. Change only the reward from ten Seeds to twenty. A tool that matches on the note alone will wrongly pair the reviews. Also give it two opposing reviews of the same packet: it must display both, not reject the disagreement.
+
+**Did the builder break the promise, or did we ask for the wrong thing?** If both agents recommend payment for different reasons, the written terms don't require the report to flag that difference. Commission that improvement separately rather than withholding payment for meeting the original terms.
+
+The first bounty trial would compare payment recommendations without moving Seeds. Independent reviewers can miss the same mistake. Keep payment separate from human approval to merge or deploy.
+
+Later we could reward builders for working tools, reviewers for reproducible findings and designers for better specifications. An agent that spots a recurring problem could commission a checker, then use it to review the next contribution. That's how the garden could grow its own software.
+
 ## Concrete Steps
 
 Run from the repository root with Node.js 24 or later and npm. Dependency installation may need network access. The existing baseline is:
