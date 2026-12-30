@@ -30,6 +30,7 @@ function fixture(t, messages) {
             calls.push(`copy ${block}`);
             const cid = messages[block];
             if (this.pause) return { status: 'retry', reason: this.pause };
+            if (this.conflictAt === block) return { status: 'conflict', cid };
             if (!cid) return { status: 'retry', reason: 'deadline' };
             if (cid === 'denied') return { status: 'rejected', reason: 'unregistered' };
             if (!reserve(cid, cid.length)) return { status: 'capacity', cid };
@@ -161,6 +162,64 @@ test('the daily check restores lost pins, retries uncertain reads and stops on c
     assert.equal((await resumed.processOne()).status, 'conflict');
     assert.deepEqual(f.calls.slice(-2), ['audit X', 'copy 0']);
     assert.partialDeepStrictEqual(resumed.retentionStatus(), { reservedBytes: 1, counts: { conflict: 2 } });
+});
+
+test('a second log with conflicting bytes stops audits of the shared copy but keeps its reservation', async t => {
+    const f = fixture(t, ['X', 'X', 'Y']);
+    f.replica.conflictAt = 1;
+    const store = f.reopen(2);
+    assert.equal((await store.processOne()).status, 'pinned');
+    assert.equal((await store.processOne()).status, 'conflict');
+    assert.deepEqual(store.retentionStatus().counts, { conflict: 2, pending: 1 });
+    assert.equal(store.retentionStatus().reservedBytes, 1);
+    assert.equal((await store.processOne()).status, 'pinned');
+
+    f.advance(day);
+    const resumed = f.reopen(2);
+    assert.equal(resumed.retentionStatus().auditsDue, 1);
+    assert.equal((await resumed.processOne()).block, 2);
+    assert.equal((await resumed.processOne()).status, 'idle');
+    assert.deepEqual(f.calls, ['copy 0', 'pin X', 'copy 1', 'copy 2', 'pin Y', 'audit Y']);
+});
+
+test('reopening an older journal stops repair of a copy already in conflict on another log', async t => {
+    const f = fixture(t, ['X', 'X']);
+    f.replica.readback = 'block_missing';
+    assert.equal((await f.reopen(1).processOne()).status, 'pin_pending');
+    f.run("UPDATE events SET state = 'conflict', cid = 'X' WHERE block = 1");
+    f.advance(day);
+    const resumed = f.reopen(1);
+    assert.deepEqual(resumed.retentionStatus().counts, { conflict: 2 });
+    assert.equal(resumed.retentionStatus().reservedBytes, 1);
+    assert.equal(resumed.retentionStatus().missing, 0);
+    assert.equal((await resumed.processOne()).status, 'idle');
+    assert.deepEqual(f.calls, ['copy 0', 'pin X']);
+});
+
+test('a conflict ends earlier waits for space without charging or downloading again', async t => {
+    const f = fixture(t, ['XY', 'XY']);
+    f.replica.conflictAt = 1;
+    const store = f.reopen(1);
+    assert.equal((await store.processOne()).status, 'capacity');
+    assert.equal((await store.processOne()).status, 'conflict');
+    assert.deepEqual(store.retentionStatus().counts, { conflict: 2 });
+    const resumed = f.reopen(2);
+    assert.equal((await resumed.processOne()).status, 'idle');
+    assert.equal(resumed.retentionStatus().reservedBytes, 0);
+    assert.deepEqual(f.calls, ['copy 0', 'copy 1']);
+});
+
+test('a changed CID on retry cannot quarantine a different message', async t => {
+    const messages = ['X', 'YZ'];
+    const f = fixture(t, messages);
+    const store = f.reopen(1);
+    assert.equal((await store.processOne()).status, 'pinned');
+    assert.equal((await store.processOne()).status, 'capacity');
+    messages[1] = 'X';
+    f.replica.conflictAt = 1;
+    const resumed = f.reopen(3);
+    await assert.rejects(resumed.processOne(), /position changed CID/);
+    assert.deepEqual(resumed.retentionStatus().counts, { pinned: 1, capacity: 1 });
 });
 
 test('the replica stops reporting a lost copy as verified before trying to download a replacement', async t => {
