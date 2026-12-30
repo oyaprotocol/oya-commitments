@@ -96,7 +96,11 @@ Even a recent snapshot with zero events can hide a committed reservation. Confir
 
 If the original stores and settings are intact, restart `publication`, check its identity and resume with `once`, not `init`. Otherwise stay stopped and reconcile both histories first. The replica checks an interrupted pin locally when it next processes that event. Check `retention.missing` for the number of confirmed gaps awaiting repair.
 
-If the count is positive, match `retention.oldestMissing.block` and `logIndex` to the Ledger event, even when `retention.oldest` is waiting for storage. Compare `missing` with `reason`. For example, `pin_missing` followed by `pin_uncertain` means the pin was absent and the latest check was inconclusive. Check the original CID offline before restoring bytes. A missing pin alone does not mean the block is gone. If needed, restore a provider or the exact bytes and let the replica retry. An older snapshot can lack `oldestMissing`. Read a new snapshot from the updated writer before using this field.
+If the count is positive, use `retention.oldestMissing` even when `retention.oldest` is waiting for storage. If an older snapshot lacks `oldestMissing`, read a new one from the updated writer. Compare `missing` with `reason`. For example, `pin_missing` followed by `pin_uncertain` means the pin was absent and the latest check was inconclusive.
+
+`retention.oldestMissing.block` and `logIndex` locate a candidate Ledger event. A later lookup at the same position can return a different valid message. Use a trusted copy of the original event or a trusted record of its CID. If histories disagree or you cannot confirm the CID, stop before restoring anything.
+
+Check for that CID offline first. A missing pin alone does not mean the block is gone. If needed, restore a provider or the exact bytes verified against that CID and let the replica retry.
 
 ### Check a restored replica before resuming
 
