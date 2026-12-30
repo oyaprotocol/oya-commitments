@@ -184,8 +184,10 @@ jobs:
         run: npm --prefix node/production run test:inbox
       - name: Test registry publication and PostgreSQL restart recovery
         run: npm --prefix node/production run test:peers
-      - name: Test packaged inbox and both local worker modes
-        run: npm --prefix node/production run test:inbox:docker
+      - name: Test the packaged inbox and both worker modes from a private checkout
+        run: |
+          chmod -R go-rwx node/production/src node/production/peers node/production/package*.json
+          npm --prefix node/production run test:inbox:docker
 
   docker-node:
     name: Docker node publication and lifecycle
