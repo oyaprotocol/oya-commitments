@@ -984,6 +984,24 @@ test('range retention notices a Ledger log missing from discovery even when both
     discovered = [first, { ...second }];
     second.removed = true;
     await run(2, [[7, 'discovery_conflict'], [10, 'ledger_event']], 0);
+
+    // An incomplete transaction must not prevent saving another one in the same block.
+    second.removed = false;
+    const otherTx = `0x${'ef'.repeat(32)}`;
+    state.block.transactions.push(otherTx);
+    state.content = Buffer.from('independent message');
+    state.cid = cidFor(state.content);
+    const independent = { ...first, ...encode(state.cid), transactionHash: otherTx, transactionIndex: '0x1', logIndex: '0xb' };
+    const receipt = { ...state.receipt, transactionHash: otherTx, transactionIndex: '0x1', logs: [independent] };
+    const discovery = state.hook;
+    state.hook = (req, res, body) => {
+        if (body?.method !== 'eth_getTransactionReceipt' || body.params[0] !== otherTx) return discovery(req, res, body);
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: receipt }));
+        return true;
+    };
+    discovered = [first, independent];
+    await run(2, [[7, 'discovery_conflict'], [11, 'saved']], 1);
+    assert.deepEqual(await readFile(join(directory, state.cid)), state.content);
 });
 
 test('range retention retries only missing content and preserves conflicting entries', async t => {
