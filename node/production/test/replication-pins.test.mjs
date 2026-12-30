@@ -48,6 +48,7 @@ function fixture(t) {
         const route = url.slice(evidence.ipfsUrl.length + '/api/v0/'.length);
         state.calls.push(route);
         if (route === state.switchAt) state.peer = 'OtherPeer';
+        if (route === 'id' && state.idUnavailable) return new Response(null, { status: 503 });
         if (options.redirect !== 'error' || options.method !== 'POST' || options.signal.aborted) throw new Error();
         if (route === 'id') return Response.json({ ID: state.peer });
         if (route === 'repo/stat?size-only=true') return Response.json(state.stat);
@@ -171,6 +172,27 @@ test('only a canonical signed message matching its CID may reach the reservation
     assert.deepEqual(await copy(position, f.reserve), { status: 'conflict', cid });
     assert.equal(f.reservations.size, 0);
     assert.deepEqual(writes(f), []);
+});
+
+test('an unavailable Kubo identity is not a storage problem or evidence of a different peer', async t => {
+    const f = fixture(t), { copy } = f.replica();
+    f.idUnavailable = true;
+    assert.deepEqual(await copy(position, f.reserve), { status: 'retry', reason: 'identity_unavailable' });
+    f.idUnavailable = false;
+    for (const peer of [undefined, '', 42]) {
+        f.peer = peer;
+        assert.deepEqual(await copy(position, f.reserve), { status: 'retry', reason: 'identity_unavailable' });
+    }
+    assert.ok(f.calls.every(route => route === 'id'));
+    f.peer = localPeerId;
+    assert.equal((await copy(position, f.reserve)).status, 'pinned');
+});
+
+test('an audit without a peer ID cannot confirm a missing pin or a peer change', async t => {
+    const f = fixture(t), { audit } = f.replica();
+    delete f.peer;
+    assert.equal(await audit(cid), 'pin_uncertain');
+    assert.deepEqual(f.calls, ['id']);
 });
 
 test('check the local identity and disk headroom before a download', async t => {

@@ -155,6 +155,8 @@ Run `node --test node/production/test/replication-pins.test.mjs` from the reposi
 
 For a raw block the CID commits directly to the bytes. Reject content larger than 128 KiB, including streamed responses without a length. Reuse the verifier's deadlines, redirect refusal, response cap and exact digest check. Request the verified bytes with `returnContent: true`. Use `checkMessageBytes` from `src/verify-ledger.mjs` for both saved and newly retrieved content. Verify the client signature with `verifySignedMessage`, require exactly the publisher's serialization and reject extra fields. Never execute message text. A verified event alone is insufficient to authorize a pin.
 
+If Kubo’s `/id` request fails or returns no peer ID, the replica reports `identity_unavailable` before a download or `pin_uncertain` during a pin check. Check the local Kubo API and let the replica retry. If Kubo reports a different ID (`identity_mismatch`), stop and confirm which repository is running.
+
 The journal owns step 1. `src/replication/kubo.mjs` handles steps 2 and 3. Keep the verifier read-only.
 
 1. Reserve the verified byte count against the configured limit, once per unique CID. Commit a `pin_pending` row before changing Kubo. A pre-existing local pin can satisfy this work and counts against the logical budget.
