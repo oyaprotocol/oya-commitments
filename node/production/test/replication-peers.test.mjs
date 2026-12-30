@@ -193,6 +193,21 @@ test('cancel an in-flight read before the first add and bound untrusted RPC resp
     assert.deepEqual(await oversized.reconcile(), { desired: 1, peered: null, connected: null, status: 'unavailable' });
 });
 
+test('cancelling the connection read rejects instead of reporting partial counts', async () => {
+    const controller = new AbortController();
+    const paths = [];
+    const peers = createPeering(settings, { fetchImpl: async url => {
+        const path = new URL(url).pathname;
+        paths.push(path);
+        if (path === '/api/v0/id') return Response.json({ ID: localPeerId });
+        if (path === '/api/v0/swarm/peering/ls') return Response.json({ Peers: [{ ID: peerId }] });
+        controller.abort();
+        throw controller.signal.reason;
+    } });
+    await assert.rejects(peers.reconcile(controller.signal), { name: 'AbortError' });
+    assert.deepEqual(paths, ['/api/v0/id', '/api/v0/swarm/peering/ls', '/api/v0/swarm/peers']);
+});
+
 test('watch reconciles immediately and on the next minute, then stops', async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const { watch, state } = fixture({ failure: '/api/v0/id' });
