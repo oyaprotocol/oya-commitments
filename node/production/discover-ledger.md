@@ -44,7 +44,7 @@ First compare the worker’s local bytes with the verified archive. Kubo can ret
     exit 1
   }
   kubo block get "$CID" | cmp -s "$ARCHIVE/$CID" - || {
-    echo 'The local read failed or the bytes differ from the archive.' >&2
+    echo 'Local check failed. Import only if Kubo reported this exact CID missing above. Otherwise stop and investigate a possible byte mismatch or read error.' >&2
     exit 1
   }
   kubo pin ls --type=recursive "$CID"
