@@ -15,6 +15,8 @@ The guides use the published [current image and deployment bundle](production/re
 
 ## Develop the production runtime
 
+[Follow one signed message](architecture.md) from the inbox to a reader who retrieves it from a replica. The architecture guide connects each step to the source and shows how to test it with the publisher offline.
+
 From the repository root, `npm --prefix node/production run test:local` validates the operating CLI and a separate message sender against disposable Anvil and offline Kubo, including Ledger deployment/reuse, publication, and node restart. See the [production validation guide](production/README.md#install-and-validate) for prerequisites and evidence output.
 
 ## Experimental daemons

@@ -19,7 +19,7 @@ Oya combines commitments governed by written rules, agents that act on those rul
 - A **commitment-serving agent** monitors a commitment and runs module-specific decision logic. The shared runner lives in `agent/`; individual implementations live in `agent-library/`.
 - A **publication node** verifies authorized senders' signed messages, stores them in IPFS, and by default records the content identifier (CID) in the deployed Sepolia Ledger. Explicit IPFS-only mode skips onchain logging.
 
-You can run a publication node independently of any commitment or commitment-serving agent.
+You can run a publication node independently of any commitment or commitment-serving agent. [Follow one signed message through the node](node/architecture.md) to see what a Ledger receipt tells you and who can serve the message when the publisher goes offline.
 
 ## Run a node
 
