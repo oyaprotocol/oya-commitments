@@ -70,9 +70,9 @@ docker run --rm --pull=never --read-only --cap-drop=ALL --security-opt=no-new-pr
 
 A positive `counts.conflict` needs investigation, not a larger allowance. The replica keeps the reservation and stops retrying that CID. Two conflicting events can represent one reserved copy. Stop the writer and preserve the journal and repository together before checking the local bytes against the logged CID.
 
-Read `error` separately from the scan’s `reason`. A stopped writer can report both `reason: event_limit` and `error: check_local_kubo`. Check that the hosted peer is reachable and still has the approved identity **before** changing limits or restarting. Raising the limit alone cannot fix a failed peer check. For `error: replica_stopped`, inspect the scan result and journal storage. Keep the writer stopped on `hash_conflict` until a trusted provider confirms the saved history.
+Read `error` separately from the scan’s `reason`. A stopped writer can report both `reason: event_limit` and `error: check_local_kubo`. `run` stops if the between-round identity check gets no reply or a different peer ID. Check that the hosted peer is reachable and still has the approved identity **before** changing limits or restarting. Raising the limit alone cannot fix a failed peer check. For `error: replica_stopped`, inspect the scan result and journal storage. Keep the writer stopped on `hash_conflict` until a trusted provider confirms the saved history.
 
-After a clean stop (`error: null`), `scan: more` means the next page is still due. Resume on the same volume. If a start fails before opening the journal, the last snapshot is unchanged. Check the command’s exit status and `observedAt`.
+After a clean stop (`error: null`), `scan: more` means the next page is still due. `scan: checking` means the writer stopped before it recorded the page result in the snapshot. Resume on the same volume in either case. If a start fails before opening the journal, the last snapshot is unchanged. Check the command’s exit status and `observedAt`.
 
 With `event_limit`, the page did not fit. Older repairs can still run. Review space for the whole page before raising `maxEvents` and resuming. For `transaction_block_conflict`, keep the replica stopped. Check the reported transaction heights with a trusted provider before retrying the same range.
 
@@ -88,7 +88,7 @@ docker run --rm --pull=never --network=none --read-only --cap-drop=ALL \
   "${OYA_NODE_IMAGE:?Load the matching image}" /app/src/replication/main.mjs status /home/node/replica
 ```
 
-`running` describes the writer at `observedAt` (Unix milliseconds). A running snapshot becomes stale after two missed one-minute heartbeats. A stopped snapshot can show `stale: false`. Check the container independently. If status is unavailable, check the image and recorded volume.
+`running` describes the writer at `observedAt` (Unix milliseconds). A running snapshot becomes stale after two missed one-minute heartbeats or if the clock reads earlier than `observedAt`. A stopped snapshot can show `stale: false`. Check the container independently. If status is unavailable, check the image and recorded volume.
 
 ### Recover after an abrupt stop
 
