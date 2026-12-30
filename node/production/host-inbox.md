@@ -155,9 +155,24 @@ Use the client in the local guide to submit while the worker is stopped, observe
 
 ### Check a hosted copy (source builds)
 
-A failed hosted write leaves the checkpoint unsaved. Check `docker compose ps publication` promptly: retries can exhaust the job’s attempt limit. After a successful job, set `OYA_MESSAGE_CID` to its CID and run `docker compose exec -T publication ipfs --offline pin ls --type=recursive "$OYA_MESSAGE_CID"` on the host.
+A failed hosted write leaves the checkpoint unsaved. Check `docker compose ps publication` promptly: retries can exhaust the job’s attempt limit.
 
-That pin proves local retention. To test public access, run `docker compose exec -T publication ipfs id` on the host. Copy its public TCP 4001 multiaddress, including `/p2p/` and the peer ID.
+Kubo can still list a recursive pin after the block is lost or damaged. After a successful job, set `OYA_MESSAGE_CID` to the CID from job status. On the inbox host, check the pin and verify the local block against the SHA-256 digest in that CID. Keep the read offline so another peer can’t supply a missing block.
+
+```sh
+docker compose exec -T publication sh -eo pipefail -c '
+  pin=$(ipfs --offline pin ls --type=recursive -- "$1")
+  [ "$pin" = "$1 recursive" ] || { echo "Expected a recursive pin" >&2; exit 1; }
+  expected=$(ipfs --offline cid format -b base16 -f "%c:%h:%D" -- "$1")
+  actual=$(ipfs --offline block get -- "$1" | sha256sum)
+  [ "$expected" = "raw:sha2-256:${actual%% *}" ] || { echo "Block does not match CID" >&2; exit 1; }
+  echo "$1: recursive pin and matching local bytes"
+' check "${OYA_MESSAGE_CID:?}"
+```
+
+Require exit 0 and the confirmation for your CID. On failure, check the Compose project, `publication-data` volume and CID. Preserve the job and any good copies. Don’t resubmit the job to repair storage.
+
+To test public access separately, run `docker compose exec -T publication ipfs id` on the host. Copy its public TCP 4001 multiaddress, including `/p2p/` and the peer ID.
 
 1. On another network, use a disposable machine with a fresh Kubo repository. Allow outbound traffic only to that IP and TCP port, plus loopback. A default reader might fetch another replica instead.
 2. Run `ipfs init --empty-repo --profile=test,announce-off`, then `ipfs config Routing.Type none` and `ipfs daemon`. In another shell on that machine, check that `ipfs swarm peers` is empty.
