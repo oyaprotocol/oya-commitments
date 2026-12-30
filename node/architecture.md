@@ -8,6 +8,19 @@ A sender signs “The bridge is open.” The job status says `logged`. Can someo
 
 This example follows a new job in a [source build with a hosted publication store](production/host-inbox.md#hosted-publication-store-source-builds). The worker and the inbox each run Kubo, the IPFS software. Pinning a message tells that Kubo to keep it through garbage collection.
 
+```mermaid
+flowchart LR
+    S[Sender] -->|"1. signed job"| I[("Inbox and PostgreSQL")]
+    W["Local worker, offline Kubo"] -->|"2. polls, pins locally"| I
+    I -->|"3. pins the same bytes"| A["Hosted Kubo A"]
+    W -->|"4. transaction with the CID"| L["Sepolia Ledger"]
+    L -.->|"event: node and CID"| B["Replica B (pilot)"]
+    A -.->|"bytes by CID"| B
+    B -.->|"bytes by CID"| C["Reader C"]
+```
+
+Solid arrows show the source build. Dotted arrows show the replication pilot.
+
 | Step | What happens to the message |
 | --- | --- |
 | 1. [Sender → inbox](production/inbox-api.md#agent-endpoints) | The sender signs the text and a separate request naming the destination. The inbox checks both signatures and the allowlist. HTTP 202 means PostgreSQL has saved the job. The worker can still be offline. |
