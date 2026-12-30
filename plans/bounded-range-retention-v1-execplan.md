@@ -8,6 +8,9 @@ Operator action: choose two mined block numbers, a verifier settings file, and a
 
 ## Progress
 
+- [x] 2026-12-30 01:38Z: Replayed two Ledger calls in one transaction. With one event hidden from discovery, the command reported success even though its receipt listed both.
+- [x] 2026-12-30 01:41Z: Checked discovery against the receipt and tested disagreement, retry and mixed transactions.
+
 - [x] 2026-12-06 05:10Z: The range command now identifies the expected archive file after verifying the event and block. A restore drill kept the report separate and ran the existing offline check against three files: intact bytes matched, an omitted file was unreadable, and altered bytes mismatched.
 
 - [x] 2026-11-25 03:33Z: Checked the pinned base, related branches, existing discovery, single-record save and offline check. Recorded operator action before implementation.
@@ -22,6 +25,8 @@ Operator action: choose two mined block numbers, a verifier settings file, and a
 
 ## Surprises & Discoveries
 
+Two queries each omitted a different log of the same transaction. Both saved the same files. Comparing filenames or the number of results missed the disagreement. The receipt already contained the two distinct log indices.
+
 The first overlap check against #245 conflicted only in the imports of `node/production/test/ledger-evidence.test.mjs`. The range test needs the existing child-process fixture, not a separate `execFile` import.
 
 A candidate from discovery contains no CID. A retry must authenticate the receipt and its block again before trusting a saved file.
@@ -29,6 +34,8 @@ A candidate from discovery contains no CID. A retry must authenticate the receip
 On a 33-log block, whole-range retention wrote nothing. Keeping two records with the single-record verifier needed two input files and two commands. Retrying a good copy fetched it again and exited 3 because its destination already existed.
 
 ## Decision Log
+
+- 2026-12-30 (Oya Gardener): `ledger-receipt-coverage-v1` checks all positions for the selected Ledger and event in each verified receipt. Discovery is unfiltered by CID, so it should include every one. Match the set of block-wide log indices per transaction before consulting the archive. Keep the single-record verifier scoped to its requested event.
 
 - 2026-12-06 (Oya Gardener): `retention-report-cids-v1` adds an optional `cid` to each existing result rather than a separate inventory command. Discovery positions do not identify local files. A receipt may already contain a CID when block verification fails, so only report it after the Ledger check succeeds and the block is in range. `outcome` still describes the bytes.
 
@@ -43,6 +50,8 @@ On a 33-log block, whole-range retention wrote nothing. Keeping two records with
 - 2026-11-25 / Hermes: Share the existing bounded subprocess runner between the verifier and range tests. Keep verifier-specific arguments in `cli` and keep the loopback fixture in one file.
 
 ## Outcomes & Retrospective
+
+The range command reports `discovery_conflict` for a disagreement instead of treating an incomplete list as success. Check the provider and rerun the original range. A transaction omitted entirely from discovery still goes unseen.
 
 The loopback CLI recovered a missing file without another content request for its neighbor. Reusing the single-record fixture avoided duplicating the Ethereum receipt and binary CID setup. The shared runner now gives both commands the same timeout and restricted test environment.
 
@@ -61,6 +70,8 @@ Add `retain-range.mjs` and a command guide. Reuse discovery, stop verification b
 From the repository root run `npm --prefix node/production ci --ignore-scripts --no-audit --no-fund`, `node --test node/production/test/ledger-evidence.test.mjs`, and `npm --prefix node/production test`. Run `git diff --cached --check` and inspect the complete staged change before committing.
 
 ## Validation and Acceptance
+
+On December 30 the new CLI regression first got exit 0 instead of 2. After the change, all 852 production tests passed on Node 24. Replaying receipts from an isolated Anvil chain with one of two Ledger logs omitted from the query skipped that download and saved the unrelated transaction. Restoring the query and retrying downloaded one file for the two positions.
 
 On December 6 the revised 33-record CLI test failed against unmodified `retain-range.mjs`: the rows had no CIDs. On Node 24.22.2, all 84 focused discovery and evidence tests passed after the change. Conflicts, unavailable bytes and content mismatches name the expected CID; a wrong block hash and an out-of-range receipt do not. The production suite passed 717/718. Its extracted-bundle history assertion also failed on unmodified main. A separate local run including #289 and the test-only fix from #284 passed 719/719.
 
@@ -85,6 +96,10 @@ Use `node node/production/src/retain-range.mjs FROM TO SETTINGS DIRECTORY` from 
 ## Interfaces and Dependencies
 
 Reuse production Node dependencies and operator-selected RPC and Kubo (IPFS content service) settings. No signing identity is needed. Validation uses only synthetic loopback fixtures and temporary files.
+
+## Next feature — candidate when capacity permits
+
+`ledger-range-block-observation-discovery-v1` (investigation): replaying the same transactions in different blocks produced identical range reports. The existing single-record verifier reports the block hash. Test whether saving its output alongside the archive suffices to investigate changes after a reorganization before extending the report.
 
 ## Candidates for investigation
 

@@ -15,6 +15,8 @@ Discovery splits the range into consecutive queries of up to 1,024 blocks under 
 
 Exit 0 means every candidate returned by this RPC was saved or already matched a local file. Exit 2 prints per-position outcomes including gaps. Once the receipt and its block confirm a log in the requested range, its row includes `cid`, the expected filename in the history directory. Check `outcome` before treating a CID as a saved copy.
 
+`discovery_conflict` means the Ledger log positions returned for this transaction disagree with its receipt. The command skips the file check and download for that row. Keep the report, check the transaction with a trusted chain source and rerun the same range. If discovery omits a whole transaction, there is no receipt to compare.
+
 `saved_conflict` means the local bytes differ. `saved_unreadable` means retention could not safely check the entry, for example because it was a symlink or exceeded 128 KiB. Neither outcome requests content from Kubo. Inspect the entry and permissions before moving a file aside or retrying.
 
 To check a backup later, keep the report separately from the archive. After restoring, pass a CID from a `saved` or `already_saved` row to `node node/production/src/verify-ledger.mjs --check-saved CID DIRECTORY`. This compares the restored bytes with that identifier offline. It checks that file, not the completeness of the chain history.

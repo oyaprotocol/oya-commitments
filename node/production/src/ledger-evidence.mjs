@@ -300,6 +300,8 @@ export async function verifyLedgerSnapshot(identity, input, { signal, returnCont
         report.checks.ledger = 'verified';
         if (shouldFetchContent && !await shouldFetchContent(report.cid, receipt.blockNumber, {
             nodeAddress: report.nodeAddress, blockHash: report.block.hash, transactionAtIndex,
+            // The range reader can compare discovery with every Log from this Ledger in the receipt.
+            ledgerLogs: receipt.logs.filter(entry => same(entry.address, log.address) && same(entry.topics[0], log.topics[0])),
         })) {
             if (controller.signal.aborted) unavailable('deadline');
             Object.assign(report, { status: 'partial', reason: 'content_not_requested' });
