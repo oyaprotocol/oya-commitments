@@ -74,7 +74,7 @@ Read `error` separately from the scan’s `reason`. A stopped writer can report 
 
 After a clean stop (`error: null`), `scan: more` means the next page is still due. `scan: checking` means the writer stopped before it recorded the page result in the snapshot. Resume on the same volume in either case. If a start fails before opening the journal, the last snapshot is unchanged. Check the command’s exit status and `observedAt`.
 
-With `event_limit`, the page did not fit. Older repairs can still run. Review space for the whole page before raising `maxEvents` and resuming. For `transaction_block_conflict`, keep the replica stopped. Check the reported transaction heights with a trusted provider before retrying the same range.
+With `event_limit`, check `events` against `maxEvents`. Two events for the same CID use two journal slots but share one byte reservation. If you lower `maxEvents` below `events`, the scan can show `caught_up` until the next page, even if that page is empty. Older repairs can still run. Allow room for existing events and the whole page before resuming. For `transaction_block_conflict`, keep the replica stopped. Check the reported transaction heights with a trusted provider before retrying the same range.
 
 ### Read replica status during hosted Kubo maintenance
 
