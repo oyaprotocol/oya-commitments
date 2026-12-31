@@ -134,7 +134,11 @@ Read `backup` separately from `evidence.status`:
 - `not_attempted` (exit 1): the check did not verify the message.
 - `save_failed` (exit 2): verification succeeded, but the backup failed. The destination may still exist.
 
-After a failure or interruption, keep the original request. With the original trusted CID and message signer, check the final file offline before attempting another download:
+After a failure or interruption, keep the original request. If `PRIVATE_DIR/CID` exists, leave it in place.
+
+If verification succeeded but the copy is missing, you can recover it without another download. Take `text`, `signer` and `signature` from `job.message` in the original trusted `SAVED_FILE`. Write the UTF-8 bytes of `JSON.stringify({ text, signer, signature })` in that order, without a trailing newline, to a new `PRIVATE_DIR/CID` file (mode `0600`, exclusive creation).
+
+Check either copy offline with the CID from the verified result and the original message signer:
 
 ```sh
 node node/production/src/verify-ledger.mjs --check-message CID SIGNER_ADDRESS PRIVATE_DIR
