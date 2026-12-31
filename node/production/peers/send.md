@@ -120,6 +120,28 @@ Use the same explicit [Ledger evidence settings](../inbox-api.md#verify-ledger-e
 
 `evidence.status: verified` means the configured chain shows one matching Ledger event in the reported transaction for the saved recipient, and the retrieved raw CID binds the exact signed message bytes. It does not establish that this particular request caused the event: another publication of the same signed message can match. It also does not establish finality or storage at the recipient. Exit 0 means verified, 1 means unverified, and 2 means invalid local input. Retry the status check using the same file if the peer or evidence service is unavailable. Protect both input files; the saved origin is routing metadata, and the settings can contain provider credentials.
 
+### Keep a copy during the check
+
+If the provider may go offline, save the first verified download. Choose an existing directory you own with mode `0700` on a trusted filesystem. In a container, mount that directory separately for writing. Keep the job and settings mounts read-only.
+
+```sh
+node node/production/src/peers/client.mjs status SAVED_FILE --checklogs EVIDENCE_SETTINGS --save PRIVATE_DIR
+```
+
+Read `backup` separately from `evidence.status`:
+
+- `saved` or `already_saved` (exit 0): the signed message is in `PRIVATE_DIR/CID`. A new file uses mode `0600`. An existing file matched the verified CID and was left in place.
+- `not_attempted` (exit 1): the check did not verify the message.
+- `save_failed` (exit 2): verification succeeded, but the backup failed. The destination may still exist.
+
+After a failure or interruption, keep the original request. With the original trusted CID and message signer, check the final file offline before attempting another download:
+
+```sh
+node node/production/src/verify-ledger.mjs --check-message CID SIGNER_ADDRESS PRIVATE_DIR
+```
+
+This prints the message on success. A match confirms readable bytes, not that an interrupted write reached durable storage. Preserve a conflicting file and choose a different private directory. Keep the signed job private: only the message belongs in a backup.
+
 ## Extracted release bundle and image
 
 For the simplified command, use the matching image and the existing selected installation. A reusable shell helper keeps each send to two arguments:
