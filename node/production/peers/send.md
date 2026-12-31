@@ -136,7 +136,23 @@ Read `backup` separately from `evidence.status`:
 
 After a failure or interruption, keep the original request. If `PRIVATE_DIR/CID` exists, leave it in place.
 
-If verification succeeded but the copy is missing, you can recover it without another download. Take `text`, `signer` and `signature` from `job.message` in the original trusted `SAVED_FILE`. Write the UTF-8 bytes of `JSON.stringify({ text, signer, signature })` in that order, without a trailing newline, to a new `PRIVATE_DIR/CID` file (mode `0600`, exclusive creation).
+If verification succeeded but the copy is missing, recover it from the original trusted `SAVED_FILE` without another download. From the repository root, use absolute paths and the CID from that verified result. This writes only the signed message, without a trailing newline, using the same private-directory and no-overwrite checks as `--save`.
+
+```sh
+(
+  cd node/production || exit 1
+  node --input-type=module - SAVED_FILE CID PRIVATE_DIR <<'JS'
+import { assertCanonicalCid } from '@oyaprotocol/utils';
+import { loadSaved } from './src/peers/send.mjs';
+import { saveContent } from './src/verify-ledger.mjs';
+
+const [file, cid, directory] = process.argv.slice(2);
+if (!directory) throw new Error('Expected a private directory');
+const { text, signer, signature } = (await loadSaved(file)).job.message;
+await saveContent(directory, assertCanonicalCid(cid, 'cid'), JSON.stringify({ text, signer, signature }));
+JS
+)
+```
 
 Check either copy offline with the CID from the verified result and the original message signer:
 
