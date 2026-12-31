@@ -49,13 +49,16 @@ export async function loadProfile(file, command) {
     const info = await lstat(directory);
     if (!info.isDirectory() || info.uid !== process.getuid() || (info.mode & 0o077)) throw new Error('Invalid profile directory.');
     const profile = await readJson(selected, true);
-    const fields = ['version', 'role', 'nodeConfig', 'workerConfig', 'healthUrl', 'nodeAddress', 'balanceRpc'];
+    const fields = ['version', 'role', 'nodeConfig', 'workerConfig', 'healthUrl', 'nodeAddress', 'balanceRpc', 'inboxTokenFile'];
     if (!profile || typeof profile !== 'object' || Array.isArray(profile) || profile.version !== 1 ||
         Object.keys(profile).some(key => !fields.includes(key)) || !['direct', 'worker'].includes(profile.role)) throw new Error('Invalid profile.');
     const url = healthUrl(profile.healthUrl);
     let workerFile;
     if (profile.role === 'worker') workerFile = resolve(directory, pathValue(profile.workerConfig));
     else if (Object.hasOwn(profile, 'workerConfig')) throw new Error('Unexpected worker config.');
+    // Optional and private: lets the local viewer ask the inbox which senders it turned away.
+    const tokenFile = Object.hasOwn(profile, 'inboxTokenFile') ? resolve(directory, pathValue(profile.inboxTokenFile)) : null;
+    if (tokenFile && profile.role !== 'worker') throw new Error('Unexpected inbox token file.');
     const input = await readJson(resolve(directory, pathValue(profile.nodeConfig)));
     const nodeAddress = input?.mode === 'ipfs' ? null : publicAddress(profile.nodeAddress);
     if (input?.mode === 'ipfs' && Object.hasOwn(profile, 'nodeAddress')) throw new Error('Unexpected node address.');
@@ -80,6 +83,11 @@ export async function loadProfile(file, command) {
     if (command === 'gas-policy') return projectGasPolicy(input);
     if (command !== 'status' && command !== 'view') throw new Error('Invalid profile command.');
     const config = publicNodeSettings(input);
-    const target = workerFile ? workerTarget(await readJson(workerFile)) : null;
-    return Object.freeze({ ...config, role: profile.role, target, nodeAddress, healthUrl: url });
+    const worker = workerFile ? await readJson(workerFile) : null;
+    const target = workerFile ? workerTarget(worker) : null;
+    const status = { ...config, role: profile.role, target, nodeAddress, healthUrl: url };
+    if (command === 'status') return Object.freeze(status);
+    const allowedSigners = Array.isArray(input.allowedSigners) ? input.allowedSigners.map(publicAddress) : [];
+    const inbox = tokenFile && typeof worker?.url === 'string' && worker.url.length <= 2048 ? { url: worker.url, tokenFile } : null;
+    return Object.freeze({ ...status, allowedSigners: Object.freeze(allowedSigners), inbox: inbox && Object.freeze(inbox) });
 }

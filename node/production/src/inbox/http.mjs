@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { InboxError, reject, validateJob } from './protocol.mjs';
 import { openReportSlot, readReportSlot } from '../mycelium/report-slot.mjs';
-import { describeRejection } from './rejections.mjs';
+import { createRejectionTally, describeRejection } from './rejections.mjs';
 
 // Refused submissions are logged for operators, with a per-minute cap so a flood cannot fill the logs.
 const rejectionLogLimit = 30;
@@ -41,6 +41,7 @@ export function createInboxServer({ config, workerToken, store, publish, log = (
     let windowStart;
     let requests = 0;
     let rejectionLogs = 0;
+    const turnedAway = createRejectionTally();
     const server = createServer(async (request, response) => {
         let submitted;
         if (active >= 32) { json(response, 503, { error: 'inbox_busy' }); request.resume(); return; }
@@ -119,6 +120,10 @@ export function createInboxServer({ config, workerToken, store, publish, log = (
                     inspecting = true;
                     try { result = await store.inspect(); } finally { inspecting = false; }
                     break;
+                case '/v1/worker/rejections':
+                    if (Object.keys(body).join() !== 'target') reject(400, 'invalid_worker_request');
+                    if (body.target !== config.target) reject(409, 'target_mismatch');
+                    result = turnedAway.snapshot(config.target); break;
                 case '/v1/worker/claim':
                     if (!isObject(body.execution)) reject(400, 'invalid_worker_request');
                     if (body.target !== config.target) reject(409, 'target_mismatch');
@@ -135,10 +140,13 @@ export function createInboxServer({ config, workerToken, store, publish, log = (
             json(response, 200, result);
         } catch (error) {
             const known = error instanceof InboxError;
-            if (submitted !== undefined && known && ['invalid_signed_job', 'invalid_job_expiry'].includes(error.code) &&
-                rejectionLogs < rejectionLogLimit) {
-                rejectionLogs++;
-                try { log({ event: 'job_rejected', code: error.code, ...describeRejection(submitted, config.allowedSigners) }); } catch {}
+            if (submitted !== undefined && known && ['invalid_signed_job', 'invalid_job_expiry'].includes(error.code)) {
+                const rejection = describeRejection(submitted, config.allowedSigners);
+                turnedAway.record(rejection);
+                if (rejectionLogs < rejectionLogLimit) {
+                    rejectionLogs++;
+                    try { log({ event: 'job_rejected', code: error.code, ...rejection }); } catch {}
+                }
             }
             if (!response.headersSent) json(response, known ? error.status : 503, { error: known ? error.code : 'inbox_unavailable' });
         } finally { active--; request.resume(); }

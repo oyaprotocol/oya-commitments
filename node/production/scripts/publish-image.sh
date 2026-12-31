@@ -65,7 +65,7 @@ cp "$staging/source/scripts/keychain-worker.py" "$staging/source/scripts/upgrade
     "$staging/source/scripts/switch-to-sepolia.py" "$bundle/scripts/"
 # Dependency-free host operator CLI; operators need only Node.js.
 cp "$staging/source/operator-status.md" "$staging/source/operator.example.json" "$bundle/"
-for file in operator-balance.mjs operator-history-view.mjs operator-node.mjs operator-profile.mjs operator-status.mjs operator-view.mjs; do
+for file in operator-balance.mjs operator-history-view.mjs operator-node.mjs operator-profile.mjs operator-senders.mjs operator-status.mjs operator-view.mjs; do
     cp "$staging/source/scripts/$file" "$bundle/scripts/"
 done
 mkdir -p "$bundle/src"
