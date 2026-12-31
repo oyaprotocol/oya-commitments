@@ -20,7 +20,7 @@ The default deployment runs Oya and Kubo on your local device, with a portable P
 | Verify a Ledger log from any source without a key | [Job-independent evidence command](inbox-api.md#verify-ledger-evidence) — record identity, content availability and explicit byte-integrity checks. |
 | Review an original signed message in a logged batch | [Batch member evidence](batch-logging.md#review-one-batch-member) — bounded retrieval, CID integrity, membership, signature and optional Ledger checks. |
 | Verify automatic testnet CID logging | [Testnet Ledger acceptance](testnet-ledger.md) — isolated installation, receipt evidence and recovery; requires separate broadcast authorization. |
-| Keep a copy of logged messages on a hosted Kubo peer (prototype image) | [Set up a separate replica](peers/README.md#set-up-a-separate-replica-prototype-image) |
+| Keep a copy of logged messages on a hosted Kubo peer | [Set up a separate replica](peers/README.md#set-up-a-separate-replica) |
 | Load or fetch the public peer list | [Testnet registry guide](peers/README.md) — public addresses and endpoints; signer permissions stay explicitly configured. |
 | Send to one chosen node | [Chosen-node sender](peers/send.md) — `send RECIPIENT TEXT_FILE` as the installed node, with managed recovery. |
 | Receive or send peer publication requests | [Peer reception](peers/receive.md) — opt-in registry authorization, ordinary v1 jobs and execution status. |

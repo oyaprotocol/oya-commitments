@@ -17,7 +17,7 @@ To add, remove or update a node, edit the list and open a normal PR. Include onl
 
 ## Optional Kubo routes for replication
 
-The pilot uses a separate replica process. The worker does not start it. Omit `kubo` to keep a node unlisted for direct connections, for example on a home network. Its Ethereum address still counts for publisher eligibility. A node without a listed route can connect outbound and exchange data both ways.
+Run the replica as a separate process. The worker does not start it. Omit `kubo` to keep a node unlisted for direct connections, for example on a home network. Its Ethereum address still counts for publisher eligibility. A node without a listed route can connect outbound and exchange data both ways.
 
 Only publish routes with the operator’s consent. Alongside `nodeAddress` and `url`, add a `kubo` field whose value looks like this (replace the placeholders):
 
@@ -34,7 +34,7 @@ Select reviewed **Oya addresses** in `peerNodes`. Each must have a route. An emp
 
 A connecting IP is visible to the peer. Kubo can learn other addresses for that identity. Public routing can advertise pinned CIDs, your peer ID and addresses by default. To try a Ledger CID, a reader can connect to listed peers and request the CID through Kubo. The directory does not say who has it. A public read can use another provider.
 
-### Set up a separate replica (prototype image)
+### Set up a separate replica
 
 Use a matching build with `src/replication/main.mjs` and the reviewed registry. If Node reports `MODULE_NOT_FOUND` after a private build, check that the image’s non-root user can read the public sources, package files and registry. Keep the checkout and replica settings private. Work in the [hosted inbox project](../host-inbox.md) with its saved environment. Check that `docker compose ps -q publication` gives exactly one healthy container on the expected repository. Set `KUBO_ID` to that container ID. Compare the peer ID from `docker compose exec -T publication ipfs id -f='<id>'` against your installation record. Never use the offline home peer or expose the admin API.
 
@@ -78,7 +78,7 @@ With `event_limit`, the page did not fit. Older repairs can still run. Review sp
 
 ### Read replica status during hosted Kubo maintenance
 
-For the replication prototype, read the last snapshot independently of the hosted container. Use the matching image from the [inbox host environment](../host-inbox.md) and the existing replica state volume, **not** `publication-data` or a home repository. Set `REPLICA_VOLUME` to the recorded volume name. These commands assume the replica stored its private directory at `/home/node/replica` inside that volume.
+You can read the last saved snapshot even while the hosted Kubo container is stopped. Use the matching image from the [inbox host environment](../host-inbox.md) and the existing replica state volume, **not** `publication-data` or a home repository. Set `REPLICA_VOLUME` to the recorded volume name. These commands assume the replica stored its private directory at `/home/node/replica` inside that volume.
 
 ```sh
 docker volume inspect "${REPLICA_VOLUME:?Set the existing replica volume}" >/dev/null &&
