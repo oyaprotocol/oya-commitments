@@ -237,7 +237,7 @@ Run the replication tests below.
     npm --prefix node/production test
     git diff --check
 
-The M5 harness builds the current image. Use a normal development checkout with public sources readable by the non-root image user. Keep private settings at mode 0600. The test shares B’s network namespace with `node/production/scripts/replication-ledger.mjs`, a loopback fixture for one synthetic Ledger event. It translates selected routes into addresses on the internal network. D, the first listed candidate, must miss. B must supply the message. Expect one discovery, one effective pin, a timeout then a verified read. The test does not use the public network for retrieval.
+The M5 harness builds the current image. Keep private settings at mode 0600. The test shares B’s network namespace with `node/production/scripts/replication-ledger.mjs`, a loopback fixture for one synthetic Ledger event. It translates selected routes into addresses on the internal network. D, the first listed candidate, must miss. B must supply the message. Expect one discovery, one effective pin, a timeout then a verified read. The test does not use the public network for retrieval.
 
 ## Validation and Acceptance
 
@@ -273,7 +273,7 @@ C missed both messages offline, could not retrieve the control online and then r
 
 ## Interfaces and Dependencies
 
-The prototype CLI runs in the locally built image at `/app/src/replication/main.mjs`. The journal uses Node's built-in `node:sqlite`. Require an owned mode-0700 state directory and mode-0600 regular settings file outside the checkout. For development the harness should exercise these invocations from the repository root, setting `SETTINGS` and `STATE_DIR` to absolute paths in its disposable fixture.
+The replica CLI runs in the locally built image at `/app/src/replication/main.mjs`. The journal uses Node's built-in `node:sqlite`. Require an owned mode-0700 state directory and mode-0600 regular settings file outside the checkout. For development the harness should exercise these invocations from the repository root, setting `SETTINGS` and `STATE_DIR` to absolute paths in its disposable fixture.
 
     node node/production/src/replication/main.mjs init "$SETTINGS" "$STATE_DIR"
     node node/production/src/replication/main.mjs once "$SETTINGS" "$STATE_DIR"

@@ -1,4 +1,4 @@
-// Runs in the test image on B's loopback. No key or external chain.
+// Write replica settings, serve synthetic Ledger replies and forward selected requests to local Kubo.
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';

@@ -36,7 +36,7 @@ A connecting IP is visible to the peer. Kubo can learn other addresses for that 
 
 ### Set up a separate replica
 
-Use a matching build with `src/replication/main.mjs` and the reviewed registry. If Node reports `MODULE_NOT_FOUND` after a private build, check that the image’s non-root user can read the public sources, package files and registry. Keep the checkout and replica settings private. Work in the [hosted inbox project](../host-inbox.md) with its saved environment. Check that `docker compose ps -q publication` gives exactly one healthy container on the expected repository. Set `KUBO_ID` to that container ID. Compare the peer ID from `docker compose exec -T publication ipfs id -f='<id>'` against your installation record. Never use the offline home peer or expose the admin API.
+Use a matching build with `src/replication/main.mjs` and the reviewed registry. Keep the checkout and replica settings private. Work in the [hosted inbox project](../host-inbox.md) with its saved environment. Check that `docker compose ps -q publication` gives exactly one healthy container on the expected repository. Set `KUBO_ID` to that container ID. Compare the peer ID from `docker compose exec -T publication ipfs id -f='<id>'` against your installation record. Never use the offline home peer or expose the admin API.
 
 Set `REPLICA_SETTINGS` to the absolute path of a private JSON file outside the bundle. The image’s non-root user must own the single-link, mode-0600 file inside the container. Set `localPeerId` to the approved hosted peer ID, `peerNodes` to the selected registry addresses (or `[]`), and `startBlock` to the inclusive start of history. A later start omits older messages. Set positive integer limits `maxEvents` for journal positions and `maxPinnedBytes` for unique message bytes. Leave additional disk space for other pins, the journal and Kubo itself. In `evidence`, use `chainId` and `ledgerContract` from the bundled `src/defaults.mjs`, a trusted Sepolia `rpcUrl` supporting finalized blocks and `ipfsUrl` set to `http://127.0.0.1:5001`. Do not pass worker or signing credentials. The image’s whole directory determines eligible publishers even with no selected connections.
 
@@ -64,7 +64,7 @@ docker run --rm --pull=never --read-only --cap-drop=ALL --security-opt=no-new-pr
 | --- | --- |
 | `lowSpace` | Check free space on the journal filesystem and headroom under Kubo’s `StorageMax`. Restore at least 128 KiB on each without removing pins. Leave room for new inbox messages too. |
 | `capacityUnknown` | Restore access to filesystem and Kubo storage statistics. An unavailable reading does not establish that the disk is full. |
-| `counts.capacity` | A verified message did not fit the replica’s byte allowance. Check `reservedBytes` and available disk space before raising `maxPinnedBytes` and resuming on the same volume. |
+| `counts.capacity` | The message needs more bytes than remain in the shared allowance (`maxPinnedBytes` minus `reservedBytes`). Each distinct CID counts once, even while its pin is pending. Check `reservedBytes` and available disk space before raising `maxPinnedBytes` and resuming on the same volume. |
 
 `spaceRetryDue` is the earliest retry for low or unknown space, in Unix milliseconds. An immediate `once` can leave both counts unchanged. Let `run` retry or use `once` when due. Check a newer snapshot for the resulting pins and any remaining waits.
 
@@ -92,7 +92,7 @@ docker run --rm --pull=never --network=none --read-only --cap-drop=ALL \
 
 ### Recover after an abrupt stop
 
-Even a recent snapshot with zero events can hide a committed reservation. Confirm the replica has stopped. Stop the other writers and `publication` before copying either store. Preserve the repository and **the entire replica directory**, including any `replica.sqlite-journal`. Never remove that file or pair it with another database. The two checksums below are for clean stops only.
+Even a recent snapshot with zero events can hide a committed reservation. Confirm the replica has stopped. Stop the other writers and `publication` before copying either store. Preserve the repository and **the entire replica directory**, including any `replica.sqlite-journal`. Never remove that file or pair it with another database. Compare [SHA-256 checksums for `replica.sqlite` and `replica-status.json`](#check-a-restored-replica-before-resuming) only when restoring a cleanly stopped replica with a saved status.
 
 If the original stores and settings are intact, restart `publication`, check its identity and resume with `once`, not `init`. Otherwise stay stopped and reconcile both histories first. The replica checks an interrupted pin locally when it next processes that event. Check `retention.missing` for the number of confirmed gaps awaiting repair.
 
