@@ -142,17 +142,26 @@ If verification succeeded but the copy is missing, recover it from the original 
 (
   cd node/production || exit 1
   node --input-type=module - SAVED_FILE CID PRIVATE_DIR <<'JS'
+import { createHash } from 'node:crypto';
 import { assertCanonicalCid } from '@oyaprotocol/utils';
+import { rawCidDigest } from './src/ledger-evidence.mjs';
 import { loadSaved } from './src/peers/send.mjs';
 import { saveContent } from './src/verify-ledger.mjs';
 
 const [file, cid, directory] = process.argv.slice(2);
 if (!directory) throw new Error('Expected a private directory');
 const { text, signer, signature } = (await loadSaved(file)).job.message;
-await saveContent(directory, assertCanonicalCid(cid, 'cid'), JSON.stringify({ text, signer, signature }));
+const content = JSON.stringify({ text, signer, signature });
+const expected = rawCidDigest(assertCanonicalCid(cid, 'cid'));
+if (createHash('sha256').update(content).digest('hex') !== expected) {
+    throw new Error('CID does not match the saved message');
+}
+await saveContent(directory, cid, content);
 JS
 )
 ```
+
+The recovery command prints nothing on success. A CID mismatch stops it before it writes a file. If you see an `Error` without a message, check that you own `PRIVATE_DIR` and its mode is `0700`.
 
 Check either copy offline with the CID from the verified result and the original message signer:
 
