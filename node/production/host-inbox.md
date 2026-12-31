@@ -153,6 +153,10 @@ The inbox initializes its versioned tables on startup and refuses an existing ta
 
 Use the client in the local guide to submit while the worker is stopped, observe `queued`, start it, and observe `published` or `logged`. This proves the complete external path. On a container platform, deploy the same image with entrypoint `node /app/src/inbox/main.mjs` and arguments `/config/inbox.json /run/secrets/inbox.json`, mount the two files, and terminate HTTPS with your chosen platform. No Cloudflare, DigitalOcean, or other provider SDK is required.
 
+### Quick status: `oya-inbox`
+
+On the inbox host, `scripts/operator-shortcuts/oya-inbox.sh` prints a read-only summary: whether the private `/healthz` answers, the senders `inbox.json` allows, and the senders turned away in the last 14 days. It reads `$HOME/oya-private/inbox/compose.env` by default (set `OYA_ENV` to change it) and `OYA_INBOX_SINCE` (for example `48h`) to change the window. Turned-away senders come from `job_rejected` log lines. The inbox writes at most 30 a minute and names a sender only when its signature proved the address. Older images write none, so the count starts after an upgrade. Exit codes: 0 healthy, 1 not healthy, 2 unreadable settings.
+
 ### Check a hosted copy (source builds)
 
 A failed hosted write leaves the checkpoint unsaved. Check `docker compose ps publication` promptly: retries can exhaust the job’s attempt limit. After a successful job, set `OYA_MESSAGE_CID` to its CID and run `docker compose exec -T publication ipfs --offline pin ls --type=recursive "$OYA_MESSAGE_CID"` on the host.
