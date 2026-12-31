@@ -5,9 +5,11 @@ import { loadProfile } from './operator-profile.mjs';
 import { createHistoryView } from './operator-history-view.mjs';
 import { operatorStatus } from './operator-status.mjs';
 import { latestIndexedLedgerEvents } from '../src/ledger-log-positions.mjs';
+import { fetchTurnedAway, renderSenders } from './operator-senders.mjs';
 
 const refreshSeconds = 5;
 const logsRefreshSeconds = 30;
+const sendersRefreshSeconds = 60;
 const labels = { role: 'Node role', mode: 'Mode', target: 'Inbox queue (target)', nodeAddress: 'Selected node',
     chainId: 'Chain', ledgerContract: 'Ledger · <a href="/transactions">Incoming transactions</a>', status: 'Status', reachable: 'Reachable', verified: 'Identity matches', healthy: 'Healthy' };
 
@@ -29,7 +31,16 @@ async function registryPage(selected) {
 <p>Read at ${new Date().toISOString()}. Reload to fetch again.</p></main></body></html>`;
 }
 
-async function observe(profile) {
+async function sendersSection(profile) {
+    if (profile.role !== 'worker') return '';
+    let turnedAway = 'off';
+    if (profile.inbox) {
+        try { turnedAway = await fetchTurnedAway(profile.inbox, profile.target); } catch { turnedAway = 'unavailable'; }
+    }
+    return renderSenders(profile.allowedSigners, turnedAway);
+}
+
+async function observe(profile, senders) {
     const status = await operatorStatus(profile);
     const rows = Object.entries(labels).filter(([key]) => status[key] !== null).map(([key, label]) =>
         `<tr><th scope="row">${label}</th><td>${typeof status[key] === 'boolean'
@@ -38,7 +49,7 @@ async function observe(profile) {
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Local node health</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="${refreshSeconds}"></head>
 <body><main><h1>Local node health</h1><p>${text(status.message)}</p><table><tbody>${rows}</tbody></table>
-<p>Checked at ${new Date().toISOString()}. Refreshes every ${refreshSeconds} seconds.</p><p><a href="/logs">Recent Ledger logs</a> — on Ethereum mainnet or Sepolia, opening this page sends the Ledger address and event topic to Blockscout. It refreshes every ${logsRefreshSeconds} seconds while open.</p></main></body></html>`;
+<p>Checked at ${new Date().toISOString()}. Refreshes every ${refreshSeconds} seconds.</p>${await senders()}<p><a href="/logs">Recent Ledger logs</a> — on Ethereum mainnet or Sepolia, opening this page sends the Ledger address and event topic to Blockscout. It refreshes every ${logsRefreshSeconds} seconds while open.</p></main></body></html>`;
 }
 
 // Input: validated positions for the selected chain and Ledger.
@@ -78,7 +89,8 @@ function cached(read, seconds) {
 }
 
 function serve(profile) {
-    const health = cached(() => observe(profile), refreshSeconds);
+    const senders = cached(() => sendersSection(profile), sendersRefreshSeconds);
+    const health = cached(() => observe(profile, senders), refreshSeconds);
     const logs = cached(() => logsPage(profile), logsRefreshSeconds);
     const server = createServer(async (req, res) => {
         const historyRoute = req.url === '/transactions';

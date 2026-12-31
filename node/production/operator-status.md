@@ -16,6 +16,10 @@ The node role comes from the profile: a `direct` node accepts requests directly,
 
 The viewer reads the profile at startup. Press Ctrl-C to stop it or restart after changing configuration. Other processes on the same host can read the page while it runs.
 
+### Allowed and turned-away senders
+
+For workers, the health page also has a **Senders (private to this computer)** section. **Allowed senders** lists `allowedSigners` from the node JSON. Publishers added through a peer directory are not listed. **Turned away** asks the inbox, at most once a minute, which senders it refused since it last started. It sends one authenticated `POST /v1/worker/rejections` to the worker's inbox URL. A sender address appears only when its signature proved it. Other refusals are counted as unverified. The section works only when the profile sets `inboxTokenFile`. Without it, the viewer never reads the token and says so. If the inbox cannot be asked, the section says **Unavailable** and the rest of the page still works.
+
 ### Inspect recent Ledger logs
 
 Open **Recent Ledger logs** from the health page to see up to 32 indexed `Log` events from the selected Ledger, newest first by block and log index. A transaction can emit several events: their transaction hashes match, but their log indexes differ. The count is the number shown, not a historical total.
@@ -41,6 +45,7 @@ Version 1 accepts exactly these fields:
 | `healthUrl` | `/healthz` on `127.0.0.1`, `::1`, or `localhost`, using HTTP or HTTPS. No credentials, query or fragment. `localhost` is pinned to `127.0.0.1`. |
 | `nodeAddress` | Expected nonzero public Ethereum address, required only in Ledger mode. |
 | `balanceRpc` | Optional Ledger RPC URL and authorization for balance queries. See below. |
+| `inboxTokenFile` | Optional, workers only: an owner-only (mode 0600) file holding the worker token, used to show turned-away senders. See below. |
 
 Relative config paths resolve against the profile directory, not the current working directory. Mode, chain, Ledger and operation timeout use the runtime's public settings projection and defaults. The target comes from worker configuration. Runtime startup still validates full configuration, including address checksums and authorization. Status compares public addresses case-insensitively. For direct nodes, set `role` to `direct` and omit `workerConfig`. For IPFS-only mode, omit `nodeAddress` and keep Ethereum settings out of node JSON. Keep signing keys and runtime credentials out of the profile.
 
