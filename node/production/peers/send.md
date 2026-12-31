@@ -161,7 +161,7 @@ JS
 )
 ```
 
-The recovery command prints nothing on success. A CID mismatch stops it before it writes a file. If you see an `Error` without a message, check that you own `PRIVATE_DIR` and its mode is `0700`.
+The recovery command prints nothing on success. A CID mismatch stops it before it writes a file. If you see an `Error` without a message, check that you own `PRIVATE_DIR` and its mode is `0700`. If `link` reports `EEXIST`, `PRIVATE_DIR/CID` already exists. Leave it in place and check it below.
 
 Check either copy offline with the CID from the verified result and the original message signer:
 

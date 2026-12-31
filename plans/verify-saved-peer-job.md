@@ -63,7 +63,7 @@ The checked status must make one status query and zero job submissions. A logged
 
 ## Idempotence and Recovery
 
-After interruption or `save_failed`, use the [offline check](../node/production/peers/send.md#keep-a-copy-during-the-check) with the original CID and signer. `already_saved` confirms a readable match, not a fresh sync. A retry checks the peer and providers again. On rollback drop `--save PRIVATE_DIR` to use read-only status. Both versions read the same requests and signed message files.
+After interruption or `save_failed`, follow the [recovery guide](../node/production/peers/send.md#keep-a-copy-during-the-check). If the verified copy is missing, rebuild it from the saved job. Check the existing or rebuilt copy offline with the original CID and signer. `already_saved` confirms a readable match, not a fresh sync. A retry checks the peer and providers again. On rollback drop `--save PRIVATE_DIR` to use read-only status. Both versions read the same requests and signed message files.
 
 Repeat the same status command and keep the original file. A missing or unauthorized status and a provider failure leave publication unknown. Matching evidence is not proof that this outer request caused the event, that the block is final, or that the recipient still stores the bytes.
 
