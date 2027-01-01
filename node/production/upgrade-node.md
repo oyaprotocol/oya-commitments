@@ -23,13 +23,52 @@ python3 -B node/production/scripts/upgrade-node.py stage-migration \
 
 Record the printed directory as `ATTEMPT` on each host. Keep it permanently: it contains the verified release and private selections. Staging verifies the current installation, checks existing mounts and writes `previous.env` and `candidate.env`. It does not install either file or change a running container. Ordinary `apply` still refuses topology changes.
 
-Compare both files privately. Only the bundle, image digest and bundle paths in `COMPOSE_FILE` should change. For Keychain workers, leave the temporary worker overlay out of the saved selection. Use the Keychain helper to start the worker. In separate clean shells, source each trusted file and inspect `docker compose config` privately. Check context, project, image, public binds, proxy policy, identities, targets, mode, volumes, backup capacity and available ports. Confirm the same release and image on both hosts. The inbox adds `publication-data` and public TCP/UDP 4001. Require a **new, unused** project volume, private API and gateway, and a separate network from home. The worker removes swarm ports. Stop for unrelated differences, custom topology, a preexisting destination volume or a database migration. Pull the approved pinned images with `docker compose pull` under the candidate settings before the outage.
+Compare both files privately. Only the bundle, image digest and bundle paths in `COMPOSE_FILE` should change. For Keychain workers, leave the temporary worker overlay out of the saved selection. Use the Keychain helper to start the worker. In separate clean shells, source each trusted file and inspect `docker compose config` privately. Check context, project, image, public binds, proxy policy, identities, targets, mode, volumes, backup capacity and available ports. Confirm the same release and image on both hosts. The inbox adds `publication-data` and public TCP/UDP 4001. Require a **new, unused** project volume, private API and gateway, and a separate network from home. The worker removes swarm ports. Stop for unrelated differences, custom topology, a preexisting destination volume or schema changes beyond the startup migration below. Pull the approved pinned images with `docker compose pull` under the candidate settings before the outage.
+
+For an existing Mycelium sender, keep the official `docker/compose.mycelium.yaml` in the saved `COMPOSE_FILE` for staging and quiesce. Verify both renders use the same writable `$OYA_LOCAL_DIR/mycelium` journal and read-only evidence file. Ordinary preview and apply do not support this overlay.
+
+### Prepare the intake gate
+
+For the bundled HTTPS proxy, make a private copy of the candidate `node/production/inbox/Caddyfile` at `$ATTEMPT/Caddyfile`. Remove `/v1/jobs` from the `@api` line and insert this inside the site block before `@report`:
+
+```caddyfile
+    handle /v1/jobs {
+        respond "Maintenance" 503
+    }
+```
+
+Save this temporary override as `$ATTEMPT/maintenance.yaml` (keep both files readable by the proxy operator):
+
+```yaml
+services:
+  proxy:
+    volumes:
+      - type: bind
+        source: ${ATTEMPT:?}/Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind: {create_host_path: false}
+```
+
+After loading the selected inbox settings in each shell, define:
+
+```sh
+maintenance() (
+  export ATTEMPT
+  export COMPOSE_FILE="${COMPOSE_FILE:?}:${ATTEMPT:?}/maintenance.yaml"
+  docker compose "$@"
+)
+```
+
+Check `maintenance config` privately under both selections. Only the Caddyfile source should change relative to each normal render. Keep this override out of the saved selectors. Block direct and alternate intake paths too. Without the bundled proxy, require an equivalent gate on every ingress before continuing.
 
 ### Freeze and inventory
 
-1. Follow [recovery and worker shutdown](#2-prepare-recovery-and-stop-every-worker) using the old selection. Keep workers stopped. Pause new submissions. Under the original inbox settings stop the proxy (if used) and inbox, leaving PostgreSQL running. Verify clean exits. [Back up and test the database](host-inbox.md#back-up-the-bundled-database). Record queue state, CIDs, in-flight signed checkpoints and transaction hashes. Never reset a nonce, replay a job or sign a replacement to copy data.
-2. On the worker, record the full `ipfs` container ID and compare `docker compose exec -T ipfs ipfs id -f='<id>'` with the installation record. Save this as `HOME_PEER`. Reconcile `docker compose exec -T ipfs ipfs --offline pin ls --type=recursive -q` with the job archive, Ledger history, interrupted jobs, IPFS-only results, pruned history and Mycelium reports. A pin list may include unrelated private content and may omit lost blocks. Resolve every gap before cutover.
-3. Set `STAGE` to a new absolute path outside the installation. Create it with `mkdir -m 700 "$STAGE"`. Write `approved.txt` inside it, mode 0600, one approved raw SHA-256 CID per line without duplicates. Use LF line endings and at most 250,000 entries per private transfer directory. Include only public Oya blocks up to 131072 bytes each. Record the count and the first field of `shasum -a 256 "$STAGE/approved.txt"` independently as `APPROVED_SHA`. The helper checks this inventory, not its completeness. If a reconciled inventory is genuinely empty, document that decision and skip the transfer commands only. An empty file is an error.
+1. With the old settings run `maintenance up -d --no-deps --force-recreate --wait proxy` if bundled. From outside, require HTTP 503 for an unsigned empty POST to `/v1/jobs` and the expected status for a saved request at `/v1/status`. Stop if either fails.
+2. Follow [recovery and worker shutdown](#2-prepare-recovery-and-stop-every-worker) using the old selection. Keep workers stopped. Back up each stopped sender’s complete journal and evidence settings privately. Never substitute an empty or stale journal. Under the original inbox settings stop the proxy (if used) and inbox, leaving PostgreSQL running. Verify clean exits. [Back up and test the database](host-inbox.md#back-up-the-bundled-database). Record queue state, CIDs, in-flight signed checkpoints and transaction hashes. Never reset a nonce, replay a job or sign a replacement to copy data.
+3. **Rehearse before cutover.** Restore the frozen dump into a separate isolated project with fresh volumes, no external access, proxy or workers, and a database URL pointing only at the copy. Start the candidate inbox with its required dependencies there using the same database role and PostgreSQL version. Startup applies the schema even with reports disabled. Require healthy startup, unchanged job history and checkpoints, and verify `oya_mycelium_reports`, `oya_inbox_targets.claim_revision` and the `oya_fence_report_writer` trigger on `oya_inbox_jobs` in psql with `\d` on each table. The inbox role needs table ownership and function and trigger creation rights. Stop on any discrepancy. Repeat these checks on the live database after inbox startup. Changing images will not undo this migration.
+4. On the worker, record the full `ipfs` container ID and compare `docker compose exec -T ipfs ipfs id -f='<id>'` with the installation record. Save this as `HOME_PEER`. Reconcile `docker compose exec -T ipfs ipfs --offline pin ls --type=recursive -q` with the job archive, Ledger history, interrupted jobs, IPFS-only results, pruned history and Mycelium reports. A pin list may include unrelated private content and may omit lost blocks. Resolve every gap before cutover.
+5. Set `STAGE` to a new absolute path outside the installation. Create it with `mkdir -m 700 "$STAGE"`. Write `approved.txt` inside it, mode 0600, one approved raw SHA-256 CID per line without duplicates. Use LF line endings and at most 250,000 entries per private transfer directory. Include only public Oya blocks up to 131072 bytes each. Record the count and the first field of `shasum -a 256 "$STAGE/approved.txt"` independently as `APPROVED_SHA`. The helper checks this inventory, not its completeness. If a reconciled inventory is genuinely empty, document that decision and skip the transfer commands only. An empty file is an error.
 
 Under the original worker settings, from the target bundle root:
 
@@ -73,13 +112,13 @@ select_candidate() (
 )
 ```
 
-1. **Inbox:** run `select_candidate` and load the saved `compose.env` in a fresh shell. Confirm the original PostgreSQL volume and healthy database. Run `docker compose up -d --no-deps --force-recreate --wait inbox`, then the same for `proxy` if configured so it loads the new Caddyfile. Check local health, HTTPS and existing jobs against the frozen record. Keep submissions paused.
+1. **Inbox:** run `select_candidate` and load the saved `compose.env` in a fresh shell. Confirm the original PostgreSQL volume and healthy database. Run `docker compose up -d --no-deps --force-recreate --wait inbox`, verify the schema and local health, then run `maintenance up -d --no-deps --force-recreate --wait proxy` if bundled. Repeat the external 503 and status checks before starting a worker.
 2. **Worker:** under the old settings stop only `ipfs`. Back up the stopped home volume and test restoration in isolation before the Kubo version change. Keep the original backup. Run `select_candidate`, reload the saved file in a fresh shell, then `docker compose up -d --no-deps --force-recreate --wait ipfs`. Confirm the original volume, unchanged peer ID, offline command and no published swarm ports. Recheck the hosted copies with home offline.
-3. **Resume:** once approved, start one worker with its [Keychain lifecycle](#keychain-managed-workers) or, for file-backed credentials, `docker compose up -d --no-deps --force-recreate --wait node`. Resuming can broadcast queued transactions. Check polling and reconcile retained jobs and transaction hashes before reopening intake. Follow the [end-to-end checks](#4-upgrade-and-resume-the-worker) within authorized scope and record both release selections. Keep the old backups through acceptance.
+3. **Resume:** once approved, start one worker with its [Keychain lifecycle](#keychain-managed-workers) or, for file-backed credentials, `docker compose up -d --no-deps --force-recreate --wait node`. Resuming can broadcast queued transactions. Check polling and reconcile retained jobs and transaction hashes. For senders, confirm authorization for automatic signals before start and verify `mycelium: running` afterwards. Only after acceptance, reopen intake with plain `docker compose up -d --no-deps --force-recreate --wait proxy` or remove the equivalent gate. Follow the [end-to-end checks](#4-upgrade-and-resume-the-worker) within authorized scope and record both release selections. Keep the old backups through acceptance.
 
 ### Interrupted migration
 
-Keep workers stopped. Compare saved selectors with both recorded files and inspect actual container images, mounts and checkpoints. Recheck identities. Repeating export checks existing files. If interrupted during file creation, preserve the partial directory and export into a fresh one. Retry `check`, `import` and `verify` on the **same** hosted store. Reimporting pins the same bytes. Investigate unexpected files, changed inventory or different identities before proceeding.
+Keep workers stopped. Keep the intake gate in place on any proxy restart. Compare saved selectors with both recorded files and inspect actual container images, mounts and checkpoints. Recheck identities. Repeating export checks existing files. If interrupted during file creation, preserve the partial directory and export into a fresh one. Retry `check`, `import` and `verify` on the **same** hosted store. Reimporting pins the same bytes. Investigate unexpected files, changed inventory or different identities before proceeding.
 
 Before any worker resumes, return to the prior selection only after checking compatibility, reconciling the queue and stopping changed services. Use the same guarded rename with the two filenames reversed on switched hosts. Preserve both stores. Never start older Kubo against a migrated volume: use a verified compatible recovery copy. After any possible broadcast or new write, keep the latest database and follow [recovery records](#recovery-records-and-failures) before deciding how to proceed. A rollback cannot withdraw public content.
 

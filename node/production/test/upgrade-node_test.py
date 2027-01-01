@@ -174,7 +174,7 @@ class Fixture(unittest.TestCase):
         path.write_bytes(content.encode() if isinstance(content, str) else content)
         path.chmod(0o600)
 
-    def configure(self, role, keychain=False, node_key=False):
+    def configure(self, role, keychain=False, node_key=False, mycelium=False):
         self.role = role
         for rel in upgrade.PUBLIC_FILES:
             self.put(self.bundle / rel, '# fixture public asset\n')
@@ -210,6 +210,14 @@ class Fixture(unittest.TestCase):
         paths = [self.bundle / ('node/production/inbox/compose.worker.yaml' if role == 'worker' else 'node/production/inbox/compose.yaml')]
         if role == 'inbox':
             paths.append(self.bundle / 'node/production/inbox/compose.postgres.yaml')
+        if mycelium:
+            paths.append(self.bundle / 'node/production/docker/compose.mycelium.yaml')
+            self.put(paths[-1], 'services: {}\n')
+            (self.private / 'mycelium').mkdir(mode=0o700)
+            self.put(self.private / 'mycelium-evidence.json', '{}')
+            service['command'] += ['--mycelium-days', '/var/lib/oya/mycelium', '/run/secrets/mycelium-evidence.json']
+            volumes.extend([dict(bind('mycelium', service['command'][-2]), read_only=False),
+                            bind('mycelium-evidence.json', service['command'][-1])])
         override = self.private / 'platform.yaml'
         self.put(override, 'services: {}\n')
         paths.append(override)
@@ -306,6 +314,26 @@ class Fixture(unittest.TestCase):
                 with self.assertRaisesRegex(upgrade.UpgradeError, 'changes storage'):
                     self.run_upgrade('apply', workers_stopped=role == 'inbox', inbox_ready=RELEASE if role == 'worker' else None)
                 self.assertEqual(self.mutations(), [])
+
+    def test_sender_stages_and_quiesces_with_original_journal(self):
+        self.configure('worker', mycelium=True)
+        journal = self.private / 'mycelium'
+        self.put(journal / 'marker', 'retain')
+        self.original_render = upgrade.render
+        with patch.object(upgrade, 'render', self.migration_model):
+            self.run_upgrade('stage-migration')
+        staged, = self.private.rglob('candidate.env')
+        _, candidate, _ = upgrade.read_exports(staged, {})
+        overlay = Path(candidate['OYA_BUNDLE_DIR']) / 'node/production/docker/compose.mycelium.yaml'
+        self.assertIn(str(overlay), candidate['COMPOSE_FILE'].split(':'))
+        self.assertEqual(self.mutations(), [])
+        self.run_upgrade('quiesce')
+        self.assertFalse(self.read_state()['containers']['node']['State']['Running'])
+        self.assertEqual((journal / 'marker').read_text(), 'retain')
+        journal.rename(self.private / 'other')
+        journal.symlink_to(self.private / 'other')
+        with self.assertRaisesRegex(upgrade.UpgradeError, 'journal'):
+            self.run_upgrade('stage-migration')
 
     def test_staged_worker_can_load_without_the_keychain_helper_until_worker_start(self):
         self.original_render = upgrade.render

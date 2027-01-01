@@ -483,12 +483,15 @@ def load_installation(args):
     require(not env.get('COMPOSE_ENV_FILES'), 'Compose environment-file indirection is unsupported; save literal exports in compose.env.')
     files = env['COMPOSE_FILE'].split(':')
     require(files and len(files) == len(set(files)), 'Duplicate or empty Compose file selection.')
+    overlay = 'node/production/docker/compose.mycelium.yaml'
+    sender = (args.role == 'worker' and args.action in {'stage-migration', 'quiesce'}
+              and str(old_bundle / overlay) in files)
     for file in files:
         path = Path(file)
         require(path.is_absolute(), 'Save absolute Compose file paths before upgrading.')
         regular(path)
         if path.is_relative_to(old_bundle):
-            require(path.relative_to(old_bundle).as_posix() in ROLE_FILES[args.role], 'Unsupported role/Compose asset in old bundle.')
+            require((sender and path == old_bundle / overlay) or path.relative_to(old_bundle).as_posix() in ROLE_FILES[args.role], 'Unsupported role/Compose asset in old bundle.')
         # Custom expansion variables must be saved too, not silently inherited.
         variables = re.findall(r'(?<!\$)\$(?:\{)?([A-Za-z_][A-Za-z0-9_]*)', path.read_text())
         require(not any(key in env and key not in assignments for key in variables),
@@ -512,7 +515,7 @@ def load_installation(args):
     daemon = json_command(['docker', 'info', '--format', '{{json .}}'], env)
     require(daemon.get('OSType') == 'linux', 'Use a Linux Docker daemon for the released node image.')
     return {'path': env_path, 'raw': raw, 'env': env, 'assignments': assignments,
-            'directory': directory, 'old_bundle': old_bundle, 'files': files,
+            'directory': directory, 'old_bundle': old_bundle, 'files': files, 'sender': sender,
             'service': 'node' if args.role == 'worker' else 'inbox', 'context': context,
             'docker_desktop': 'docker desktop' in daemon.get('OperatingSystem', '').lower()}
 
@@ -581,6 +584,18 @@ def validate_model(model, installation, role, keychain):
     required = {'node', 'ipfs'} if role == 'worker' else {'inbox', 'postgres'}
     require(required <= services.keys() <= allowed, 'Unsupported topology: require worker+Kubo or inbox+bundled PostgreSQL, optionally proxy and publication store.')
     require(not model.get('secrets') and not model.get('configs'), 'Compose secrets/config objects are unsupported; use existing read-only file mounts.')
+    bind = None
+    sender = installation.get('sender')
+    if sender:
+        mounts = {m['target']: m for m in services['node']['volumes']}
+        journal = installation['directory'] / 'mycelium'
+        bind = mounts.get('/var/lib/oya/mycelium', {})
+        require(bind.get('type') == 'bind' and bind.get('source') == str(journal)
+                and not bind.get('read_only') and bind.get('bind', {}).get('create_host_path') is False
+                and not journal.is_symlink() and journal.is_dir(), 'Expected the original writable Mycelium journal directory.')
+        evidence = mounts.get('/run/secrets/mycelium-evidence.json', {})
+        require(evidence.get('type') == 'bind' and evidence.get('source') == str(installation['directory'] / 'mycelium-evidence.json'),
+                'Expected the saved Mycelium evidence file.')
     for name, service in services.items():
         require(not any(service.get(k) for k in ('build', 'develop', 'post_start', 'pre_stop', 'profiles', 'volumes_from', 'env_file')),
                 'Builds, hooks, profiles and indirect mounts are unsupported.')
@@ -589,6 +604,8 @@ def validate_model(model, installation, role, keychain):
         for mount in service.get('volumes', []):
             require(mount.get('type') in {'bind', 'volume'} and mount.get('source'), 'Anonymous or unsupported storage is forbidden.')
             if mount['type'] == 'bind':
+                if sender and name == 'node' and mount is bind:
+                    continue
                 require(mount.get('read_only') is True and Path(mount['source']).is_absolute(), 'Only absolute read-only bind mounts are supported.')
                 if keychain and name == 'node' and mount['target'] == '/run/secrets/worker.json':
                     require(mount['source'] == str(installation['directory'] / '.keychain-runtime/worker.json'), 'Keychain mount mismatch.')
@@ -602,6 +619,8 @@ def validate_model(model, installation, role, keychain):
     expected_entrypoint = ['node', '/app/src/inbox/' + ('worker.mjs' if role == 'worker' else 'main.mjs')]
     require(node.get('entrypoint') == expected_entrypoint, 'Role entrypoint mismatch; direct nodes cannot use this upgrader.')
     expected_command = ['/config/node.json', '/run/secrets/node.env', '/config/worker.json', '/run/secrets/worker.json'] if role == 'worker' else ['/config/inbox.json', '/run/secrets/inbox.json']
+    if sender:
+        expected_command += ['--mycelium-days', '/var/lib/oya/mycelium', '/run/secrets/mycelium-evidence.json']
     require(node.get('command') == expected_command,
             'Role command must use the supported configuration/secrets paths; custom application arguments require a separate procedure.')
     require(node.get('image') == env['OYA_NODE_IMAGE'], 'Selected service image differs from saved digest.')
@@ -740,6 +759,9 @@ def configuration_files(installation, model, keychain):
                 if keychain and name == 'node' and mount['target'] == '/run/secrets/worker.json':
                     continue
                 if installation.get('keychain_node_key') and name == 'node' and mount['target'] == '/run/secrets/node.env':
+                    continue
+                # The live journal is mutable state, not a configuration file.
+                if installation.get('sender') and name == 'node' and mount['target'] == '/var/lib/oya/mycelium':
                     continue
                 files.add(path)
     # The saved selectors are reconstructed from raw, not a later disk read.
