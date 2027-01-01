@@ -19,7 +19,7 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - [x] 2026-12-26 23:59Z — M1 (`kubo-cold-reader-replication-v1`): fresh C retrieved the signed bytes from restarted B after A stopped. The unpinned control failed as expected.
 - [x] 2026-12-27 01:04Z — Added M1 to Docker CI. The local transfer and production suite passed. Injected miss wording changes produced a fixed diagnostic without exposing stderr.
 - [x] 2026-12-27 02:23Z — Check for cancellation before interpreting a failed block lookup. Injected SIGINT and SIGTERM now report interruption instead of a bad miss. The Docker transfer passed.
-- [ ] M2 — Validate optional peer routes and restore approved connections after restart.
+- [x] 2026-12-29 23:37Z — M2: the packaged replica restored approved connections after restart using disposable settings. Keep operator settings for a separately approved pilot check.
     - [x] 2026-12-27 00:47Z — M2 module (`kubo-approved-peering-v1`): passed validation, outbound transfer and restart with an operator peer in isolation.
     - [x] 2026-12-27 22:40Z — Added the hosted publication store for new signed inbox jobs. Verified a retry and cold retrieval with isolated Kubo repositories.
     - [x] 2026-12-27 22:56Z — The packaged test started named services and omitted the hosted peer. Start it on an isolated network and verify its recursive pin in every scenario. `npm --prefix node/production run test:inbox:docker` passed locally.
@@ -39,9 +39,22 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
     - [x] 2026-12-29 00:04Z — Integrated the M3 scanner with the M4 branch. All 825 production tests passed on Node 26.12.1.
     - [x] 2026-12-29 18:49Z — Connected the M3 journal to the merged transfer module from #351. Tested upgrade, restart, capacity and daily repair.
     - [x] 2026-12-29 19:14Z — M4: verified first setup can retry after an invalid byte limit.
-- [ ] M5 — Package the service, document operation and pass the outage and recovery tests.
+- [x] 2026-12-29 23:37Z — M5: packaged and tested the opt-in replica service locally.
+    - [x] 2026-12-29 19:45Z — The prototype ran in the node image, recovered after replacing B with A offline and served the signed signal to a fresh reader.
+    - [x] 2026-12-29 19:45Z — Corrected invalid first-run settings and retried on the original path without clearing state.
+    - [x] 2026-12-29 20:42Z — Distinguished a normal stop at the event limit from loss or replacement of the local Kubo peer during that pause.
+    - [x] 2026-12-29 21:40Z — Tested three simultaneous storage waits and checked the resulting pins offline.
+    - [x] 2026-12-29 22:42Z — Retested the packaged replica with the peer identity correction and a private checkout.
+    - [x] 2026-12-29 23:37Z — Repeated recovery on the merged journal (#358), including a kill on each side of the pin write.
+- [ ] Before a live pilot, review the registry, settings, storage and public routes with participating operators. Release and deployment require separate approval.
 
 ## Surprises & Discoveries
+
+- A build from a private checkout succeeded, but the non-root replica reported `MODULE_NOT_FOUND`. Reading the entry point returned `EACCES`. I changed only the Dockerfile in a local comparison. With readable public sources, `status` reached the journal check.
+
+- `caught_up` and zero confirmed losses coexisted with only one of four messages pinned. The oldest event waiting for bytes hid two later waits from `oldest` alone.
+- With peering disabled, the stopped snapshot showed only `event_limit` after either a clean stop or a failed Kubo identity check. A larger journal cannot fix a connection to the wrong peer.
+- Validating the byte budget before creating SQLite still left the prototype's empty state directory. The corrected `init` then failed because the directory existed. The store now validates settings before reserving either path.
 
 - `block_missing` could mean either a missing Ledger header or an offline Kubo miss. A failed Ledger lookup now reports `ledger_block_missing` and preserves the last confirmed local gap.
 - A page exceeding the event limit could hide one transaction at two block heights. Check the full bounded reply against itself and saved history before reporting a capacity wait.
@@ -57,6 +70,12 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 - A replica could retrieve an unrelated block from a directly connected home peer by CID. A fresh hosted volume alone cannot prevent this. Reports needed a separate path because the inbox cannot reconstruct their contents from a job.
 
 ## Decision Log
+
+- 2026-12-29, Oya Gardener — Wait for Compose to confirm the fixture listener is up. A line in its log does not show that the process still accepts connections. Check the identity of the peer that timed out as well as the bytes from the next peer.
+
+- 2026-12-29, Oya Gardener — Explain the existing retention counts together. A single “full” indicator would conflate disk space, unreadable statistics and the operator’s byte limit.
+- 2026-12-29, Oya Gardener — Keep `reason` for the scan and `error` for the writer. Preserve both observations without including the peer ID or RPC reply in status.
+- 2026-12-29, Oya Gardener — Reserve a new directory exclusively for `init`. Neither `once` nor `run` may silently create a replacement journal on an empty volume. Preserve any interrupted setup for inspection.
 
 - 2026-12-29, Oya Gardener — Commit the reservation before pinning. After interruption, check the pin and bytes offline first. Repeating the download would waste bandwidth and could obscure which data survived.
 - 2026-12-29, Oya Gardener — Save whose turn comes next among new events, retries, audits and storage waits. Raising the limit must not put every deferred message ahead of a due repair.
@@ -80,6 +99,10 @@ Kubo is the IPFS daemon. [Peering](https://docs.ipfs.tech/how-to/peering-with-co
 
 ## Outcomes & Retrospective
 
+M5 (`kubo-replica-service-v1`): all 856 production tests passed on Node 24.24.0 with the merged journal. In two separate image tests I stopped the writer with SIGKILL just before forwarding a pin and just after Kubo accepted it. The last snapshot showed zero events for up to two minutes before going stale. Both journals already held one 272-byte reservation. After collection the first needed the original bytes back. The second recovered offline without repeating the pin. Both kept one charge.
+
+In an earlier prototype, two inbox jobs left 122,803 bytes below Kubo’s storage limit. The replica paused without downloading. The worker published a third job and all three pins survived. On retry with more headroom the replica pinned the waiting message. Recovery also passed with a private checkout and a test image that grants read access to the public sources. In the isolated image test the first peer timed out and the second served the signed signal. This establishes a read at that moment. A separate four-message test with offline Kubo injected low and unavailable storage readings. Restoring both let two more pins fit the original 696-byte budget. Only the 1,480-byte message needed a higher allowance. One scan and four pin requests sufficed. An immediate restart did not bypass the retry time.
+
 M4 journal (`kubo-replica-journal-v1`): 46 replication tests and all 841 production tests passed on Node 24.22.2. The M1 outage test passed separately. In an isolated service prototype I stopped the writer just before and just after Kubo accepted a pin. Both restarts kept one charge. Only the first needed another download. Packaging the service remains M5.
 
 The indirect pin regression failed with `pin_uncertain` before the fix. All 811 production tests passed on Node.js 26.12.1 after the fix.
@@ -88,7 +111,7 @@ The M4 transfer module can verify, pin and audit a single message. On Node.js 24
 
 M3: 20 scanner and discovery tests and all 798 production tests passed on Node 24.24.0. I killed a disposable scanner immediately before and after SQLite committed block 3 with 40 synthetic events. Before commit, reopening showed zero events and next block 3. One retry recorded all 40. After commit, reopening showed 40 and next block 4 without replay. The committed test aborts the cursor update after insertion to exercise rollback deterministically.
 
-M1 proved direct transfer on the pinned worker image. The test gives C one route to B. It does not test how a reader finds a replica or whether it will stay online. M2 supplies operator-approved routes. M5 must still test discovery, the packaged service and recovery.
+M1 proved direct transfer with a known holder. M5 now asks the reader to try the listed routes without knowing which peer holds the message.
 
 After integrating [M1](https://github.com/oyaprotocol/oya-commitments/pull/337) with M2, the outage test and all 797 production tests passed on Node 26.12.1. In a separate three-daemon experiment on an internal Docker network, B went from one desired, one peered and zero connected to one connected. It fetched a fresh raw block both before and after restart. Its operator peer remained configured and reconnected. The experiment used a test transport to address the isolated containers. Public reachability still needs operator testing.
 
@@ -109,7 +132,7 @@ Paths below start at the repository root. Runtime paths beginning with `src/`, `
 
 [scripts/test-kubo-replication.mjs](../node/production/scripts/test-kubo-replication.mjs) reads the worker image pin. It simulates one finalized Ethereum block and its Ledger event in memory. The message signers are disposable. All transfers use real Kubo daemons. Only their swarm listeners accept connections from the internal Docker network. Public routing, bootstrap, local discovery and relays are disabled.
 
-A pins two raw blocks. B connects only to A, checks the original bytes and signatures, and pins only the logged message. Stop A and restart B with its own volume. After collection B must still have that pin and the exact bytes offline. Only then start C. C connects only to B and must miss both blocks offline. Require the control to remain unavailable online and the logged message to match byte for byte. Never print peer identities.
+A pins two raw blocks. B connects only to A, checks the original bytes and signatures, and pins only the logged message. Stop A and restart B with its own volume. After collection B must still have that pin and the exact bytes offline. Only then start C. In the extended test, C tries an empty peer D first, disconnects, then connects only to B. C must miss both blocks offline before reading them online. Require the control to remain unavailable online and the logged message to match byte for byte. Never print peer identities.
 
 ### M2. Give operators control of peering
 
@@ -177,9 +200,9 @@ Read `retentionStatus()` while holding the journal. `reservedBytes` includes unc
 
 ### M5. Operate and observe an independent replica
 
-Add `src/replication/main.mjs` with `once`, `run` and `status`. Before opening the journal for work, compare the replica’s loopback `/api/v0/id` result with the configured `localPeerId`. Stop on failure or mismatch. Even with no selected peers this check matters: M2 returns `disabled` without contacting Kubo. Use the SQLite exclusive locking pattern from `src/mycelium/journal.mjs` in a separate database. Transactionally claim work and reconcile interrupted claims at startup. A second writer must fail before contacting peers. Keep `status` available during a run through an atomically replaced, owner-only summary with an observation timestamp. Mark a running service stale after two missed one-minute heartbeats. Stop taking work on shutdown, bound cancellation and leave unfinished work retryable.
+Use `src/replication/main.mjs` with `init`, `once`, `run` and `status`. Follow the [replica procedure](../node/production/peers/README.md#set-up-a-separate-replica). Before opening the journal for work, compare the replica’s loopback `/api/v0/id` result with the configured `localPeerId`. Stop on failure or mismatch. Even with no selected peers this check matters: M2 returns `disabled` without contacting Kubo. Use the SQLite exclusive locking pattern from `src/mycelium/journal.mjs` in a separate database. Transactionally claim work and reconcile interrupted claims at startup. A second writer must fail before contacting peers. Keep `status` available during a run through an atomically replaced, owner-only summary with an observation timestamp. Mark a running service stale after two missed one-minute heartbeats. Stop taking work on shutdown, bound cancellation and leave unfinished work retryable.
 
-Package the new modules via `node/production/.dockerignore` and the existing Dockerfile. Test the built image and release bundle with `test/publish-image.test.mjs`. Put the operator procedure in the bundled `peers/README.md`, link it from `node/production/README.md` and add the fixture command to `docs/testing.md`. Use a separate non-root container sharing Kubo's network namespace, with the approved settings read-only and only the replication state directory writable. Never mount the Kubo volume, Docker socket, worker credentials or node signer into that process. Keep it outside the worker Compose project so normal upgrades can inventory their existing services. Stop the replica before replacing Kubo and reattach it to the new container after checking its identity.
+The image includes `src/replication` via `node/production/.dockerignore`. `test/publish-image.test.mjs` checks the allowlist and mock release packaging. The Docker fixture exercises the built image. Use a separate non-root container sharing Kubo's network namespace, with the approved settings read-only and only the replication state directory writable. Never mount the Kubo volume, Docker socket, worker credentials or node signer into that process. Keep it outside the worker Compose project so normal upgrades can inventory their existing services. Stop the replica before replacing Kubo and reattach it to the new container after checking its identity.
 
 **When downloads pause.** Show the last pause reason and observation time in `status`. For `low_space`, check both the journal filesystem and the hosted Kubo repository. Inbox pins share that repository and can keep growing while replication pauses. Check actual disk space on the host before adjusting `StorageMax` and restore headroom without removing pins. For `capacity_unknown`, restore access to the journal filesystem and Kubo statistics. Only a refused reservation (`capacity`) calls for reviewing the replica’s byte budget. Confirm the next retry closes the gap.
 
@@ -191,7 +214,7 @@ A read records access at a point in time, as discussed in [Q031](../docs/gardene
 
 ## Next feature — candidate when capacity permits
 
-`kubo-replica-service-v1` (M5): let an operator run the journal and inspect gaps without opening it a second time. Build `src/replication/main.mjs`, update the image allowlist and extend the M1 harness (at most 527 changed lines including tests). Use the M4 store and approved peering. Test exclusive ownership, offline status, shutdown during an identity recheck, missing state and the cold-reader scenario below. Keep the Kubo API private and the signer out of the service. Separate first setup from resume so an empty volume stops a returning writer.
+`replica-history-expansion-discovery-v1` (investigation): adding a publisher still requires a new journal and rescan. Before proposing a migration, measure a rescan with a new publisher in a disposable history. Include old ineligible events and duplicate messages. Compare the number of new receipt requests and transfers. Keep the full registry guard until the benefit warrants another state transition.
 
 ## Concrete Steps
 
@@ -200,22 +223,21 @@ Run every command from the repository root. Use Node.js 24, npm, Python 3 and Op
     npm --prefix node/production ci --ignore-scripts --no-audit --no-fund
     node --test node/production/test/discover-ledger.test.mjs node/production/test/ledger-evidence.test.mjs node/production/test/peer-directory.test.mjs node/production/test/mycelium-days.test.mjs node/production/test/retrieval-attestation.test.mjs
 
-Run M1 with Linux containers and Docker Compose. The script prints its disposable project name. Expect B → A and C → B transfer results and a failed read for the unpinned control. It creates three independent volumes on an internal network and publishes no ports. Never run garbage collection against an operator repository.
+Run the extended M1 test with Linux containers and Docker Compose. The script prints its disposable project name. Expect B → A and C → B transfer results and a failed read for the unpinned control. It uses four independent Kubo repositories, separate replica state and settings, an internal network and no published ports. Never run garbage collection against an operator repository.
 
     npm --prefix node/production run test:replication
 
-Run the replication tests below. Add the runtime test in M5 before release review.
+Run the replication tests below.
 
     node --test node/production/test/replication-peers.test.mjs node/production/test/peer-directory.test.mjs
     node --test node/production/test/replication-scan.test.mjs node/production/test/discover-ledger.test.mjs
     node --test node/production/test/replication-pins.test.mjs node/production/test/ledger-evidence.test.mjs
     node --test node/production/test/replication-retention.test.mjs
-    # M5, once the service lands:
     node --test node/production/test/replication-runtime.test.mjs node/production/test/publish-image.test.mjs
     npm --prefix node/production test
     git diff --check
 
-In M5 extend the M1 harness to run the built image, feed one synthetic signed message and matching event through the fixture RPC and exercise the actual scanner and replica process. Supply the fixture RPC over loopback or a trusted test TLS connection. Remove only resources owned by this run on success, failure or interruption.
+The M5 harness builds the current image. Keep private settings at mode 0600. The test shares B’s network namespace with `node/production/scripts/replication-ledger.mjs`, a loopback fixture for one synthetic Ledger event. It translates selected routes into addresses on the internal network. D, the first listed candidate, must miss. B must supply the message. Expect one discovery, one effective pin, a timeout then a verified read. The test does not use the public network for retrieval.
 
 ## Validation and Acceptance
 
@@ -231,7 +253,7 @@ Before implementation handoff, review the complete diff and generated fixtures f
 
 ## Idempotence and Recovery
 
-M1 creates a new project on every run. It removes the containers, network and volumes on exit, including a handled interruption. After a hard kill, match the printed project name to its temporary directory and inspect `fixture.json`. From that directory run `docker compose -p PROJECT --env-file empty.env -f fixture.json down --volumes` with only that exact project name.
+The Docker test creates a new project on every run. It removes its containers, network, volumes and test image on exit, including a handled interruption. After a hard kill, match the printed project name to its temporary directory and inspect `fixture.json`. From that directory run `docker compose -p PROJECT --env-file empty.env -f fixture.json down --volumes` with only that exact project name. Check for its local `PROJECT-node` image before removing that tag.
 
 Back up the closed journal and stopped Kubo repository together. Opening a matching version 1 journal with `maxPinnedBytes` upgrades it to version 2 in one transaction. It preserves the cursor and pending positions and refuses unexpected event states. Never lower the limit below existing reservations.
 
@@ -251,15 +273,16 @@ C missed both messages offline, could not retrieve the control online and then r
 
 ## Interfaces and Dependencies
 
-The proposed CLI runs in the release image at `/app/src/replication/main.mjs`. The journal uses Node's built-in `node:sqlite`. Require an owned mode-0700 state directory and mode-0600 regular settings file outside the checkout. For development the harness should exercise these invocations from the repository root, setting `SETTINGS` and `STATE_DIR` to absolute paths in its disposable fixture.
+The replica CLI runs in the locally built image at `/app/src/replication/main.mjs`. The journal uses Node's built-in `node:sqlite`. Require an owned mode-0700 state directory and mode-0600 regular settings file outside the checkout. For development the harness should exercise these invocations from the repository root, setting `SETTINGS` and `STATE_DIR` to absolute paths in its disposable fixture.
 
+    node node/production/src/replication/main.mjs init "$SETTINGS" "$STATE_DIR"
     node node/production/src/replication/main.mjs once "$SETTINGS" "$STATE_DIR"
     node node/production/src/replication/main.mjs run "$SETTINGS" "$STATE_DIR"
     node node/production/src/replication/main.mjs status "$STATE_DIR"
 
-Run the first command to completion, launch the second as a managed child, then run the third while the child is active. Terminate the child gracefully and verify another writer can resume.
+Choose an unused path under a private directory. Run `init` only on first setup. Expect `{"initialized":true}`. Run `once` to completion, launch `run` as a managed child, then use `status` while the child is active. Terminate the child gracefully and verify another writer can resume.
 
 - Reuse the validated evidence settings for chain ID, Ledger address, RPC and IPFS endpoints, optional separate authorizations and timeouts. Wrap them under `evidence`. Pin the pilot to the deployed Sepolia identity from `src/defaults.mjs`. Keep the Kubo endpoint on loopback. Give it the necessary pin and peering access through a trusted local connection. A read-only evidence proxy cannot perform these operations.
 - Require `startBlock`, `maxPinnedBytes`, `maxEvents`, `localPeerId` and `peerNodes` alongside `evidence`. Use a nonnegative safe block number, positive safe integer caps and an explicit list of registered Oya addresses for peering. An empty list permits ordinary IPFS discovery. Reject unknown settings. Bound the event journal separately with `maxEvents` and pause before committing a page that exceeds it.
 - The byte limit covers retained payloads. Kubo can cache unpinned blocks during verification. Check the private journal filesystem's free space and the local Kubo repository's reported usage against its storage limit before fetching. Pause new downloads on low space or unavailable capacity data. Never open the Kubo volume directly.
-- `once` processes one bounded scan page and at most 32 due items. `run` repeats with one transfer at a time and a 30-second idle poll. Keep each network operation deadline-bound. `status` performs no network or signing operations. Report the start, finalized head, scanned height, unique verified pins, reserved bytes, pending, rejected, missing, oldest gap, last audit and peer connection counts. Distinguish a caught-up cursor from complete coverage of eligible records returned in that interval.
+- `once` processes one bounded scan page and at most 32 due items. `run` repeats with one transfer at a time and a 30-second idle poll. Keep each network operation deadline-bound. `status` performs no network or signing operations. Read `error` for a writer failure separately from `reason` for a scan pause. Report the start, finalized head, scanned height, unique verified pins, reserved bytes, pending, rejected, missing, oldest gap, last audit and peer connection counts. Distinguish a caught-up cursor from complete coverage of eligible records returned in that interval.

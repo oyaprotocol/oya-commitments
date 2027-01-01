@@ -10,11 +10,15 @@ function address(value) {
     return result;
 }
 
-export async function readBounded(file, limit) {
+export async function readBounded(file, limit, { privateFile = false } = {}) {
     // Validate the opened descriptor without waiting for a special file at open time.
-    const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
+    const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK | (privateFile ? constants.O_NOFOLLOW : 0));
     try {
-        if (!(await handle.stat()).isFile()) throw new Error('Expected regular file.');
+        const info = await handle.stat();
+        if (!info.isFile()) throw new Error('Expected regular file.');
+        if (privateFile && (info.uid !== process.getuid() || info.nlink !== 1 || (info.mode & 0o777) !== 0o600)) {
+            throw new Error('Expected an owned mode-0600 file.');
+        }
         const buffer = Buffer.alloc(limit + 1);
         let size = 0;
         while (size < buffer.length) {

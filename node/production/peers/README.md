@@ -17,7 +17,7 @@ To add, remove or update a node, edit the list and open a normal PR. Include onl
 
 ## Optional Kubo routes for replication
 
-The pilot peering module is available in a development checkout. The worker does not start it. Omit `kubo` to keep a node unlisted for direct connections, for example on a home network. Its Ethereum address still counts for publisher eligibility. A node without a listed route can connect outbound and exchange data both ways.
+Run the replica as a separate process. The worker does not start it. Omit `kubo` to keep a node unlisted for direct connections, for example on a home network. Its Ethereum address still counts for publisher eligibility. A node without a listed route can connect outbound and exchange data both ways.
 
 Only publish routes with the operator’s consent. Alongside `nodeAddress` and `url`, add a `kubo` field whose value looks like this (replace the placeholders):
 
@@ -33,6 +33,86 @@ Copy the bare base58 ID from `ipfs id` (SHA-256 or inline Ed25519 or secp256k1).
 Select reviewed **Oya addresses** in `peerNodes`. Each must have a route. An empty list disables managed peering. The module skips itself, adds missing IDs and leaves existing entries alone. After changing routes, review the new snapshot and stop the old watcher. Its runtime entries can persist until Kubo restarts. Check `Peering.Peers` separately for operator-managed settings. Keep the administrative API on loopback.
 
 A connecting IP is visible to the peer. Kubo can learn other addresses for that identity. Public routing can advertise pinned CIDs, your peer ID and addresses by default. To try a Ledger CID, a reader can connect to listed peers and request the CID through Kubo. The directory does not say who has it. A public read can use another provider.
+
+### Set up a separate replica
+
+Use a matching build with `src/replication/main.mjs` and the reviewed registry. Keep the checkout and replica settings private. Work in the [hosted inbox project](../host-inbox.md) with its saved environment. Check that `docker compose ps -q publication` gives exactly one healthy container on the expected repository. Set `KUBO_ID` to that container ID. Compare the peer ID from `docker compose exec -T publication ipfs id -f='<id>'` against your installation record. Never use the offline home peer or expose the admin API.
+
+Set `REPLICA_SETTINGS` to the absolute path of a private JSON file outside the bundle. The image’s non-root user must own the single-link, mode-0600 file inside the container. Set `localPeerId` to the approved hosted peer ID, `peerNodes` to the selected registry addresses (or `[]`), and `startBlock` to the inclusive start of history. A later start omits older messages. Set positive integer limits `maxEvents` for journal positions and `maxPinnedBytes` for unique message bytes. Leave additional disk space for other pins, the journal and Kubo itself. In `evidence`, use `chainId` and `ledgerContract` from the bundled `src/defaults.mjs`, a trusted Sepolia `rpcUrl` supporting finalized blocks and `ipfsUrl` set to `http://127.0.0.1:5001`. Do not pass worker or signing credentials. The image’s whole directory determines eligible publishers even with no selected connections.
+
+**First setup only:** choose an unused Docker volume name, create it with `docker volume create NAME` and record it as `REPLICA_VOLUME`. Set `ACTION=init` for this invocation only. It checks the local peer and creates a new directory and journal. Expect `{"initialized":true}`. If interrupted, preserve the volume and inspect it before proceeding. Never initialize a substitute for missing state.
+
+**Resume:** use the recorded volume. If you restored either store, [check both copies](#check-a-restored-replica-before-resuming) **before** running a writer. Set `ACTION=once` for a single scan page and up to 32 work items. Use `ACTION=run` to continue in the foreground. Stop with Ctrl-C. Run the following command with the chosen action:
+
+```sh
+docker volume inspect "${REPLICA_VOLUME:?Set the recorded volume}" >/dev/null &&
+docker run --rm --pull=never --read-only --cap-drop=ALL --security-opt=no-new-privileges:true \
+  --network "container:${KUBO_ID:?Check the publication container}" --entrypoint=node \
+  --mount "type=bind,src=${REPLICA_SETTINGS:?Set the private file},dst=/settings.json,readonly" \
+  --mount "type=volume,src=$REPLICA_VOLUME,dst=/home/node" \
+  "${OYA_NODE_IMAGE:?Load the matching image}" /app/src/replication/main.mjs \
+  "${ACTION:?Select the replica action}" /settings.json /home/node/replica
+```
+
+### Check which messages the replica has saved
+
+`scan: caught_up` means the scanner reached the finalized block. `retention.missing: 0` means no **confirmed loss** awaits repair. Both can be true with only one of four messages pinned. Check `retention.counts` for unfinished work. `pinned` counts distinct copies at their last verification. `linked` events share those copies.
+
+`retention.oldest` shows just one position. Check all three storage indicators under `retention` before changing a limit:
+
+| Positive count | What to do |
+| --- | --- |
+| `lowSpace` | Check free space on the journal filesystem and headroom under Kubo’s `StorageMax`. Restore at least 128 KiB on each without removing pins. Leave room for new inbox messages too. |
+| `capacityUnknown` | Restore access to filesystem and Kubo storage statistics. An unavailable reading does not establish that the disk is full. |
+| `counts.capacity` | The message needs more bytes than remain in the shared allowance (`maxPinnedBytes` minus `reservedBytes`). Each distinct CID counts once, even while its pin is pending. Check `reservedBytes` and available disk space before raising `maxPinnedBytes` and resuming on the same volume. |
+
+`spaceRetryDue` is the earliest retry for low or unknown space, in Unix milliseconds. An immediate `once` can leave both counts unchanged. Let `run` retry or use `once` when due. Check a newer snapshot for the resulting pins and any remaining waits.
+
+A positive `counts.conflict` needs investigation, not a larger allowance. The replica keeps the reservation and stops retrying that CID. Two conflicting events can represent one reserved copy. Stop the writer and preserve the journal and repository together before checking the local bytes against the logged CID.
+
+Read `error` separately from the scan’s `reason`. A stopped writer can report both `reason: event_limit` and `error: check_local_kubo`. `run` stops if the between-round identity check gets no reply or a different peer ID. Check that the hosted peer is reachable and still has the approved identity **before** changing limits or restarting. Raising the limit alone cannot fix a failed peer check. For `error: replica_stopped`, inspect the scan result and journal storage. Keep the writer stopped on `hash_conflict` until a trusted provider confirms the saved history.
+
+After a clean stop (`error: null`), `scan: more` means the next page is still due. `scan: checking` means the writer stopped before it recorded the page result in the snapshot. Resume on the same volume in either case. If a start fails before opening the journal, the last snapshot is unchanged. Check the command’s exit status and `observedAt`.
+
+With `event_limit`, check `events` against `maxEvents`. Two events for the same CID use two journal slots but share one byte reservation. If you lower `maxEvents` below `events`, the scan can still show `caught_up` until the next finalized page arrives. The scan then pauses with `event_limit` even if that page contains no events. Older repairs can still run. Allow room for existing events and the whole page before resuming. For `transaction_block_conflict`, keep the replica stopped. Check the reported transaction heights with a trusted provider before retrying the same range.
+
+### Read replica status during hosted Kubo maintenance
+
+You can read the last saved snapshot even while the hosted Kubo container is stopped. Use the matching image from the [inbox host environment](../host-inbox.md) and the existing replica state volume, **not** `publication-data` or a home repository. Set `REPLICA_VOLUME` to the recorded volume name. These commands assume the replica stored its private directory at `/home/node/replica` inside that volume.
+
+```sh
+docker volume inspect "${REPLICA_VOLUME:?Set the existing replica volume}" >/dev/null &&
+docker run --rm --pull=never --network=none --read-only --cap-drop=ALL \
+  --security-opt=no-new-privileges:true --entrypoint=node \
+  --mount "type=volume,src=$REPLICA_VOLUME,dst=/home/node,readonly" \
+  "${OYA_NODE_IMAGE:?Load the matching image}" /app/src/replication/main.mjs status /home/node/replica
+```
+
+`running` describes the writer at `observedAt` (Unix milliseconds). A running snapshot becomes stale after two missed one-minute heartbeats or if the clock reads earlier than `observedAt`. A stopped snapshot can show `stale: false`. Check the container independently. If status is unavailable, check the image and recorded volume.
+
+### Recover after an abrupt stop
+
+Even a recent snapshot with zero events can hide a committed reservation. Confirm the replica has stopped. Stop the other writers and `publication` before copying either store. Preserve the repository and **the entire replica directory**, including any `replica.sqlite-journal`. Never remove that file or pair it with another database. Compare [SHA-256 checksums for `replica.sqlite` and `replica-status.json`](#check-a-restored-replica-before-resuming) only when restoring a cleanly stopped replica with a saved status.
+
+If the original stores and settings are intact, restart `publication`, check its identity and resume with `once`, not `init`. Otherwise stay stopped and reconcile both histories first. The replica checks an interrupted pin locally when it next processes that event. Check `retention.missing` for the number of confirmed gaps awaiting repair.
+
+If the count is positive, use `retention.oldestMissing` even when `retention.oldest` is waiting for storage. If an older snapshot lacks `oldestMissing`, read a new one from the updated writer. Compare `missing` with `reason`. For example, `pin_missing` followed by `pin_uncertain` means the pin was absent and the latest check was inconclusive.
+
+`retention.oldestMissing.block` and `logIndex` locate a candidate Ledger event. A later lookup at the same position can return a different valid message. Use a trusted copy of the original event or a trusted record of its CID. If histories disagree or you cannot confirm the CID, stop before restoring anything.
+
+Check for that CID offline first. A missing pin alone does not mean the block is gone. If needed, restore a provider or the exact bytes verified against that CID and let the replica retry.
+
+### Check a restored replica before resuming
+
+Stop the replica and all other writers to the hosted repository, then stop `publication`. Back up its repository and the entire replica directory together. Preserve ownership and private modes (directory `0700`, files `0600`). Keep a separate, protected record of the last clean stop. Include the peer ID, both backup identifiers, the direct and recursive pin lists and the checksums below.
+
+For a cleanly stopped replica with a saved status, use the read-only status command above with `--entrypoint=sha256sum` instead of `--entrypoint=node`. Replace everything after the image name with `/home/node/replica/replica.sqlite /home/node/replica/replica-status.json`. Require exit zero and two matching checksums on the restored copy. Status alone reads only the second file.
+
+On an isolated copy of the hosted repository, compare the peer ID and complete pin list with the same record. Verify the pinned bytes offline. A matching peer can lack a recent pin even at the same scan position. If anything differs or you cannot rule out later work, keep both stores stopped. Preserve the originals and reconcile their histories. Checksums from the backup alone cannot establish that it is current. Do not run `init` or `once` to test a restore.
+
+### Replace the hosted container on its original volume
+
+Stop the replica before replacing `publication`. Keep the stopped repository and journal backups. After maintenance, use `docker compose ps -q publication` in the original inbox project. Require one healthy container on the original volume. Compare `docker compose exec -T publication ipfs id -f='<id>'` with the approved `localPeerId`. Stop on any mismatch. Recreate the replica with the **new container ID** and original settings and state. Require a later running snapshot, a current heartbeat and the expected reservations. Check `peers.connected` separately from `peers.peered`.
 
 ## Address routing and upgrades
 

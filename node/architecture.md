@@ -14,12 +14,12 @@ flowchart LR
     W["Local worker<br/>pins locally in offline Kubo"] -->|"2. reports CID"| I
     I -->|"3. pins the same bytes"| A["Hosted Kubo A"]
     W -->|"4. transaction with the CID"| L["Sepolia Ledger"]
-    L -.->|"event: node and CID"| B["Replica B (pilot)"]
+    L -.->|"event: node and CID"| B["Replica B"]
     A -.->|"bytes by CID"| B
     B -.->|"bytes after A stops"| C["Reader C"]
 ```
 
-Solid arrows show the source build. Dotted arrows show the replication pilot.
+Solid arrows show the source build. Dotted arrows show how a separate replica keeps the message available.
 
 | Step | What happens to the message |
 | --- | --- |
@@ -34,12 +34,12 @@ The worker signs the transaction with the **node account**. That’s the address
 
 If only the worker stops, a reader can still [try the hosted copy on A](production/host-inbox.md#check-a-hosted-copy-source-builds). To survive the loss of A too, another peer needs to copy the message while it’s available.
 
-That’s the goal of the [replication pilot](../plans/kubo-ledger-replication-execplan.md). These modules are under development. Starting a worker doesn’t start a replica.
+[Start replica B separately](production/peers/README.md#set-up-a-separate-replica). Starting a worker doesn’t start a replica.
 
 1. **Replica B finds the event.** B’s [scanner](production/src/replication/store.mjs) saves event positions and its progress through finalized blocks together in SQLite. A scan can be `caught_up` while messages still await download.
 2. **B copies from A.** B [checks the event and the publisher’s registration](production/src/replication/replicate.mjs), then asks Kubo for the message by CID. It verifies the bytes and signature before reserving space and pinning. Two events can name the same bytes. B checks each event separately but needs only one copy.
 3. **B checks its own disk.** B [checks the pin and reads the block offline](production/src/replication/kubo.mjs) so a download can’t hide a missing local copy. If Kubo’s reply to a pin request gets lost, the same check can confirm the copy without downloading again.
-4. **Reader C tries B after A stops.** The [peer directory](production/peers/README.md#optional-kubo-routes-for-replication) can give C a route to B. To test B specifically, C starts with an empty repository and connects only to B. A successful read of the original bytes shows that B could serve the message at that time.
+4. **Reader C tries B after A stops.** The [peer directory](production/peers/README.md#optional-kubo-routes-for-replication) can give C a route to B. To test B specifically, C needs an empty repository and no other connected peers during that read. A successful read of the original bytes shows that B could serve the message at that time.
 
 ## See the difference between a cache and a pin
 
@@ -49,6 +49,6 @@ With [Node.js 24, the production dependencies and Docker Compose](../plans/kubo-
 npm --prefix node/production run test:replication
 ```
 
-The [isolated transfer test](production/scripts/test-kubo-replication.mjs) uses a synthetic Ledger event and three real Kubo peers. B fetches two messages from A but pins only one. The test stops A and restarts B. At this point B can read **both** messages offline.
+The [isolated transfer test](production/scripts/test-kubo-replication.mjs) uses a synthetic Ledger event and four real Kubo peers. B fetches two messages from A but pins only one. The test stops A and restarts B. At this point B can read **both** messages offline.
 
-After garbage collection on B, C should retrieve and verify the pinned message from B. The unpinned message should be gone. That’s why an offline read alone isn’t enough to confirm retention.
+Garbage collection on B removes the unpinned block. C tries an empty peer D first. When that read times out, C disconnects from D, connects to B and verifies the pinned message. The unpinned message should be gone. That’s why an offline read alone isn’t enough to confirm retention.
