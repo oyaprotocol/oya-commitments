@@ -2,7 +2,11 @@
   {
     "nodeAddress": "0x5e7acbfB8ACC7868E203b849dD041dd9c2f2Df12",
     "url": "https://oya-node-test.duckdns.org/v1/jobs",
-    "mycelium": true
+    "mycelium": true,
+    "kubo": {
+      "peerId": "12D3KooWBjNEQyNofETnV7Jxqc1weg8YaShUzF3j77hEmGPMrqsb",
+      "addrs": ["/ip4/172.235.55.216/tcp/4001"]
+    }
   },
   {
     "nodeAddress": "0xCc1406665517EbB0410d6bc48CcCA640062f3f82",
