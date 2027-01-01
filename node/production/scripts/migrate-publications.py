@@ -87,32 +87,51 @@ def migrate(action, stage, digest, container, home, hosted=None):
         require(peer and peer == expected, 'Wrong Kubo peer. Check the installation record.')
 
     def staged(cid):
-        return check_block(cid, read(stage / cid, MAX_BLOCK))
+        try:
+            data = read(stage / cid, MAX_BLOCK)
+        except OSError:
+            raise Stop('Cannot read the staged block.') from None
+        return check_block(cid, data)
 
     def local(cid):
         return check_block(cid, kubo(container, 'block', 'get', '--', cid))
 
+    def export_block(cid):
+        data = local(cid)
+        if not (stage / cid).exists():
+            save(stage / cid, data)
+        require(staged(cid) == data, 'Existing export differs from the home block.')
+
+    def import_block(cid):
+        data = staged(cid)
+        identify()
+        result = kubo(container, 'block', 'put', '--cid-codec=raw', '--pin', data=data)
+        require(result.strip() == cid.encode(), 'Unexpected CID from hosted Kubo.')
+
+    def verify_block(cid):
+        pin = kubo(container, 'pin', 'ls', '--type=recursive', '--', cid)
+        require(pin.strip() == (cid + ' recursive').encode(), 'Expected a hosted recursive pin.')
+        require(local(cid) == staged(cid), 'Hosted block differs from the export.')
+
+    def run_pass(phase, operation):
+        for line, cid in enumerate(cids, 1):
+            try:
+                operation(cid)
+            except (Stop, OSError, UnicodeError, subprocess.SubprocessError) as error:
+                # Only Stop carries a public diagnostic. Other errors can include paths or commands.
+                detail = str(error) if isinstance(error, Stop) else 'Check the private files, Docker context and Kubo.'
+                raise Stop(f'{phase} stopped at approved.txt line {line}. {detail}') from None
+
     identify()
     if source:
-        for cid in cids:
-            data = local(cid)
-            if not (stage / cid).exists():
-                save(stage / cid, data)
-            require(staged(cid) == data, 'Existing export differs from the home block.')
+        run_pass('Export', export_block)
     else:
-        for cid in cids:  # Check the complete batch before allowing the first pin.
-            staged(cid)
+        # Check the complete batch before allowing the first pin.
+        run_pass('Staged block check', staged)
         if action == 'import':
-            for cid in cids:
-                data = staged(cid)
-                identify()
-                result = kubo(container, 'block', 'put', '--cid-codec=raw', '--pin', data=data)
-                require(result.strip() == cid.encode(), 'Unexpected CID from hosted Kubo.')
+            run_pass('Hosted import', import_block)
         if action in ('import', 'verify'):
-            for cid in cids:
-                pin = kubo(container, 'pin', 'ls', '--type=recursive', '--', cid)
-                require(pin.strip() == (cid + ' recursive').encode(), 'Expected a hosted recursive pin.')
-                require(local(cid) == staged(cid), 'Hosted block differs from the export.')
+            run_pass('Hosted verification', verify_block)
     identify()
     require(inventory(stage, digest) == cids, 'Inventory changed during transfer.')
     return len(cids)

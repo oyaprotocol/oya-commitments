@@ -63,7 +63,7 @@ class Transfer(unittest.TestCase):
         self.step('import')
         self.assertEqual(self.data, self.pins)
         self.pins[next(iter(self.data))] = b'damaged'
-        with self.assertRaises(migration.Stop):
+        with self.assertRaisesRegex(migration.Stop, r'Hosted verification stopped at approved\.txt line 1\. Block differs'):
             self.step('verify')
 
     def test_a_bad_final_file_or_wrong_identity_stops_before_the_first_pin(self):
@@ -73,11 +73,14 @@ class Transfer(unittest.TestCase):
                 self.step('import', **change)
         last = self.stage / list(self.data)[-1]
         last.write_bytes(b'damaged')
-        with self.assertRaises(migration.Stop):
+        with self.assertRaisesRegex(migration.Stop, r'Staged block check stopped at approved\.txt line 2\. Block differs'):
             self.step('import')
         last.unlink()
-        with self.assertRaises(FileNotFoundError):
-            self.step('import')
+        for action in ('check', 'import'):
+            with self.assertRaises(migration.Stop) as failure:
+                self.step(action)
+            self.assertEqual(str(failure.exception),
+                             'Staged block check stopped at approved.txt line 2. Cannot read the staged block.')
         self.assertFalse(self.pins)
 
     def test_only_reviewed_private_regular_files_can_be_transferred(self):
@@ -94,9 +97,26 @@ class Transfer(unittest.TestCase):
         first = self.stage / next(iter(self.data))
         first.unlink()
         first.symlink_to(self.inventory)
-        with self.assertRaises(OSError):
+        with self.assertRaisesRegex(migration.Stop, 'Cannot read the staged block'):
             self.step('import')
         self.assertFalse(self.pins)
+
+    def test_export_identifies_the_line_without_printing_the_failed_command(self):
+        rpc = self.rpc
+        last = list(self.data)[-1]
+
+        def fail_read(container, *args, **kwargs):
+            if args[-1] == last:
+                raise subprocess.CalledProcessError(1, ['docker', 'exec', container, *args])
+            return rpc(container, *args, **kwargs)
+
+        with patch.object(self, 'rpc', fail_read), self.assertRaises(migration.Stop) as failure:
+            self.step('export')
+        message = str(failure.exception)
+        self.assertIn('Export stopped at approved.txt line 2.', message)
+        self.assertNotIn(self.home, message)
+        self.assertNotIn(last, message)
+        self.assertEqual(self.step('export'), 2)
 
     def test_resume_rechecks_pins_after_an_interrupted_import(self):
         self.step('export')
@@ -107,8 +127,9 @@ class Transfer(unittest.TestCase):
                 raise TimeoutError()
             return rpc(container, *args, **kwargs)
 
-        with patch.object(self, 'rpc', interrupt), self.assertRaises(TimeoutError):
+        with patch.object(self, 'rpc', interrupt), self.assertRaises(migration.Stop) as failure:
             self.step('import')
+        self.assertIn('Hosted import stopped at approved.txt line 2.', str(failure.exception))
         self.assertEqual(len(self.pins), 1)
         self.step('import')
         self.assertEqual(self.step('verify'), 2)
