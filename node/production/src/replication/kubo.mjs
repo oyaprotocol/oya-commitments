@@ -27,7 +27,13 @@ export function replicaKubo({ ipfs, requestTimeoutMs }, localPeerId, directory) 
         if (error?.Type === 'error' && error.Code === 0 && error.Message === missingMessage) return null;
         throw new Error('Kubo error');
     }
-    const samePeer = async signal => evidenceJson(await read('id', signal)).ID === localPeerId;
+
+    const identityUnavailable = new Error('Kubo identity unavailable');
+    async function samePeer(signal) {
+        const reply = await read('id', signal).then(evidenceJson).catch(() => null);
+        if (typeof reply?.ID !== 'string' || !reply.ID.trim()) throw identityUnavailable;
+        return reply.ID === localPeerId;
+    }
 
     async function beforeFetch(signal) {
         try {
@@ -40,7 +46,9 @@ export function replicaKubo({ ipfs, requestTimeoutMs }, localPeerId, directory) 
             if (bavail * bsize < BigInt(EVIDENCE_BODY_LIMIT) || StorageMax - RepoSize < EVIDENCE_BODY_LIMIT) {
                 return 'low_space';
             }
-        } catch { return 'capacity_unknown'; }
+        } catch (error) {
+            return error === identityUnavailable ? 'identity_unavailable' : 'capacity_unknown';
+        }
     }
 
     async function pinned(cid, signal) {
