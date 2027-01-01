@@ -6,6 +6,8 @@ checkout or bundle. Preview downloads public verification data into a private,
 automatically removed temporary directory; it never pulls or stops containers,
 writes saved settings, or accesses Keychain. Apply retains public release assets
 and private recovery records under the installation's .oya-upgrades directory.
+For the first hosted publication release, stage-migration saves two selectors for
+manual review instead of applying a topology change. See upgrade-node.md.
 
 Protocol: preview both hosts; quiesce EVERY worker; apply inbox with the explicit
 --workers-stopped acknowledgement; verify existing job status and public HTTPS;
@@ -70,7 +72,7 @@ PUBLIC_FILES = {
         'inbox/compose.worker.yaml', 'inbox/compose.keychain-worker.yaml', 'inbox/compose.peers.yaml',
         'inbox/Caddyfile', 'inbox/inbox.example.json', 'inbox/worker.example.json',
         'scripts/deploy-droplet.sh', 'scripts/deploy-droplet-remote.sh',
-        'scripts/keychain-worker.py', 'scripts/upgrade-node.py', 'scripts/switch-to-sepolia.py',
+        'scripts/keychain-worker.py', 'scripts/upgrade-node.py', 'scripts/switch-to-sepolia.py', 'scripts/migrate-publications.py',
         'scripts/operator-history-view.mjs',
         'operator-status.md', 'operator.example.json',
         'scripts/operator-balance.mjs', 'scripts/operator-node.mjs', 'scripts/operator-profile.mjs', 'scripts/operator-status.mjs', 'scripts/operator-view.mjs',
@@ -976,6 +978,40 @@ def apply_upgrade(installation, args, release, old_model, new_model, new_env, ke
     print('Recovery records retained: ' + str(journal.path))
 
 
+def stage_migration(installation, role, keychain, mode, expected, model, env, journal):
+    # Staging prepares private files for review. It never selects or starts the new services.
+    candidate = {**installation, 'env': env}
+    require(validate_model(model, candidate, role, keychain) == mode, 'Execution mode changed.')
+    old, new = expected['services'], model['services']
+    extra = {'publication'} if role == 'inbox' else set()
+    require('publication' not in old and new.keys() == old.keys() | extra, 'Unexpected migration services.')
+    before, after = expected['volumes'], model['volumes']
+    added = {'publication-data'} if role == 'inbox' else set()
+    require(after.keys() == before.keys() | added and all(after[k] == v for k, v in before.items()),
+            'Existing volumes must match the saved project.')
+    for name, service in old.items():
+        require(service.get('volumes') == new[name].get('volumes'), 'Changed existing service mounts.')
+    if role == 'inbox':
+        store = after['publication-data']
+        require('publication-data' not in before and not store.get('external') and
+                store.get('name') == model['name'] + '_publication-data' and
+                new['postgres'] == old['postgres'] and
+                new['inbox'].get('environment', {}).get('OYA_HOSTED_PUBLICATION') == '1' and
+                any(m.get('source') == 'publication-data' and m['target'] == '/data/ipfs'
+                    for m in new['publication'].get('volumes', [])), 'Check the new hosted store and database.')
+    else:
+        require(new['ipfs'].get('command') == ['daemon', '--offline', '--migrate=true'] and
+                not new['ipfs'].get('ports'), 'Require offline worker Kubo without published ports.')
+    require(regular(installation['path']) == installation['raw'], 'Saved selection changed. Stage again.')
+    updates = {name: env[name] for name in ('OYA_BUNDLE_DIR', 'OYA_NODE_IMAGE', 'COMPOSE_FILE')}
+    atomic(journal.path / 'previous.env', installation['raw'])
+    atomic(journal.path / 'candidate.env', replace_exports(installation['raw'], installation['assignments'], updates))
+    sync_tree(journal.path)
+    journal.complete('staged')
+    print('Review previous.env and candidate.env in ' + str(journal.path))
+    print('Services and compose.env still use the old selection. Follow the hosted migration guide before cutover.')
+
+
 def run(args):
     installation = load_installation(args)
     journal = None
@@ -1027,8 +1063,9 @@ def run(args):
             new_model = render(new_env)
             expected_model = remap(old_model, str(installation['old_bundle']), release['bundle'])
             expected_model['services'][installation['service']]['image'] = release['image']
-            require(new_model == expected_model, 'New Compose model changes storage, dependencies or service settings; review and migrate separately.')
-            verify_dependency_assets(old_model, new_model, installation['service'])
+            if args.action != 'stage-migration':
+                require(new_model == expected_model, 'New Compose model changes storage, dependencies or service settings; review and migrate separately.')
+                verify_dependency_assets(old_model, new_model, installation['service'])
             selected = new_model['services'][installation['service']]
             platform = selected.get('platform')
             if not platform:
@@ -1037,6 +1074,8 @@ def run(args):
                         'Save an explicit node platform Compose override for non-amd64 Docker hosts.')
                 platform = 'linux/amd64'
             config_digest = registry_identity(release, platform)
+            if args.action == 'stage-migration':
+                return stage_migration(installation, args.role, keychain, mode, expected_model, new_model, new_env, journal)
             print('Verified plan: ' + args.role + ' -> ' + args.release + '; preserve ' + mode + ' identity, project, files and volumes; replace only ' + installation['service'] + '.')
             if args.action == 'preview':
                 print('Preview only. No pull, stop, saved-environment change or Keychain access. Public temporary verification files removed on exit.')
@@ -1047,7 +1086,7 @@ def run(args):
             pull_model['services'][installation['service']]['platform'] = platform
             apply_upgrade(installation, args, release, old_model, pull_model, new_env, keychain, fingerprints, config_digest, journal)
     except BaseException as error:
-        if journal and journal.data['stage'] not in {'failed', 'complete', 'quiesced'}:
+        if journal and journal.data['stage'] not in {'failed', 'complete', 'quiesced', 'staged'}:
             journal.save('failed-preflight', mutation_started=False, **failure_details(error, journal.data['stage']))
             # A failed read-only preflight needs no transaction recovery gate.
             journal.marker.unlink()
@@ -1059,7 +1098,7 @@ def run(args):
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('action', choices=['preview', 'apply', 'quiesce'])
+    parser.add_argument('action', choices=['preview', 'apply', 'quiesce', 'stage-migration'])
     parser.add_argument('--role', required=True, choices=['worker', 'inbox'])
     parser.add_argument('--env-file', required=True, help='Existing private compose.env; never sourced as shell code')
     parser.add_argument('--release', help='Explicit published node-vMAJOR.MINOR.PATCH (never latest)')
@@ -1071,7 +1110,7 @@ def parse_args(argv=None):
                         help='Keychain item holding the Ledger node key, when the helper manages it')
     args = parser.parse_args(argv)
     if args.action != 'quiesce' and (not args.release or re.fullmatch(TAG, args.release) is None):
-        parser.error('preview/apply requires an explicit --release node-vMAJOR.MINOR.PATCH')
+        parser.error('preview/apply/stage-migration requires an explicit --release node-vMAJOR.MINOR.PATCH')
     if args.action == 'quiesce' and (args.role != 'worker' or args.release):
         parser.error('quiesce is worker-only and takes no release')
     if args.role == 'worker' and args.workers_stopped or args.role == 'inbox' and args.inbox_ready:

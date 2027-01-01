@@ -100,7 +100,7 @@ Leave private monitoring, restart, backup, recovery, and resource records.
 Continue within this scope; ask only for missing access or scope changes.
 ```
 
-For an existing installation, use [Verified release upgrades](upgrade-node.md). Follow the [Sepolia switch procedure](upgrade-node.md#switch-from-ipfs-only-to-sepolia) when requested. Retain recovery records and reconcile transaction checkpoints before any rollback.
+For an existing installation, use [Verified release upgrades](upgrade-node.md). When moving from home-only storage to hosted publication, [stage both roles](upgrade-node.md#migrate-to-hosted-publication) and confirm approval of the public inventory before importing. Keep workers stopped until the hosted copies and inbox state are verified. Follow the [Sepolia switch procedure](upgrade-node.md#switch-from-ipfs-only-to-sepolia) when requested. Retain recovery records and reconcile transaction checkpoints before any rollback.
 
 After setup, use the private handoff record for commands to monitor, send messages, stop/start, and back up your installation. Docker must be running and the local device awake to process jobs. The inbox can accept work while it is offline, subject to queue limits and job deadlines; default client jobs expire after seven days. Keychain-backed workers require the startup helper after a reboot or failure and may prompt for approval. A local IPFS pin alone does not guarantee retrieval while the device sleeps.
 

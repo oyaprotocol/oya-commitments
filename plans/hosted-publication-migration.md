@@ -1,0 +1,62 @@
+# Move v0.7.0 publications to the hosted peer
+
+Maintain this ExecPlan according to `PLANS.md`.
+
+## Purpose / Big Picture
+
+Keep historical messages available when the home worker goes offline. An operator should be able to copy an approved list of content identifiers (CIDs), prove the hosted peer has each block and resume after interruption without submitting another job.
+
+## Progress
+
+- [x] 2027-01-01 20:44Z: Compared the v0.7.0 worker and inbox with the new Compose files and checked the upgrade guard.
+- [x] 2027-01-01 20:50Z: Exercised export, staged import and offline verification on two disposable Kubo versions.
+- [x] 2027-01-01 20:53Z: Staged both role selections using the 0.7.0 Compose files and the proposed stack.
+- [x] 2027-01-01 20:56Z: Bundled the helper, documented the handoff and reran the full suite with Docker enabled.
+
+## Surprises & Discoveries
+
+The image upgrade checks the entire Compose model. The worker changes its network settings and the inbox adds a new store. The ordinary preview correctly refuses the change. `stage-migration` uses the release verifier but writes candidate files for manual cutover rather than changing the active selection. A completed job does not automatically populate that store.
+
+## Decision Log
+
+2027-01-01, Gardener: Keep the topology change operator-reviewed. Move approved bytes, not the home identity or all local pins. Verify retained history independently of the job queue (see [Q022](../docs/gardener-dialogue.md#q022)).
+
+## Outcomes & Retrospective
+
+On the branch based on `2829d56e`, all 862 production tests passed with the Docker transfer drill enabled. A separate Compose rendering check compared the worker and HTTPS inbox with bundled PostgreSQL at release commit `254ceac6` against the new files. Both staged selections rendered the intended services and left the originals intact. These checks cover the parts separately. Rehearse a complete two-host upgrade with published artifacts and a disposable queue before a live cutover.
+
+## Context and Orientation
+
+Paths below are relative to `node/production`. Kubo is the IPFS daemon. A pin keeps a block through garbage collection. `inbox/compose.worker.yaml` now runs the home daemon offline. `inbox/compose.yaml` runs a separate public daemon called `publication`. The original PostgreSQL queue holds delivery state, including signed transaction checkpoints.
+
+## Plan of Work
+
+Add `scripts/migrate-publications.py` to copy only verified raw blocks. Test missing or damaged data, wrong identities and restarts before adding it to `scripts/publish-image.sh` and the `scripts/upgrade-node.py` archive allowlist. In `scripts/upgrade-node.py`, stage verified release selectors for the two hosts. Exercise `stage_migration` in `test/upgrade-node_test.py` with matching and redirected storage. Put maintenance and recovery steps in `upgrade-node.md` and link both role guides.
+
+## Concrete Steps
+
+From the repository root, run:
+
+    npm --prefix node/production ci --ignore-scripts
+    node --test node/production/test/{migrate-publications,publish-image,upgrade-node}.test.mjs
+    docker pull ipfs/kubo:v0.43.0@sha256:63f5502f7a01b82a675e45bae81b2f5dfa90248ec4a86cd0a58c218347e1f2d2
+    docker pull ipfs/kubo:v0.43.2@sha256:31b965f24ee47e3cb3832a5e3973f5102dd643932a9621a8c2fd7dbe5a0a799b
+    OYA_MIGRATION_DOCKER=1 npm --prefix node/production test
+
+Use the target digest from `inbox/compose.yaml` if it changes. The opt-in test uses only locally present images. The standard suite covers interruption, damaged bytes and wrong identities without Docker.
+
+## Validation and Acceptance
+
+Require an exact inventory match before pinning. Read each hosted block offline, check its hash and recursive pin. Exercise an interrupted transfer and verify no unrelated pin is copied. Packaging must include the tested helper and the ordinary topology guard must still reject incompatible upgrades.
+
+## Idempotence and Recovery
+
+Keep verified backups of both installations. Recheck staged files before retrying. Use the same approved inventory and peers. Stop on disagreement. Preserve the current queue and both volumes after any failure. Reconcile in-flight transactions before returning to service.
+
+## Artifacts and Notes
+
+Keep actual installation records, inventories, exports and checksums outside the repository. The disposable peers returned `verify: 2 approved blocks checked` after source shutdown, target restart and garbage collection. The unapproved control was unavailable.
+
+## Interfaces and Dependencies
+
+Python 3.9+, Docker Compose and Kubo in the existing containers suffice. Use the local Docker engine. No signing keys or RPC access are needed for the transfer.

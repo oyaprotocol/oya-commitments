@@ -181,7 +181,7 @@ To test public access separately, run `docker compose exec -T publication ipfs i
 
 ## Retention, recovery, and migration
 
-For the hosted publication store, monitor disk usage. Pins survive inbox pruning. Back up the stopped volume separately from PostgreSQL. Never mount an existing worker repository here. Adding this service changes the Compose topology and requires a separately reviewed migration for existing installs.
+For the hosted publication store, monitor disk usage. Pins survive inbox pruning. Back up the stopped volume separately from PostgreSQL. Never mount an existing worker repository here. For an existing home-only installation, [stage both hosts and verify historical copies](upgrade-node.md#migrate-to-hosted-publication) before changing the saved selection.
 
 Before disconnecting an existing home store, account for every publication you intend to keep, including interrupted jobs, pruned history and Mycelium reports. Completed jobs and signed recovery do not backfill the hosted store. A historical `published` result can refer to the only copy at home.
 

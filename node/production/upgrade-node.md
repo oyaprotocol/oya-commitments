@@ -1,10 +1,87 @@
 # Upgrade an existing inbox and worker
 
+Moving from a home-only store to hosted publication? Use the [hosted migration procedure](#migrate-to-hosted-publication) on both hosts. Finish that move in the original mode before any Sepolia switch.
+
 Use `scripts/upgrade-node.py` to select a **published, stable node release**, inspect the proposed change, and replace the application image. It preserves configuration, execution mode, target, keys, Compose project, Docker context, private mounts and named volumes. For an upgrade that also switches an IPFS-only node to Sepolia, give your agent [one instruction for both hosts](deploy-with-agent.md#upgrade-and-switch-to-sepolia).
 
 The helper is for the released Compose **worker + Kubo** and **inbox + bundled PostgreSQL**, optionally with the HTTPS proxy. It requires Python 3.9+, Docker Compose 2.30+, a local Linux Docker engine or Docker Desktop, and access to GitHub/GHCR. Run it on each role's own host. It does not administer SSH hosts, managed databases, direct HTTP nodes, scaled workers, or schema/storage migrations. Custom application argument paths are rejected so the configuration and database being checked are the ones the runtime uses. Unsupported topology or changed dependency settings stop before application replacement; use a reviewed manual migration for those cases.
 
 Use this guide and the helpers from a trusted checkout or the verified bundle for the release you plan to install. Run the commands from the directory containing `node/production/`.
+
+## Migrate to hosted publication
+
+Use this procedure **instead of ordinary apply** when moving the 0.7.0 worker and bundled PostgreSQL inbox to the first bundle with `publication`. The inbox will serve public content from a new Kubo identity. The worker keeps its original store offline. Confirm the operator approves serving historical content from the hosted network. Keep signing keys on the worker. Arrange a maintenance window, stop other operators and automation from changing the installation and record each completed step privately. Stop on any unexpected result.
+
+### Stage both roles
+
+Use Bash in a trusted checkout or verified target bundle. Use an explicit stable `TARGET_RELEASE` on both hosts. Set `ENV_FILE` to the absolute path of that role's private `compose.env` and `ROLE` to `worker` or `inbox`. Use the recorded local Docker context. Include [Keychain references](#keychain-managed-workers) for a managed worker. Unset exported download overrides as in [release selection](#1-review-the-release-and-preview-both-hosts).
+
+```sh
+python3 -B node/production/scripts/upgrade-node.py stage-migration \
+  --role "${ROLE:?}" --env-file "${ENV_FILE:?}" --release "${TARGET_RELEASE:?}"
+```
+
+Record the printed directory as `ATTEMPT` on each host. Keep it permanently: it contains the verified release and private selections. Staging verifies the current installation, checks existing mounts and writes `previous.env` and `candidate.env`. It does not install either file or change a running container. Ordinary `apply` still refuses topology changes.
+
+Compare both files privately. Only the bundle, image digest and bundle paths in `COMPOSE_FILE` should change. In separate clean shells, source each trusted file and inspect `docker compose config` privately. Check context, project, image, public binds, proxy policy, identities, targets, mode, volumes, backup capacity and available ports. Confirm the same release and image on both hosts. The inbox adds `publication-data` and public TCP/UDP 4001. Require a **new, unused** project volume, private API and gateway, and a separate network from home. The worker removes swarm ports. Stop for unrelated differences, custom topology, a preexisting destination volume or a database migration. Pull the approved pinned images with `docker compose pull` under the candidate settings before the outage.
+
+### Freeze and inventory
+
+1. Follow [recovery and worker shutdown](#2-prepare-recovery-and-stop-every-worker) using the old selection. Keep workers stopped. Pause new submissions. Under the original inbox settings stop the proxy (if used) and inbox, leaving PostgreSQL running. Verify clean exits. [Back up and test the database](host-inbox.md#back-up-the-bundled-database). Record queue state, CIDs, in-flight signed checkpoints and transaction hashes. Never reset a nonce, replay a job or sign a replacement to copy data.
+2. On the worker, record the full `ipfs` container ID and compare `docker compose exec -T ipfs ipfs id -f='<id>'` with the installation record. Save this as `HOME_PEER`. Reconcile `docker compose exec -T ipfs ipfs --offline pin ls --type=recursive -q` with the job archive, Ledger history, interrupted jobs, IPFS-only results, pruned history and Mycelium reports. A pin list may include unrelated private content and may omit lost blocks. Resolve every gap before cutover.
+3. Set `STAGE` to a new absolute path outside the installation. Create it with `mkdir -m 700 "$STAGE"`. Write `approved.txt` inside it, mode 0600, one approved raw SHA-256 CID per line without duplicates. Use LF line endings and at most 250,000 entries per private transfer directory. Include only public Oya blocks up to 131072 bytes each. Record the count and the first field of `shasum -a 256 "$STAGE/approved.txt"` independently as `APPROVED_SHA`. The helper checks this inventory, not its completeness. If a reconciled inventory is genuinely empty, document that decision and skip the transfer commands only. An empty file is an error.
+
+Under the original worker settings, from the target bundle root:
+
+```sh
+python3 -B node/production/scripts/migrate-publications.py export \
+  --stage "${STAGE:?}" --sha256 "${APPROVED_SHA:?}" --home-peer "${HOME_PEER:?}" \
+  --container "$(docker compose ps -q ipfs)"
+```
+
+Require the approved count. Copy only this directory over an authenticated private channel to a new private directory on the inbox host. Preserve modes and verify ownership there. Keep the independent checksum and home peer record separate from that copy. Keep the original Kubo available until hosted verification succeeds.
+
+### Verify the hosted store before switching
+
+On the inbox host source the reviewed `candidate.env` in a clean shell. Run `docker compose up -d --no-deps --wait publication`. Inspect the attached volume and record the new identity from `docker compose exec -T publication ipfs id -f='<id>'` as `HOSTED_PEER`. Confirm it differs from `HOME_PEER`. Set `STAGE` to the transferred directory. From the target bundle root define:
+
+```sh
+transfer() {
+  python3 -B node/production/scripts/migrate-publications.py "$1" \
+    --stage "${STAGE:?}" --sha256 "${APPROVED_SHA:?}" \
+    --home-peer "${HOME_PEER:?}" --hosted-peer "${HOSTED_PEER:?}" \
+    --container "$(docker compose ps -q publication)"
+}
+transfer check
+```
+
+Require exit 0 and the expected count. `check` reads the full batch without writing pins. **After approval** run `transfer import`. This may advertise the approved blocks publicly. Then run `transfer verify`. Both require recursive pins and matching offline block reads for every CID. Stop on any discrepancy. Check [retrieval from another network](host-inbox.md#check-a-hosted-copy-source-builds). Preserve the export and back up the stopped hosted volume separately. Restart the same `publication` service and repeat verification.
+
+### Switch the inbox first, then the worker
+
+On each host use its own `ATTEMPT` and `ENV_FILE`. Confirm the recorded context and that no operator has changed configuration since staging. Install the reviewed selection **only at that role's turn**. This function first checks the old file and uses a same-directory rename:
+
+```sh
+select_candidate() (
+  set -eu
+  cmp -s "${ENV_FILE:?}" "${ATTEMPT:?}/previous.env"
+  staged=$(mktemp "${ENV_FILE}.migration.XXXXXXXX")
+  cp "$ATTEMPT/candidate.env" "$staged"
+  chmod 600 "$staged"
+  cmp -s "$ATTEMPT/candidate.env" "$staged"
+  mv "$staged" "$ENV_FILE"
+)
+```
+
+1. **Inbox:** run `select_candidate` and load the saved `compose.env` in a fresh shell. Confirm the original PostgreSQL volume and healthy database. Run `docker compose up -d --no-deps --force-recreate --wait inbox`, then the same for `proxy` if configured so it loads the new Caddyfile. Check local health, HTTPS and existing jobs against the frozen record. Keep submissions paused.
+2. **Worker:** under the old settings stop only `ipfs`. Back up the stopped home volume and test restoration in isolation before the Kubo version change. Keep the original backup. Run `select_candidate`, reload the saved file in a fresh shell, then `docker compose up -d --no-deps --force-recreate --wait ipfs`. Confirm the original volume, unchanged peer ID, offline command and no published swarm ports. Recheck the hosted copies with home offline.
+3. **Resume:** once approved, start one worker with its [Keychain lifecycle](#keychain-managed-workers) or, for file-backed credentials, `docker compose up -d --no-deps --force-recreate --wait node`. Resuming can broadcast queued transactions. Check polling and reconcile retained jobs and transaction hashes before reopening intake. Follow the [end-to-end checks](#4-upgrade-and-resume-the-worker) within authorized scope and record both release selections. Keep the old backups through acceptance.
+
+### Interrupted migration
+
+Keep workers stopped. Compare saved selectors with both recorded files and inspect actual container images, mounts and checkpoints. Recheck identities. Repeating export checks existing files. If interrupted during file creation, preserve the partial directory and export into a fresh one. Retry `check`, `import` and `verify` on the **same** hosted store. Reimporting pins the same bytes. Investigate unexpected files, changed inventory or different identities before proceeding.
+
+Before any worker resumes, return to the prior selection only after checking compatibility, reconciling the queue and stopping changed services. Use the same guarded rename with the two filenames reversed on switched hosts. Preserve both stores. Never start older Kubo against a migrated volume: use a verified compatible recovery copy. After any possible broadcast or new write, keep the latest database and follow [recovery records](#recovery-records-and-failures) before deciding how to proceed. A rollback cannot withdraw public content.
 
 ## Switch from IPFS-only to Sepolia
 
@@ -96,7 +173,7 @@ The queue retains work while workers are offline, subject to deadlines and capac
 
 ### Keychain-managed workers
 
-For a worker already managed by `keychain-worker.py`, append both existing references to **preview, quiesce and apply**:
+For a worker already managed by `keychain-worker.py`, append both existing references to **preview, stage-migration, quiesce and apply**:
 
 ```sh
 --keychain-account oya-deploy --keychain-service oya-deploy-worker

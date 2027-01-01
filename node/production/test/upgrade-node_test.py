@@ -275,6 +275,52 @@ class Fixture(unittest.TestCase):
         return [e['args'] for e in self.read_state()['events'] if e['args'][0] == 'pull' or e['args'][:2] in
                 [['compose', 'up'], ['compose', 'stop'], ['compose', 'rm'], ['compose', 'exec']]]
 
+    def migration_model(self, env):
+        model = self.original_render(env)
+        if env['OYA_NODE_IMAGE'] == NEW:
+            if self.role == 'worker':
+                model['services']['ipfs']['command'] = ['daemon', '--offline', '--migrate=true']
+            else:
+                model['volumes']['publication-data'] = {'name': model['name'] + '_publication-data'}
+                model['services']['publication'] = {'volumes': [
+                    {'type': 'volume', 'source': 'publication-data', 'target': '/data/ipfs'}]}
+                model['services']['inbox']['environment'] = {'OYA_HOSTED_PUBLICATION': '1'}
+        return model
+
+    def test_stage_prepares_both_roles_without_changing_the_running_installation(self):
+        self.original_render = upgrade.render
+        for role in ('worker', 'inbox'):
+            with self.subTest(role=role), patch.object(upgrade, 'render', self.migration_model):
+                self.configure(role)
+                old = self.env_file.read_bytes()
+                prior = set(self.private.rglob('candidate.env'))
+                self.run_upgrade('stage-migration')
+                current, = set(self.private.rglob('candidate.env')) - prior
+                attempt = current.parent
+                self.assertEqual((attempt / 'previous.env').read_bytes(), old)
+                _, candidate, _ = upgrade.read_exports(attempt / 'candidate.env', os.environ)
+                self.assertEqual(candidate['OYA_NODE_IMAGE'], NEW)
+                self.assertEqual(candidate['COMPOSE_PROJECT_NAME'], 'fixture_project')
+                self.assertIn(candidate['OYA_BUNDLE_DIR'], candidate['COMPOSE_FILE'])
+                self.assertEqual(self.env_file.read_bytes(), old)
+                with self.assertRaisesRegex(upgrade.UpgradeError, 'changes storage'):
+                    self.run_upgrade('apply', workers_stopped=role == 'inbox', inbox_ready=RELEASE if role == 'worker' else None)
+                self.assertEqual(self.mutations(), [])
+
+    def test_staging_cannot_redirect_existing_storage(self):
+        self.original_render = upgrade.render
+
+        def changed(env):
+            model = self.migration_model(env)
+            if env['OYA_NODE_IMAGE'] == NEW:
+                model['volumes']['ipfs-data']['name'] = 'different-volume'
+            return model
+
+        with patch.object(upgrade, 'render', changed), self.assertRaisesRegex(upgrade.UpgradeError, 'Existing volumes'):
+            self.run_upgrade('stage-migration')
+        self.assertFalse(list(self.private.rglob('candidate.env')))
+        self.assertEqual(self.mutations(), [])
+
     def test_preview_has_zero_mutations_and_preserves_all_files(self):
         before = {p: p.read_bytes() for p in self.private.iterdir() if p.is_file()}
         self.run_upgrade()
