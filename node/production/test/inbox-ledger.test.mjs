@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { runOne } from '../src/inbox/worker.mjs';
+import { createInboxClient } from '../src/inbox/http.mjs';
 import { processWork } from '../src/inbox/processor.mjs';
 import { signJob } from '../src/inbox/protocol.mjs';
 import { fixture, cid } from './runtime-fixture.mjs';
@@ -214,6 +215,47 @@ for (const [name, limits, error] of [
         assert.deepEqual(s.checkpoint(), checkpoint);
         assert.equal(s.f.state.signs, 1);
         assert.equal(s.f.state.sends, 0);
+    });
+}
+
+for (const [route, status, reply] of [
+    ['retain', 200, {}],
+    ['retain', 202, { saved: true }],
+    ['checkpoint', 200, { saved: false }],
+    ['checkpoint', 200, { saved: true, error: 'pending' }],
+]) {
+    test(`worker retries ${route} after HTTP ${status} ${JSON.stringify(reply)} and resumes the saved job`, async t => {
+        const s = await setup(t, { poll: true });
+        const state = {}, calls = [];
+        let attempt = 0;
+        const api = createInboxClient('https://inbox.invalid', undefined, async (url, request) => {
+            const action = new URL(url).pathname.split('/').at(-1);
+            calls.push(action);
+            if (action === 'claim') {
+                const work = { ...s.options().work, lease: randomUUID(), attempts: ++attempt };
+                return Response.json({ work, leaseMs: 3000 });
+            }
+            const body = JSON.parse(request.body);
+            if (action === 'retain' || action === 'checkpoint') {
+                // The write landed, but the first reply did not confirm it.
+                await s.options().save(body.checkpoint);
+                if (attempt === 1 && action === route) return Response.json(reply, { status });
+                return Response.json({ saved: true });
+            }
+            return Response.json(body.result ?? { error: 'execution_retry' });
+        });
+        await runOne({ ...s.options(), api, state });
+        assert.equal(s.f.state.signs, route === 'retain' ? 0 : 1);
+        assert.equal(s.f.state.sends, 0);
+        assert.equal(calls.at(-1), 'retry');
+        assert.ok(!calls.includes('complete'));
+
+        await runOne({ ...s.options(), api, state });
+        assert.equal(state.lastResult.transactionHash, s.checkpoint().transaction.transactionHash);
+        assert.equal(state.completed, 1);
+        assert.equal(s.f.state.uploads, 1);
+        assert.equal(s.f.state.signs, 1);
+        assert.equal(s.f.state.sends, 1);
     });
 }
 
