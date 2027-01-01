@@ -40,6 +40,20 @@ export function retention(db, replica, maxPinnedBytes) {
         reason = NULL, due = 0, needed = NULL WHERE block = ? AND logIndex = ? AND charged IS NULL`);
     const update = prepare(`UPDATE events SET state = ?, reason = ?, cid = ?, needed = ?,
         verified = ?, audited = ?, missing = ?, due = ?, failures = ? WHERE block = ? AND logIndex = ?`);
+
+    // A later log can expose conflicting bytes before copy asks for a reservation.
+    // Quarantine the shared copy, its links and pending work for its CID in one statement.
+    // Match the owner by charge so SQLite can use the reservation index.
+    const affected = `((charged IS NOT NULL AND state IN ('pinned', 'pin_pending'))
+        OR state IN ('capacity', 'retry', 'linked'))`;
+    const quarantine = `UPDATE events SET state = 'conflict', reason = NULL, missing = NULL,
+        needed = NULL, due = 0, failures = 0`;
+    const recordConflict = prepare(`${quarantine}, cid = :cid,
+        audited = CASE WHEN block = :block AND logIndex = :logIndex THEN :audited ELSE audited END
+        WHERE (block = :block AND logIndex = :logIndex) OR (cid = :cid AND ${affected})`);
+    // Older journals can already have a scheduled copy alongside a conflict.
+    db.exec(`${quarantine} WHERE ${affected} AND cid IN (SELECT cid FROM events WHERE state = 'conflict')`);
+
     const rotation = prepare('SELECT turn FROM cursor');
     const advance = prepare('UPDATE cursor SET turn = ?');
     const waiting = prepare(`SELECT * FROM events AS job WHERE state = 'capacity'
@@ -72,6 +86,11 @@ export function retention(db, replica, maxPinnedBytes) {
         }
     }
 
+    function bindCid(event, cid) {
+        if (!cid || (event.cid !== null && event.cid !== cid)) throw new Error('Replica position changed CID');
+        event.cid = cid;
+    }
+
     async function transfer(event, signal) {
         const { block, logIndex } = event;
         if (event.charged !== null) {
@@ -87,8 +106,7 @@ export function retention(db, replica, maxPinnedBytes) {
         }
         let refused;
         const result = await replica.copy(event, (cid, bytes) => {
-            if (event.cid !== null && event.cid !== cid) throw new Error('Replica position changed CID');
-            event.cid = cid;
+            bindCid(event, cid);
             const existing = owner.get(cid);
             if (existing && existing.charged !== bytes) throw new Error('Replica size mismatch');
             if (conflict.get(cid)) refused = { status: 'conflict' };
@@ -119,6 +137,12 @@ export function retention(db, replica, maxPinnedBytes) {
         busy = true;
         try {
             const result = await transfer(event, signal);
+            if (result.status === 'conflict') {
+                bindCid(event, result.cid ?? event.cid);
+                const { block, logIndex, audited, cid } = event;
+                recordConflict.run({ block, logIndex, audited, cid });
+                return { status: 'conflict', reason: null, block, logIndex };
+            }
             // A cancelled request can surface as an ordinary retry. Keep the work
             // due, including any committed reservation, unless we confirmed a loss.
             if (result.status === 'retry' && !isMissing(result.reason)) signal?.throwIfAborted();
