@@ -121,6 +121,8 @@ select_candidate() (
 
 ### Interrupted migration
 
+If a transfer stops on a block, find its CID on the reported line of the original `approved.txt` (starting at 1). The line is not a restart point. A failed staged block check means this run added no pins. If hosted import or verification stopped, check which pins already exist.
+
 Keep workers stopped. Keep the intake gate in place on any proxy restart. Compare saved selectors with both recorded files and inspect actual container images, mounts and checkpoints. Recheck identities. Repeating export checks existing files. If interrupted during file creation, preserve the partial directory and export into a fresh one. Retry `check`, `import` and `verify` on the **same** hosted store. Reimporting pins the same bytes. Investigate unexpected files, changed inventory or different identities before proceeding.
 
 Before any worker resumes, return to the prior selection only after checking compatibility, reconciling the queue and stopping changed services. Use the same guarded rename with the two filenames reversed on switched hosts. Preserve both stores. Never start older Kubo against a migrated volume: use a verified compatible recovery copy. After any possible broadcast or new write, keep the latest database and follow [recovery records](#recovery-records-and-failures) before deciding how to proceed. A rollback cannot withdraw public content.
