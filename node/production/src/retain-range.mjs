@@ -5,13 +5,15 @@ import { ChunkError, discoverLedger } from './discover-ledger.mjs';
 import { readEvidenceJson, readSavedSnapshot, verifyLedgerSnapshot } from './ledger-evidence.mjs';
 import { saveContent } from './verify-ledger.mjs';
 
-async function retain(record, settings, directory, from, to) {
+async function retain(record, settings, directory, from, to, discovered) {
     let local;
     const { report, content } = await verifyLedgerSnapshot(record, settings, {
         returnContent: true,
-        async shouldFetchContent(cid, block) {
+        async shouldFetchContent(cid, block, { ledgerLogs }) {
             if (block < from || block > to) local = 'outside_range';
-            else {
+            else if (ledgerLogs.length !== discovered.size || ledgerLogs.some(log => log.removed || !discovered.has(log.logIndex))) {
+                local = 'discovery_conflict';
+            } else {
                 const { report: check, missing } = await readSavedSnapshot(cid, directory);
                 if (check.status === 'verified') local = 'already_saved';
                 else if (check.status === 'mismatch') local = 'saved_conflict';
@@ -38,9 +40,14 @@ export async function retainRange(from, to, settings, directory) {
         throw new Error('Choose an existing private directory');
     }
     const records = await discoverLedger(from, to, settings, from === to ? Infinity : 32);
+    const byTransaction = new Map();
+    for (const { transactionHash, logIndex } of records) {
+        if (!byTransaction.has(transactionHash)) byTransaction.set(transactionHash, new Set());
+        byTransaction.get(transactionHash).add(BigInt(logIndex));
+    }
     const results = [];
     for (const record of records) {
-        results.push(await retain(record, settings, path, from, to));
+        results.push(await retain(record, settings, path, from, to, byTransaction.get(record.transactionHash)));
     }
     return { from, to, complete: results.every(r => ['saved', 'already_saved'].includes(r.outcome)), results };
 }

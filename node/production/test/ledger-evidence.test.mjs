@@ -946,6 +946,64 @@ test('single-block range retention retries only the missing record in a dense bl
     await run(0, Array(33).fill('already_saved'), []);
 });
 
+test('range retention notices a Ledger log missing from discovery even when both logs name the same file', async t => {
+    const { state, config } = await setup(t);
+    const directory = await mkdtemp(join(tmpdir(), 'range-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const settings = join(directory, 'settings.json');
+    await writeFile(settings, JSON.stringify(config));
+    const [first] = state.receipt.logs;
+    const second = { ...first, logIndex: '0xa' };
+    state.receipt.logs.push({ ...first, address: other, logIndex: '0x8' },
+        { ...first, topics: [id('Other()')], logIndex: '0x9' }, second);
+    let discovered = [first];
+    state.hook = (_req, res, body) => {
+        if (!['eth_blockNumber', 'eth_getLogs'].includes(body?.method)) return false;
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: body.method === 'eth_getLogs' ? discovered : '0x2' }));
+        return true;
+    };
+    async function run(code, outcomes, downloads) {
+        state.requests.length = 0;
+        const result = await runNode([join(runtime, 'src/retain-range.mjs'), '2', '2', settings, directory]);
+        assert.equal(result.code, code, result.stderr || result.stdout);
+        const report = JSON.parse(result.stdout);
+        assert.equal(report.complete, code === 0);
+        assert.deepEqual(report.results.map(row => [row.logIndex, row.outcome]), outcomes);
+        assert.equal(state.requests.filter(r => r.url !== '/rpc').length, downloads);
+        assert.equal(state.requests.filter(r => r.body?.method === 'eth_getTransactionReceipt').length, discovered.length);
+    }
+    await run(2, [[7, 'discovery_conflict']], 0);
+    assert.deepEqual(await readdir(directory), ['settings.json']);
+    discovered = [first, second];
+    await run(0, [[7, 'saved'], [10, 'already_saved']], 1);
+    discovered = [second];
+    await run(2, [[10, 'discovery_conflict']], 0);
+    assert.deepEqual(await readFile(join(directory, cid)), content);
+    discovered = [first, { ...second, logIndex: '0xb' }];
+    await run(2, [[7, 'discovery_conflict'], [11, 'log_missing']], 0);
+    discovered = [first, { ...second }];
+    second.removed = true;
+    await run(2, [[7, 'discovery_conflict'], [10, 'ledger_event']], 0);
+
+    // An incomplete transaction must not prevent saving another one in the same block.
+    second.removed = false;
+    const otherTx = `0x${'ef'.repeat(32)}`;
+    state.block.transactions.push(otherTx);
+    state.content = Buffer.from('independent message');
+    state.cid = cidFor(state.content);
+    const independent = { ...first, ...encode(state.cid), transactionHash: otherTx, transactionIndex: '0x1', logIndex: '0xb' };
+    const receipt = { ...state.receipt, transactionHash: otherTx, transactionIndex: '0x1', logs: [independent] };
+    const discovery = state.hook;
+    state.hook = (req, res, body) => {
+        if (body?.method !== 'eth_getTransactionReceipt' || body.params[0] !== otherTx) return discovery(req, res, body);
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: receipt }));
+        return true;
+    };
+    discovered = [first, independent];
+    await run(2, [[7, 'discovery_conflict'], [11, 'saved']], 1);
+    assert.deepEqual(await readFile(join(directory, state.cid)), state.content);
+});
+
 test('range retention retries only missing content and preserves conflicting entries', async t => {
     const { state, config } = await setup(t);
     const directory = await mkdtemp(join(tmpdir(), 'range-'));
