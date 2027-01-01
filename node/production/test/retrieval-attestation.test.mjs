@@ -303,13 +303,22 @@ test('CLI process reports usage and operational failure on stderr, never printin
     const cli = fileURLToPath(new URL('../src/attest-retrieval.mjs', import.meta.url));
     const run = args => promisify(execFile)(process.execPath, [cli, ...args], { env: { OYA_NODE_PRIVATE_KEY: 'private-invalid-test-key' } });
     const file = await configFile(t);
-    for (const [args, pattern] of [[['verify'], /^Usage:/], [['verify-files'], /^Usage:/],
-        [['verify-files', file, file, cid, nodeAddress], /^Retrieval attestation failed\./], [['create', cid, file], /^Retrieval attestation failed\./]]) {
+    const missing = join(dirname(file), 'missing');
+    const signed = join(dirname(file), 'receipt.json');
+    await writeFile(signed, encode(receipt));
+    for (const [args, pattern] of [
+        [['verify'], /^Usage:/],
+        [['verify-files'], /^Usage:/],
+        [['verify-files', missing, file, cid, nodeAddress], /Could not read the receipt file\./],
+        [['verify-files', signed, missing, cid, nodeAddress], /Could not read the content file\./],
+        [['verify-files', signed, file, cid, nodeAddress], /Check both files, the expected CID and the node address\./],
+        [['create', cid, file], /^Retrieval attestation failed\./],
+    ]) {
         await assert.rejects(run(args), error => {
             assert.equal(error.code, 1);
             assert.equal(error.stdout, '');
             assert.match(error.stderr, pattern);
-            for (const secret of ['private-invalid-test-key', file, settings.ipfsAuthorization]) assert.ok(!error.stderr.includes(secret));
+            for (const secret of ['private-invalid-test-key', dirname(file), settings.ipfsAuthorization]) assert.ok(!error.stderr.includes(secret));
             return true;
         });
     }
