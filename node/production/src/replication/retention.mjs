@@ -151,8 +151,8 @@ export function retention(db, replica, maxPinnedBytes) {
             count(*) FILTER (WHERE state = 'pinned' AND due <= ?) AS auditsDue FROM events`).get(Date.now());
         const oldest = prepare(`SELECT block, logIndex, state, reason, missing FROM events
             WHERE state NOT IN ('pinned','linked','rejected') ORDER BY block, logIndex LIMIT 1`).get();
-        const oldestMissing = checks.missing ? prepare(`SELECT block, logIndex, reason, missing FROM events
-            WHERE missing IS NOT NULL ORDER BY block, logIndex LIMIT 1`).get() : null;
+        const oldestMissing = checks.missing ? prepare(`SELECT block, logIndex, transactionHash, cid, reason, missing
+            FROM events WHERE missing IS NOT NULL ORDER BY block, logIndex LIMIT 1`).get() : null;
         return { reservedBytes: maxPinnedBytes - remaining, ...checks, oldest: oldest ?? null, oldestMissing,
             counts: Object.fromEntries(counts.map(row => [row.state, row.total])) };
     }
