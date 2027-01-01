@@ -29,6 +29,8 @@ For an existing Mycelium sender, keep the official `docker/compose.mycelium.yaml
 
 ### Prepare the intake gate
 
+**Before entering maintenance, let each active Mycelium check finish.** Keep intake open and the old worker running until it exports the frozen report for the check’s UTC day. Confirm that `$OYA_LOCAL_DIR/mycelium/reports/YYYY-MM-DD.json` exists for that day before blocking intake or stopping the worker. A sent signal is not enough. If only the status lookup remains, the new worker can still mark a check tied to the old queue name `not_authorized`.
+
 For the bundled HTTPS proxy, make a private copy of the candidate `node/production/inbox/Caddyfile` at `$ATTEMPT/Caddyfile`. Remove `/v1/jobs` from the `@api` line and insert this inside the site block before `@report`:
 
 ```caddyfile
