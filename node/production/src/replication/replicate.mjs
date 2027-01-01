@@ -22,11 +22,12 @@ export function createReplica({ evidence, localPeerId, publishers, directory }) 
         return signal ? AbortSignal.any([signal, timer]) : timer;
     }
 
-    async function copy({ transactionHash, logIndex, block, blockHash }, reserve, signal) {
+    async function copy({ transactionHash, logIndex, block, blockHash, cid: savedCid }, reserve, signal) {
         if (!Number.isSafeInteger(block) || block < 0) return retry('position_mismatch');
         const limit = deadline(signal);
         let skipped;
-        const { report, content } = await verifyLedgerSnapshot({ transactionHash, logIndex }, settings, {
+        const identity = { transactionHash, logIndex, cid: savedCid ?? undefined };
+        const { report, content } = await verifyLedgerSnapshot(identity, settings, {
             signal: limit, returnContent: true,
             async shouldFetchContent(cid, height, event) {
                 const atIndex = event.transactionAtIndex;

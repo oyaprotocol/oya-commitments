@@ -124,6 +124,72 @@ test('recover a lost pin reply after upgrade and distinguish a missing pin from 
     assert.equal(store.retentionStatus().oldest.missing, 'pin_missing');
 });
 
+test('a changed receipt leaves the missing pin open for repair without fetching a different message', async t => {
+    const f = fixture(t);
+    const directory = mkdtempSync(join(tmpdir(), 'replica-repair-'));
+    const config = { evidence, localPeerId, publishers: [publisher], startBlock: 2, maxEvents: 10, maxPinnedBytes: bytes.length };
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    let store = openReplicationStore(directory, config);
+    t.after(() => {
+        store.close();
+        rmSync(directory, { recursive: true });
+    });
+    await store.scan();
+    assert.equal((await store.processOne()).status, 'pinned');
+
+    // The daily audit finds the pin missing. The same log now names a different CID.
+    now += 86_400_000;
+    f.pin = null;
+    f.cid = receiptBlockCid(Buffer.from('another message'));
+    f.calls.length = 0;
+    assert.equal((await store.processOne()).reason, 'cid_identity');
+    assert.equal(f.calls.some(route => route.startsWith('cat?')), false);
+    assert.equal(writes(f).length, 0);
+
+    store.close();
+    store = openReplicationStore(directory, config, { create: false });
+    assert.partialDeepStrictEqual(store.retentionStatus(), {
+        reservedBytes: bytes.length, counts: { pin_pending: 1 }, oldestMissing: { missing: 'pin_missing' },
+    });
+    f.cid = cid;
+    now += 30_000;
+    assert.equal((await store.processOne()).status, 'pinned');
+    assert.equal(store.retentionStatus().missing, 0);
+    assert.equal(store.retentionStatus().reservedBytes, bytes.length);
+});
+
+test('a changed receipt after a storage wait retries without reserving the replacement CID', async t => {
+    const f = fixture(t);
+    const directory = mkdtempSync(join(tmpdir(), 'replica-capacity-'));
+    const config = { evidence, localPeerId, publishers: [publisher], startBlock: 2, maxEvents: 10, maxPinnedBytes: bytes.length };
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    let store = openReplicationStore(directory, { ...config, maxPinnedBytes: bytes.length - 1 });
+    t.after(() => {
+        store.close();
+        rmSync(directory, { recursive: true });
+    });
+    await store.scan();
+    assert.equal((await store.processOne()).status, 'capacity');
+    store.close();
+
+    // There is now room for the message, but the receipt no longer agrees.
+    store = openReplicationStore(directory, config, { create: false });
+    f.cid = receiptBlockCid(Buffer.from('another message'));
+    f.calls.length = 0;
+    assert.equal((await store.processOne()).reason, 'cid_identity');
+    assert.deepEqual(f.calls, []);
+    store.close();
+
+    store = openReplicationStore(directory, config, { create: false });
+    assert.partialDeepStrictEqual(store.retentionStatus(), { reservedBytes: 0, counts: { retry: 1 }, missing: 0 });
+    f.cid = cid;
+    now += 30_000;
+    assert.equal((await store.processOne()).status, 'pinned');
+    assert.equal(store.retentionStatus().reservedBytes, bytes.length);
+});
+
 test('two publishers at one height require a distinct pre-fetch decision', async t => {
     const f = fixture(t);
     for (const node of [publisher, other]) {
