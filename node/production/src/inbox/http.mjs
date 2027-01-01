@@ -2,6 +2,10 @@ import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { InboxError, reject, validateJob } from './protocol.mjs';
 import { openReportSlot, readReportSlot } from '../mycelium/report-slot.mjs';
+import { describeRejection } from './rejections.mjs';
+
+// Refused submissions are logged for operators, with a per-minute cap so a flood cannot fill the logs.
+const rejectionLogLimit = 30;
 
 const publishPath = '/v1/worker/report/publish';
 // Base64 of 128 KiB plus bounded scope metadata.
@@ -36,7 +40,9 @@ export function createInboxServer({ config, workerToken, store, publish, log = (
     // Bound even rejected signature checks without storing attacker-controlled map keys.
     let windowStart;
     let requests = 0;
+    let rejectionLogs = 0;
     const server = createServer(async (request, response) => {
+        let submitted;
         if (active >= 32) { json(response, 503, { error: 'inbox_busy' }); request.resume(); return; }
         active++;
         try {
@@ -53,7 +59,7 @@ export function createInboxServer({ config, workerToken, store, publish, log = (
             } else {
                 // Wall-clock corrections must not extend or replenish the request budget.
                 const now = performance.now();
-                if (windowStart === undefined || now - windowStart >= 60000) { windowStart = now; requests = 0; }
+                if (windowStart === undefined || now - windowStart >= 60000) { windowStart = now; requests = 0; rejectionLogs = 0; }
                 if (++requests > 240) reject(429, 'request_limit');
             }
             const body = await readBody(request, request.url === publishPath ? publishLimit : undefined);
@@ -62,6 +68,7 @@ export function createInboxServer({ config, workerToken, store, publish, log = (
             let result;
             switch (request.url) {
                 case '/v1/jobs':
+                    submitted = body;
                     await validateJob(body, config);
                     result = await store.enqueue(body);
                     json(response, 202, result);
@@ -128,6 +135,11 @@ export function createInboxServer({ config, workerToken, store, publish, log = (
             json(response, 200, result);
         } catch (error) {
             const known = error instanceof InboxError;
+            if (submitted !== undefined && known && ['invalid_signed_job', 'invalid_job_expiry'].includes(error.code) &&
+                rejectionLogs < rejectionLogLimit) {
+                rejectionLogs++;
+                try { log({ event: 'job_rejected', code: error.code, ...describeRejection(submitted, config.allowedSigners) }); } catch {}
+            }
             if (!response.headersSent) json(response, known ? error.status : 503, { error: known ? error.code : 'inbox_unavailable' });
         } finally { active--; request.resume(); }
     });
