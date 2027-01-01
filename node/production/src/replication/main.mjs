@@ -1,10 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, renameSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { evidenceJson, ledgerEvidenceSettings, readEvidenceBytes } from '../ledger-evidence.mjs';
 import { readBounded } from '../peers/config.mjs';
-import directory from '../../peers/testnet-directory.json' with { type: 'json' };
+import bundled from '../../peers/testnet-directory.json' with { type: 'json' };
 import { createPeering } from './peers.mjs';
 import { openReplicationStore } from './store.mjs';
 
@@ -15,9 +15,24 @@ const privateJson = async path => JSON.parse(await readBounded(path, 65536, { pr
 const kuboFailure = new Error('Local Kubo check failed');
 let failure = 'invalid_arguments';
 
+async function readDirectory(config, settings) {
+    const external = Object.hasOwn(settings, 'directorySha256');
+    if (fields.some(key => !Object.hasOwn(settings, key)) ||
+        Object.keys(settings).length !== fields.length + Number(external)) throw new Error();
+    if (!external) return bundled;
+
+    failure = 'invalid_directory';
+    const file = join(dirname(resolve(config)), 'replica-directory.json');
+    const text = await readBounded(file, 1048576, { privateFile: true });
+    if (createHash('sha256').update(text).digest('hex') !== settings.directorySha256) throw new Error();
+    return JSON.parse(text);
+}
+
 async function main(command, ...args) {
     const statusOnly = command === 'status';
-    if (!['init', 'once', 'run', 'status'].includes(command) || args.length !== (statusOnly ? 1 : 2)) throw new Error();
+    const checkOnly = command === 'check-directory';
+    if (!['init', 'once', 'run', 'status', 'check-directory'].includes(command) ||
+        args.length !== (statusOnly || checkOnly ? 1 : 2)) throw new Error();
     const state = resolve(args.at(-1));
     const path = join(state, 'replica-status.json');
     if (statusOnly) {
@@ -32,10 +47,12 @@ async function main(command, ...args) {
 
     failure = 'invalid_settings';
     const settings = await privateJson(args[0]);
-    if (Object.keys(settings).length !== fields.length || fields.some(key => !Object.hasOwn(settings, key))) throw new Error();
     const { evidence, localPeerId, startBlock, maxPinnedBytes, maxEvents } = settings;
     const { ipfs, requestTimeoutMs } = ledgerEvidenceSettings(evidence);
+    const directory = await readDirectory(args[0], settings);
     const peering = createPeering({ ...settings, directory });
+    const directorySha256 = settings.directorySha256 ?? null;
+    if (checkOnly) return { directorySha256, publishers: peering.publishers.length, selected: settings.peerNodes.length };
     async function identify() {
         const reply = await readEvidenceBytes(ipfs, '/api/v0/id', undefined, signal, requestTimeoutMs)
             .then(evidenceJson).catch(error => {
@@ -59,7 +76,7 @@ async function main(command, ...args) {
     let peers = null, page = { status: 'starting' }, fault;
     function publish(running) {
         const { nextBlock, finalized, events } = store.progress();
-        const snapshot = { running, error: fault ? failure : null, observedAt: Date.now(), peers,
+        const snapshot = { running, directorySha256, error: fault ? failure : null, observedAt: Date.now(), peers,
             startBlock, finalized, scanned: nextBlock === startBlock ? null : nextBlock - 1,
             scan: page.status, reason: page.reason ?? null, events, maxEvents, maxPinnedBytes, retention: store.retentionStatus() };
         const temp = `${path}.${randomUUID()}`;
