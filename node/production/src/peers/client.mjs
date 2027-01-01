@@ -7,7 +7,7 @@ const usage = `Usage: peer client send RECIPIENT TEXT_FILE
        peer client send REGISTRY_FILE NODE_ADDRESS KEY_FILE TEXT_FILE OUTPUT_FILE
        peer client test --execute RECIPIENT TEXT_FILE EVIDENCE_SETTINGS COUNT TIMEOUT_MS
        peer client retry SAVED_FILE
-       peer client status SAVED_FILE [--checklogs EVIDENCE_SETTINGS]
+       peer client status SAVED_FILE [--checklogs EVIDENCE_SETTINGS [--save PRIVATE_DIR]]
        peer client --help
 
 Two-argument send uses OYA_LOCAL_DIR/worker.json and node.env (node identity).
@@ -17,7 +17,8 @@ Save the ordinary v1 job before one HTTP request. Text is preserved exactly.
 Use status after uncertain delivery; retry explicitly reuses the same saved job.
 No key or registry is read by retry/status. No automatic retry or replacement.
 JSON admission/execution describes remote claims. status --checklogs checks a logged
-message against the configured Ledger and content service. Exit 0 only if verified.
+message against the configured Ledger and content service. Exit 1 if unverified.
+Add --save to keep verified bytes in an existing private directory. Exit 2 on save failure.
 Test: 1–20 jobs, total 1–600000 ms; stops on uncertainty. SIGINT/SIGTERM cancels.
 Test exit 0 requires exact content and Ledger snapshot evidence for every job.
 Exit: 0 recognized admission/state, 1 remote/unknown/failed/expired, 2 local error.`;
@@ -49,9 +50,14 @@ export async function main(args = process.argv.slice(2)) {
             }
             console.log(JSON.stringify(result));
             return result.outcome === 'completed' ? 0 : result.reason === 'local_error' ? 2 : 1;
-        } else if (command === 'status' && rest.length === 3 && rest[1] === '--checklogs') {
-            result = await loggedPeerJobStatus(rest[0], await readSettings(rest[2]));
+        } else if (command === 'status' && rest[1] === '--checklogs') {
+            const [file, , settingsFile, flag, saveDirectory] = rest;
+            if (rest.length !== 3 && !(rest.length === 5 && flag === '--save' && saveDirectory)) {
+                throw new PeerSendError('usage');
+            }
+            result = await loggedPeerJobStatus(file, await readSettings(settingsFile), { saveDirectory });
             console.log(JSON.stringify(result));
+            if (result.backup === 'save_failed') return 2;
             return result.evidence.status === 'verified' ? 0 : 1;
         } else if (command === 'send' && rest.length === 2) {
             result = await sendFromNode(rest[0], rest[1]);

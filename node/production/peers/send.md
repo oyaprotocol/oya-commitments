@@ -120,6 +120,57 @@ Use the same explicit [Ledger evidence settings](../inbox-api.md#verify-ledger-e
 
 `evidence.status: verified` means the configured chain shows one matching Ledger event in the reported transaction for the saved recipient, and the retrieved raw CID binds the exact signed message bytes. It does not establish that this particular request caused the event: another publication of the same signed message can match. It also does not establish finality or storage at the recipient. Exit 0 means verified, 1 means unverified, and 2 means invalid local input. Retry the status check using the same file if the peer or evidence service is unavailable. Protect both input files; the saved origin is routing metadata, and the settings can contain provider credentials.
 
+### Keep a copy during the check
+
+If the provider may go offline, save the first verified download. Choose an existing directory you own with mode `0700` on a trusted filesystem. In a container, mount that directory separately for writing. Keep the job and settings mounts read-only.
+
+```sh
+node node/production/src/peers/client.mjs status SAVED_FILE --checklogs EVIDENCE_SETTINGS --save PRIVATE_DIR
+```
+
+Read `backup` separately from `evidence.status`:
+
+- `saved` or `already_saved` (exit 0): the signed message is in `PRIVATE_DIR/CID`. A new file uses mode `0600`. An existing file matched the verified CID and was left in place.
+- `not_attempted` (exit 1): the check did not verify the message.
+- `save_failed` (exit 2): verification succeeded, but the backup failed. The destination may still exist.
+
+After a failure or interruption, keep the original request. If `PRIVATE_DIR/CID` exists, leave it in place.
+
+If verification succeeded but the copy is missing, recover it from the original trusted `SAVED_FILE` without another download. From the repository root, use absolute paths and the CID from that verified result. This writes only the signed message, without a trailing newline, using the same private-directory and no-overwrite checks as `--save`.
+
+```sh
+(
+  cd node/production || exit 1
+  node --input-type=module - SAVED_FILE CID PRIVATE_DIR <<'JS'
+import { createHash } from 'node:crypto';
+import { assertCanonicalCid } from '@oyaprotocol/utils';
+import { rawCidDigest } from './src/ledger-evidence.mjs';
+import { loadSaved } from './src/peers/send.mjs';
+import { saveContent } from './src/verify-ledger.mjs';
+
+const [file, cid, directory] = process.argv.slice(2);
+if (!directory) throw new Error('Expected a private directory');
+const { text, signer, signature } = (await loadSaved(file)).job.message;
+const content = JSON.stringify({ text, signer, signature });
+const expected = rawCidDigest(assertCanonicalCid(cid, 'cid'));
+if (createHash('sha256').update(content).digest('hex') !== expected) {
+    throw new Error('CID does not match the saved message');
+}
+await saveContent(directory, cid, content);
+JS
+)
+```
+
+The recovery command prints nothing on success. A CID mismatch stops it before it writes a file. If you see an `Error` without a message, check that you own `PRIVATE_DIR` and its mode is `0700`. If `link` reports `EEXIST`, `PRIVATE_DIR/CID` already exists. Leave it in place and check it below.
+
+Check either copy offline with the CID from the verified result and the original message signer:
+
+```sh
+node node/production/src/verify-ledger.mjs --check-message CID SIGNER_ADDRESS PRIVATE_DIR
+```
+
+This prints the message on success. A match confirms readable bytes, not that an interrupted write reached durable storage. Preserve a conflicting file and choose a different private directory. Keep the signed job private: only the message belongs in a backup.
+
 ## Extracted release bundle and image
 
 For the simplified command, use the matching image and the existing selected installation. A reusable shell helper keeps each send to two arguments:

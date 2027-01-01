@@ -190,6 +190,7 @@ test('status --checklogs checks the original saved message without a second subm
     assert.equal(result.code, 0, result.stdout);
     assert.equal(result.stderr, '');
     const { reported, evidence } = result.report;
+    assert.deepEqual(Object.keys(result.report).sort(), ['evidence', 'reported']);
     assert.equal(reported.execution, 'logged');
     assert.equal(evidence.status, 'verified');
     assert.equal(evidence.contentVerification, 'cid_sha256_and_expected_sha256');
@@ -200,6 +201,62 @@ test('status --checklogs checks the original saved message without a second subm
     assert.equal(f.state.sends.length, 1);
     assert.deepEqual(await readFile(file), bytes);
     assert.deepEqual(await readdir(join(f.directory, 'peer-outbox')), [reported.requestId + '.json']);
+    safe(result);
+});
+
+test('status --checklogs --save keeps the first verified download from a lost reply', async t => {
+    const f = await fixture(t), file = await savedAfterLostReply(f);
+    const request = await readFile(file);
+    const directory = await mkdtemp(join(f.directory, 'backup-'));
+    const args = ['status', file, '--checklogs', f.settingsFile, '--save', directory];
+    const result = await runCli(f, args);
+    assert.equal(result.code, 0, result.stdout);
+    assert.equal(result.report.backup, 'saved');
+    assert.equal(result.report.evidence.status, 'verified');
+    assert.deepEqual(f.state.statuses, [JSON.parse(request).job]);
+    assert.deepEqual(f.state.reads, ['eth_chainId', 'eth_getTransactionReceipt', 'eth_getBlockByNumber', '/api/v0/cat']);
+    const path = join(directory, f.state.cid);
+    assert.deepEqual(await readFile(path), f.state.content);
+    const entry = await stat(path);
+    assert.equal(entry.mode & 0o777, 0o600);
+    safe(result);
+
+    // A previous attempt may have installed the file before reporting its result.
+    const again = await runCli(f, args);
+    assert.equal(again.code, 0);
+    assert.equal(again.report.backup, 'already_saved');
+    assert.equal((await stat(path)).ino, entry.ino);
+    await writeFile(path, 'preserve this file');
+    const conflict = await runCli(f, args);
+    assert.equal(conflict.code, 2);
+    assert.equal(conflict.report.evidence.status, 'verified');
+    assert.equal(conflict.report.backup, 'save_failed');
+    assert.equal(await readFile(path, 'utf8'), 'preserve this file');
+    assert.deepEqual(await readdir(directory), [f.state.cid]);
+    assert.equal(f.state.sends.length, 1);
+    assert.deepEqual(await readFile(file), request);
+    safe(conflict);
+});
+
+test('status requires an explicit backup directory and keeps publication separate from save failure', async t => {
+    const f = await fixture(t), file = await savedAfterLostReply(f);
+    const args = ['status', file, '--checklogs', f.settingsFile];
+    for (const invalid of [['status', file, '--save', f.directory], [...args, '--save'], [...args, '--save', '']]) {
+        assert.equal((await runCli(f, invalid)).report.code, 'usage');
+    }
+    assert.equal(f.state.statuses.length, 0);
+    f.state.onStatus = job => ({ requestId: job.requestId, status: 'queued' });
+    const pending = await runCli(f, [...args, '--save', f.directory]);
+    assert.equal(pending.code, 1);
+    assert.equal(pending.report.backup, 'not_attempted');
+    assert.equal(pending.report.evidence.status, 'not_checked');
+    assert.equal(f.state.reads.length, 0);
+    f.state.onStatus = undefined;
+    const result = await runCli(f, [...args, '--save', join(f.directory, 'missing')]);
+    assert.equal(result.code, 2);
+    assert.equal(result.report.evidence.status, 'verified');
+    assert.equal(result.report.backup, 'save_failed');
+    assert.equal(f.state.sends.length, 1);
     safe(result);
 });
 
@@ -230,8 +287,11 @@ test('status --checklogs distinguishes different signed content, unsupported CID
         f.state.content = bytes; f.state.cid = cidFor(bytes, codec);
         f.state.receipt.logs = [{ ...event(f.state.cid), transactionHash: f.state.transactionHash }];
     };
+    const directory = await mkdtemp(join(f.directory, 'backup-'));
     const check = async (status, reason) => {
-        const result = await runCli(f, ['status', file, '--checklogs', f.settingsFile]);
+        const result = await runCli(f, ['status', file, '--checklogs', f.settingsFile, '--save', directory]);
+        assert.equal(result.report.backup, 'not_attempted');
+        assert.deepEqual(await readdir(directory), []);
         assert.equal(result.code, 1);
         assert.equal(result.report.reported.execution, 'logged');
         assert.equal(result.report.evidence.status, status);

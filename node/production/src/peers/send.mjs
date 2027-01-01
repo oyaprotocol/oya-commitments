@@ -1,6 +1,7 @@
 import { assertCanonicalCid } from '@oyaprotocol/utils';
 import { createHash } from 'node:crypto';
-import { ledgerEvidenceSettings, verifyLedgerEvidence } from '../ledger-evidence.mjs';
+import { checkSavedContent, ledgerEvidenceSettings, verifyLedgerSnapshot } from '../ledger-evidence.mjs';
+import { saveContent } from '../verify-ledger.mjs';
 import { open } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { nodeSendSettings, prepareOutbox } from './local.mjs';
@@ -185,21 +186,40 @@ export async function retryPeerJob(savedFile, { transport } = {}) {
 }
 
 /** Check a reported event against the original message in publishSignedMessage's field order. */
-export async function verifyPeerPublication(saved, { transactionHash, cid }, settings, signal) {
+async function peerSnapshot(saved, { transactionHash, cid }, settings, signal, returnContent) {
     const { text, signer, signature } = saved.job.message;
     const contentSha256 = createHash('sha256').update(JSON.stringify({ text, signer, signature })).digest('hex');
-    const evidence = await verifyLedgerEvidence({
+    const { report, content } = await verifyLedgerSnapshot({
         transactionHash, cid, nodeAddress: saved.destination.nodeAddress, contentSha256,
-    }, settings, { signal });
+    }, settings, { signal, returnContent });
     // An expected byte digest alone cannot bind a non-raw CID to the retrieved bytes.
-    if (evidence.status === 'verified' && evidence.checks.cidBinding !== 'verified') {
-        return { ...evidence, status: 'partial', reason: 'content_integrity_unsupported' };
+    if (report.status === 'verified' && report.checks.cidBinding !== 'verified') {
+        return { report: { ...report, status: 'partial', reason: 'content_integrity_unsupported' } };
     }
-    return evidence;
+    return { report, content };
+}
+
+export async function verifyPeerPublication(saved, reported, settings, signal) {
+    return (await peerSnapshot(saved, reported, settings, signal, false)).report;
+}
+
+async function saveBackup(directory, cid, content) {
+    try {
+        await saveContent(directory, cid, content);
+        return 'saved';
+    } catch (error) {
+        // An earlier attempt may have linked the file before reporting its result.
+        if (error.code === 'EEXIST' && (await checkSavedContent(cid, directory)).status === 'verified') {
+            return 'already_saved';
+        }
+        return 'save_failed';
+    }
 }
 
 /** Observe one saved job, without a new signature or submission. */
-export async function loggedPeerJobStatus(savedFile, settings, { signal, checkSaved, check, transport } = {}) {
+export async function loggedPeerJobStatus(savedFile, settings, { signal, checkSaved, check, transport, saveDirectory } = {}) {
+    const saving = saveDirectory !== undefined;
+    if (saving && (typeof saveDirectory !== 'string' || !saveDirectory)) fail('invalid_input');
     let config;
     try { config = structuredClone(settings); ledgerEvidenceSettings(config); }
     catch { fail('invalid_evidence_settings'); }
@@ -207,11 +227,15 @@ export async function loggedPeerJobStatus(savedFile, settings, { signal, checkSa
     // A scheduled caller can bind the saved destination and text before showing its signed job to that peer.
     checkSaved?.(saved);
     const reported = await request(saved, 'status', transport, { evidence: true, signal, check });
-    if (reported.execution !== 'logged') return { reported, evidence: { status: 'not_checked' } };
+    const result = { reported, evidence: { status: 'not_checked' } };
+    if (saving) result.backup = 'not_attempted';
+    if (reported.execution !== 'logged') return result;
     check?.();
     signal?.throwIfAborted();
-    const evidence = await verifyPeerPublication(saved, reported, config, signal);
-    return { reported, evidence };
+    const { report, content } = await peerSnapshot(saved, reported, config, signal, saving);
+    result.evidence = report;
+    if (saving && report.status === 'verified') result.backup = await saveBackup(saveDirectory, report.cid, content);
+    return result;
 }
 
 /** Query retained jobs, including expired ones, without loading a key. */
