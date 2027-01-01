@@ -75,7 +75,9 @@ Rowan signs a separate ASCII message per commitment with `chainId`, `safe`, `gov
 
 Add a general `propose.mjs` command that takes a Governor, ordered calls and evidence references. Preview the decoded operations and simulate before an approved signature. For Seeds use `CALL` with zero native value and exactly `10 * 10^18` base units. Any address may propose.
 
-Reconstruct the ordered calls from the Governor event and verify receipt, emitting address, rules, proposal hash, assertion and timing. Decode the actual token, recipient, amount, operation and native value independently of the prose. Verify the cited prior log and bytes with [verifyLedgerSnapshot](../node/production/src/ledger-evidence.mjs), then verify the signer and text with [checkMessageBytes](../node/production/src/verify-ledger.mjs). Check the registered publisher separately from Rowan. Include prior execution history for one-time payment rules. Detect a wrong destination even when the explanation promises the correct one.
+Reconstruct the ordered calls from the Governor event and verify receipt, emitting address, rules, proposal hash, assertion and timing. Decode the actual token, recipient, amount, operation and native value independently of the prose. First match the transfer target to the token in the rules. For a matching token, read `decimals()` at the proposal block and check it against the deployment record. Show both the raw integer and the exact decimal amount (for example, `10000000000000000000` base units = `10 Seeds`). Use integer arithmetic. If the scale is unavailable or inconsistent, leave the conversion incomplete and alert the operator rather than guessing.
+
+Verify the cited prior log and bytes with [verifyLedgerSnapshot](../node/production/src/ledger-evidence.mjs), then verify the signer and text with [checkMessageBytes](../node/production/src/verify-ledger.mjs). Check the registered publisher separately from Rowan. Include prior execution history for one-time payment rules. Detect a wrong destination even when the explanation promises the correct one.
 
 ### M4. Make one independent decision per node
 
@@ -93,7 +95,7 @@ Check the successful oracle receipt and corresponding Governor state. On the ref
 
 ### M6. Run the two commitments on live Sepolia nodes
 
-Update the node image, bundle, [operator guide](../node/production/README.md) and peer instructions. Record each operator's approved build, registry, model limits, roles and starting block. Use a proposer and at least two independent non-proposing reviewers. Obtain explicit approval for deployments, grants, publication, funding, transaction limits and the outage rehearsal. Keep signers separate from the replica.
+Update the node image, bundle, [operator guide](../node/production/README.md) and peer instructions. Record each operator's approved build, registry, model limits, roles and starting block. Use a proposer and at least two independent non-proposing reviewers. Record each reviewer’s model version and prompt revision in the run record. If reviewers share a model or prompt, flag the risk of shared errors. Separate operators demonstrate independent operation, not independent reasoning. Obtain explicit approval for deployments, grants, publication, funding, transaction limits and the outage rehearsal. Keep signers separate from the replica.
 
 Deploy and fund A and B. Publish both announcements. Require each reviewer to discover both before continuing. Publish Rowan's notes and wait for verified replication. Isolate the original content source for the independent read while keeping the watchers online. Submit both proposals with enough time to intervene. Record each node's own review even if another node disputes first. Restore normal routes and reconcile the receipts. If both reviews go the same way, investigate rather than forcing the expected action.
 
@@ -153,6 +155,10 @@ For M6 add a general service entry point `node/production/src/commitments/main.m
 ## Validation and Acceptance
 
 Local tests must cover a positive oracle minimum despite a zero configuration, unknown announcement authority, duplicate announcements, swapped notes, wrong token or amount, extra calls, an unavailable replica, model failure, reorganization, process restart, an already challenged assertion and a late verdict. Verify no unapproved sends and at most one successful challenge per assertion.
+
+Check that reviewers can distinguish 10 from 100 Seeds and a difference of one base unit. Test a failed `decimals()` read.
+
+Repeat the same transfer locally after each outcome. After B’s dispute deletes the proposal, a new assertion citing the same inadequate note must get a fresh review and challenge. After A pays, give the local Safe enough funds for another payment. Reviewers must dispute the repeat because the first payment fulfilled the promise, not because the Safe is empty. Replay each event to check that it creates no duplicate work.
 
 The live demonstration passes only when independent nodes discover both commitments and reconstruct both proposals without a private case handoff. Require evidence of completed reviews, exactly one ten-Seed payment from A after expiry, and a timely onchain challenge from a non-proposer preventing B's payment. Verify both Safe balances and Rowan's token balance. A local test, an unchallenged proposal alone or an attempted dispute is insufficient. Report pending oracle resolution as pending.
 
