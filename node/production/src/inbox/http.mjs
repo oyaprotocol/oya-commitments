@@ -150,6 +150,13 @@ export function createInboxClient(url, workerToken, transport = globalThis.fetch
             chunks.push(chunk);
         }
         if (!response.ok) throw new InboxError(response.status, 'inbox_request_failed');
-        return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks)));
+        const result = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks)));
+        // The worker can sign or broadcast as soon as a checkpoint request resolves.
+        if (path === '/v1/worker/retain' || path === '/v1/worker/checkpoint') {
+            if (response.status !== 200 || !fields(result, 'saved') || result.saved !== true) {
+                throw new Error('Inbox did not confirm the checkpoint.');
+            }
+        }
+        return result;
     };
 }

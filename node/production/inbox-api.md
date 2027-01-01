@@ -197,6 +197,8 @@ Worker request bodies must be JSON objects (not null, arrays, or scalars); claim
 
 Source workers send new and resumed unsigned CIDs to `/v1/worker/retain` with the checkpoint body. This requires the hosted store. If the route is missing, upgrade the host before retrying. Signed transactions still use the original checkpoint route.
 
+The worker requires HTTP 200 with just `{"saved":true}` from both routes. It waits for `/retain` before signing or completing an IPFS-only job and for `/checkpoint` before broadcasting a newly signed transaction. Any other reply triggers a retry request.
+
 Renew takes `{requestId, lease}`. Checkpoint takes `{requestId, lease, checkpoint}` where checkpoint contains only `cid` or only `transaction`. Completion takes `{requestId, lease, result}`. Retry takes `{requestId, lease}` and lets the database decide whether to retry, fail after ten pre-transaction attempts, or keep a transaction awaiting reconciliation. Stale/expired leases return 409. Worker tokens are privileged: a holder can read queued messages and report execution results. This is operator-controlled infrastructure, not proof of work by an untrusted executor.
 
 ### Mycelium report writes
