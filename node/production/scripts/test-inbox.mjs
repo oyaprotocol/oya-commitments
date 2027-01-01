@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -73,6 +73,50 @@ test('PostgreSQL inbox persists offline work and fences competing workers and tr
         return { server, url, workerToken, api: createInboxClient(url, workerToken), publicApi: createInboxClient(url) };
     };
     const expireLease = store => store.pool.query(`UPDATE oya_inbox_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE target=$1`, [store.config.target]);
+
+    await t.test('the backup guide recovers a logged job and rejects a missing job', async t => {
+        const f = await fixture(t);
+        const execution = executionIdentity(f.config, f.signer.address);
+        const store = await newStore({ execution, allowedSigners: [f.agent.address] });
+        const { target } = store.config;
+        const job = await signJob(f.agent, target, 'backup drill');
+        await store.enqueue(job);
+        const { api } = await serve(store);
+        await runOne({ api, config: f.config, target, allowedSigners: [f.agent.address], signer: f.signer, fetch: f.transport });
+        const saved = await store.status(job);
+        assert.equal(saved.status, 'logged');
+        assert.ok(saved.cid && saved.transactionHash);
+
+        const { stdout: archive } = await execute('docker', ['exec', name, 'pg_dump', '-U', 'postgres', '-Fc'],
+            { encoding: 'buffer', timeout: 30000 });
+
+        // Run the guide's SQL and shell only inside the disposable restore container.
+        const guide = await readFile(new URL('../host-inbox.md', import.meta.url), 'utf8');
+        const drill = guide.match(/```sh\njob_sql="([^"]+)"\n(docker run .+) sh -ec '([^']+)' (.+)\n```/);
+        assert.ok(drill, 'Expected the backup drill in host-inbox.md');
+        const [, query, command, script, args] = drill;
+        const options = ['--network', 'none', '--log-driver', 'none', '--user', 'postgres'];
+        assert.equal(command, `docker run --rm -i --name oya-inbox-restore-drill ${options.join(' ')} "\${pg_image:?}"`);
+        assert.equal(args, 'restore "$job_sql" "${target:?}" "${request_id:?}" < "${dump:?}"');
+        const restore = (jobTarget, requestId) => {
+            const container = `${name}-restore-${randomUUID()}`;
+            t.after(() => docker(['rm', '-f', '-v', container]).catch(() => {}));
+            const result = spawnSync('docker', ['run', '--rm', '-i', '--name', container, ...options, postgresImage,
+                'sh', '-ec', script, 'restore', query, jobTarget, requestId], { input: archive, encoding: 'utf8', timeout: 30000 });
+            if (result.error) throw result.error;
+            return result;
+        };
+        const result = restore(target, job.requestId);
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.stdout.trim(), [target, job.requestId, 'logged', saved.cid, saved.transactionHash].join(','));
+        for (const [jobTarget, requestId] of [[target, randomUUID()], [`other-${target}`, job.requestId]]) {
+            const missing = restore(jobTarget, requestId);
+            const field = jobTarget === target ? 'request ID' : 'target';
+            assert.equal(missing.status, 1, `The restore drill should reject the wrong ${field}`);
+            assert.equal(missing.stdout, '');
+            assert.match(missing.stderr, /Job not found in backup/);
+        }
+    });
 
     await t.test('a report and ordinary work cannot reserve the same target writer together', async t => {
         const f = await fixture(t);
