@@ -16,7 +16,7 @@ Preserve private settings, execution identities, keys, volumes and targets. IPFS
 
 ## Release with one workflow
 
-Merge the intended code and operator/migration documentation first. Open **Actions → Release node → Run workflow**, select `main`, and enter an unused `MAJOR.MINOR.PATCH` version. Add release highlights and required upgrade instructions in the optional `notes` input; the workflow generates the commit summary, source/image identities, and archive checksum automatically.
+Merge the intended code and operator/migration documentation first. For the first release with hosted publication, point existing operators to [the two-host migration](upgrade-node.md#migrate-to-hosted-publication) in the release notes. Ordinary image replacement cannot move historical pins. Open **Actions → Release node → Run workflow**, select `main`, and enter an unused `MAJOR.MINOR.PATCH` version. Add release highlights and required upgrade instructions in the optional `notes` input; the workflow generates the commit summary, source/image identities, and archive checksum automatically.
 
 For the equivalent CLI command, set `VERSION` to that version without a tag prefix. Use an authenticated GitHub CLI from the repository checkout.
 

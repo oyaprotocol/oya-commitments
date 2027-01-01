@@ -102,6 +102,7 @@ if a[:2]==['image','inspect']:
  finish([{'Id':s['config_digest'],'RepoDigests':[s['new_image']],'Os':'linux','Architecture':s.get('image_arch','amd64'),'Config':{'Labels':s['labels']}}])
 if a[0]=='pull':finish()
 if a[:2]==['compose','config']:
+ if '--help' in a:finish(s.get('config_help', '--no-env-resolution'))
  if '--quiet' in a:finish()
  finish(model())
 if a[:2]==['compose','ps']:
@@ -174,7 +175,7 @@ class Fixture(unittest.TestCase):
         path.write_bytes(content.encode() if isinstance(content, str) else content)
         path.chmod(0o600)
 
-    def configure(self, role, keychain=False, node_key=False):
+    def configure(self, role, keychain=False, node_key=False, mycelium=False):
         self.role = role
         for rel in upgrade.PUBLIC_FILES:
             self.put(self.bundle / rel, '# fixture public asset\n')
@@ -210,6 +211,14 @@ class Fixture(unittest.TestCase):
         paths = [self.bundle / ('node/production/inbox/compose.worker.yaml' if role == 'worker' else 'node/production/inbox/compose.yaml')]
         if role == 'inbox':
             paths.append(self.bundle / 'node/production/inbox/compose.postgres.yaml')
+        if mycelium:
+            paths.append(self.bundle / 'node/production/docker/compose.mycelium.yaml')
+            self.put(paths[-1], 'services: {}\n')
+            (self.private / 'mycelium').mkdir(mode=0o700)
+            self.put(self.private / 'mycelium-evidence.json', '{}')
+            service['command'] += ['--mycelium-days', '/var/lib/oya/mycelium', '/run/secrets/mycelium-evidence.json']
+            volumes.extend([dict(bind('mycelium', service['command'][-2]), read_only=False),
+                            bind('mycelium-evidence.json', service['command'][-1])])
         override = self.private / 'platform.yaml'
         self.put(override, 'services: {}\n')
         paths.append(override)
@@ -274,6 +283,112 @@ class Fixture(unittest.TestCase):
     def mutations(self):
         return [e['args'] for e in self.read_state()['events'] if e['args'][0] == 'pull' or e['args'][:2] in
                 [['compose', 'up'], ['compose', 'stop'], ['compose', 'rm'], ['compose', 'exec']]]
+
+    def migration_model(self, env):
+        model = self.original_render(env)
+        if env['OYA_NODE_IMAGE'] == NEW:
+            if self.role == 'worker':
+                model['services']['ipfs']['command'] = ['daemon', '--offline', '--migrate=true']
+            else:
+                model['volumes']['publication-data'] = {'name': model['name'] + '_publication-data'}
+                model['services']['publication'] = {'volumes': [
+                    {'type': 'volume', 'source': 'publication-data', 'target': '/data/ipfs'}]}
+                model['services']['inbox']['environment'] = {'OYA_HOSTED_PUBLICATION': '1'}
+        return model
+
+    def test_stage_prepares_both_roles_without_changing_the_running_installation(self):
+        self.original_render = upgrade.render
+        for role in ('worker', 'inbox'):
+            with self.subTest(role=role), patch.object(upgrade, 'render', self.migration_model):
+                self.configure(role)
+                old = self.env_file.read_bytes()
+                prior = set(self.private.rglob('candidate.env'))
+                self.run_upgrade('stage-migration')
+                current, = set(self.private.rglob('candidate.env')) - prior
+                attempt = current.parent
+                self.assertEqual((attempt / 'previous.env').read_bytes(), old)
+                _, candidate, _ = upgrade.read_exports(attempt / 'candidate.env', os.environ)
+                self.assertEqual(candidate['OYA_NODE_IMAGE'], NEW)
+                self.assertEqual(candidate['COMPOSE_PROJECT_NAME'], 'fixture_project')
+                self.assertIn(candidate['OYA_BUNDLE_DIR'], candidate['COMPOSE_FILE'])
+                self.assertEqual(self.env_file.read_bytes(), old)
+                with self.assertRaisesRegex(upgrade.UpgradeError, 'changes storage'):
+                    self.run_upgrade('apply', workers_stopped=role == 'inbox', inbox_ready=RELEASE if role == 'worker' else None)
+                self.assertEqual(self.mutations(), [])
+
+    def test_incompatible_compose_stops_before_quiesce(self):
+        self.configure('worker')
+        self.state['config_help'] = 'Usage: docker compose config --format'
+        self.save_state()
+        with self.assertRaisesRegex(upgrade.UpgradeError, '--no-env-resolution'):
+            self.run_upgrade('quiesce')
+        self.assertEqual(self.mutations(), [])
+
+    def test_sender_stages_and_quiesces_with_original_journal(self):
+        self.configure('worker', mycelium=True)
+        journal = self.private / 'mycelium'
+        # Compose v2.39.4 config --no-env-resolution --format json, worker + official overlay.
+        volumes = self.state['model']['services']['node']['volumes']
+        mount = next(v for v in volumes if v['target'] == '/var/lib/oya/mycelium')
+        mount.update({'type': 'bind', 'source': str(journal), 'target': '/var/lib/oya/mycelium', 'bind': {}})
+        self.save_state()
+        self.put(journal / 'marker', 'retain')
+        self.original_render = upgrade.render
+        with patch.object(upgrade, 'render', self.migration_model):
+            self.run_upgrade('stage-migration')
+        staged, = self.private.rglob('candidate.env')
+        _, candidate, _ = upgrade.read_exports(staged, {})
+        overlay = Path(candidate['OYA_BUNDLE_DIR']) / 'node/production/docker/compose.mycelium.yaml'
+        self.assertIn(str(overlay), candidate['COMPOSE_FILE'].split(':'))
+        self.assertEqual(self.mutations(), [])
+        self.run_upgrade('quiesce')
+        self.assertFalse(self.read_state()['containers']['node']['State']['Running'])
+        self.assertEqual((journal / 'marker').read_text(), 'retain')
+        mount['bind']['create_host_path'] = True
+        self.save_state()
+        with self.assertRaisesRegex(upgrade.UpgradeError, 'journal'):
+            self.run_upgrade('stage-migration')
+        mount['bind'].clear()
+        self.save_state()
+        journal.rename(self.private / 'other')
+        with self.assertRaisesRegex(upgrade.UpgradeError, 'journal'):
+            self.run_upgrade('stage-migration')
+        journal.symlink_to(self.private / 'other')
+        with self.assertRaisesRegex(upgrade.UpgradeError, 'journal'):
+            self.run_upgrade('stage-migration')
+
+    def test_staged_worker_can_load_without_the_keychain_helper_until_worker_start(self):
+        self.original_render = upgrade.render
+        for node_key in (False, True):
+            with self.subTest(node_key=node_key), self.macos_keychain_user(), \
+                    patch.object(upgrade, 'render', self.migration_model):
+                self.configure('worker', keychain=True, node_key=node_key)
+                prior = set(self.private.rglob('candidate.env'))
+                self.run_upgrade('stage-migration', keychain_account='fixture', keychain_service='fixture.worker',
+                                 keychain_node_key_service='fixture.node' if node_key else None)
+                staged, = set(self.private.rglob('candidate.env')) - prior
+                _, candidate, _ = upgrade.read_exports(staged, {})
+                base = Path(candidate['OYA_BUNDLE_DIR']) / 'node/production/inbox/compose.worker.yaml'
+                self.assertEqual(candidate['COMPOSE_FILE'].split(':'), [str(base), str(self.private / 'platform.yaml')])
+                self.assertNotIn('OYA_WORKER_SECRET_FILE', candidate)
+                self.assertNotIn('OYA_NODE_SECRET_FILE', candidate)
+                self.assertTrue(any('compose.keychain-worker.yaml' in event['files'] for event in self.read_state()['events']
+                                    if event['args'][:2] == ['compose', 'config']))
+                self.assertEqual(self.mutations(), [])
+
+    def test_staging_cannot_redirect_existing_storage(self):
+        self.original_render = upgrade.render
+
+        def changed(env):
+            model = self.migration_model(env)
+            if env['OYA_NODE_IMAGE'] == NEW:
+                model['volumes']['ipfs-data']['name'] = 'different-volume'
+            return model
+
+        with patch.object(upgrade, 'render', changed), self.assertRaisesRegex(upgrade.UpgradeError, 'Existing volumes'):
+            self.run_upgrade('stage-migration')
+        self.assertFalse(list(self.private.rglob('candidate.env')))
+        self.assertEqual(self.mutations(), [])
 
     def test_preview_has_zero_mutations_and_preserves_all_files(self):
         before = {p: p.read_bytes() for p in self.private.iterdir() if p.is_file()}

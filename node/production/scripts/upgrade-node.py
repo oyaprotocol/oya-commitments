@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Upgrade one existing released inbox or worker, without replacing its state.
 
-Python 3.9+ standard library, Docker Compose 2.30+, Linux/macOS. Run from a trusted
+Python 3.9+ standard library, Docker Compose 2.30+ with config --no-env-resolution, Linux/macOS. Run from a trusted
 checkout or bundle. Preview downloads public verification data into a private,
 automatically removed temporary directory; it never pulls or stops containers,
 writes saved settings, or accesses Keychain. Apply retains public release assets
 and private recovery records under the installation's .oya-upgrades directory.
+For the first hosted publication release, stage-migration saves two selectors for
+manual review instead of applying a topology change. See upgrade-node.md.
 
 Protocol: preview both hosts; quiesce EVERY worker; apply inbox with the explicit
 --workers-stopped acknowledgement; verify existing job status and public HTTPS;
@@ -70,7 +72,7 @@ PUBLIC_FILES = {
         'inbox/compose.worker.yaml', 'inbox/compose.keychain-worker.yaml', 'inbox/compose.peers.yaml',
         'inbox/Caddyfile', 'inbox/inbox.example.json', 'inbox/worker.example.json',
         'scripts/deploy-droplet.sh', 'scripts/deploy-droplet-remote.sh',
-        'scripts/keychain-worker.py', 'scripts/upgrade-node.py', 'scripts/switch-to-sepolia.py',
+        'scripts/keychain-worker.py', 'scripts/upgrade-node.py', 'scripts/switch-to-sepolia.py', 'scripts/migrate-publications.py',
         'scripts/operator-history-view.mjs',
         'operator-status.md', 'operator.example.json',
         'scripts/operator-balance.mjs', 'scripts/operator-node.mjs', 'scripts/operator-profile.mjs', 'scripts/operator-status.mjs', 'scripts/operator-view.mjs',
@@ -481,12 +483,15 @@ def load_installation(args):
     require(not env.get('COMPOSE_ENV_FILES'), 'Compose environment-file indirection is unsupported; save literal exports in compose.env.')
     files = env['COMPOSE_FILE'].split(':')
     require(files and len(files) == len(set(files)), 'Duplicate or empty Compose file selection.')
+    overlay = 'node/production/docker/compose.mycelium.yaml'
+    sender = (args.role == 'worker' and args.action in {'stage-migration', 'quiesce'}
+              and str(old_bundle / overlay) in files)
     for file in files:
         path = Path(file)
         require(path.is_absolute(), 'Save absolute Compose file paths before upgrading.')
         regular(path)
         if path.is_relative_to(old_bundle):
-            require(path.relative_to(old_bundle).as_posix() in ROLE_FILES[args.role], 'Unsupported role/Compose asset in old bundle.')
+            require((sender and path == old_bundle / overlay) or path.relative_to(old_bundle).as_posix() in ROLE_FILES[args.role], 'Unsupported role/Compose asset in old bundle.')
         # Custom expansion variables must be saved too, not silently inherited.
         variables = re.findall(r'(?<!\$)\$(?:\{)?([A-Za-z_][A-Za-z0-9_]*)', path.read_text())
         require(not any(key in env and key not in assignments for key in variables),
@@ -510,7 +515,7 @@ def load_installation(args):
     daemon = json_command(['docker', 'info', '--format', '{{json .}}'], env)
     require(daemon.get('OSType') == 'linux', 'Use a Linux Docker daemon for the released node image.')
     return {'path': env_path, 'raw': raw, 'env': env, 'assignments': assignments,
-            'directory': directory, 'old_bundle': old_bundle, 'files': files,
+            'directory': directory, 'old_bundle': old_bundle, 'files': files, 'sender': sender,
             'service': 'node' if args.role == 'worker' else 'inbox', 'context': context,
             'docker_desktop': 'docker desktop' in daemon.get('OperatingSystem', '').lower()}
 
@@ -579,6 +584,20 @@ def validate_model(model, installation, role, keychain):
     required = {'node', 'ipfs'} if role == 'worker' else {'inbox', 'postgres'}
     require(required <= services.keys() <= allowed, 'Unsupported topology: require worker+Kubo or inbox+bundled PostgreSQL, optionally proxy and publication store.')
     require(not model.get('secrets') and not model.get('configs'), 'Compose secrets/config objects are unsupported; use existing read-only file mounts.')
+    bind = None
+    sender = installation.get('sender')
+    if sender:
+        mounts = {m['target']: m for m in services['node']['volumes']}
+        journal = installation['directory'] / 'mycelium'
+        bind = mounts.get('/var/lib/oya/mycelium', {})
+        require(bind.get('type') == 'bind' and bind.get('source') == str(journal)
+                and not bind.get('read_only') and isinstance(bind.get('bind'), dict)
+                # Compose 2.39.4 renders create_host_path: false as an empty bind object.
+                and bind['bind'].get('create_host_path', False) is False
+                and not journal.is_symlink() and journal.is_dir(), 'Expected the original writable Mycelium journal directory.')
+        evidence = mounts.get('/run/secrets/mycelium-evidence.json', {})
+        require(evidence.get('type') == 'bind' and evidence.get('source') == str(installation['directory'] / 'mycelium-evidence.json'),
+                'Expected the saved Mycelium evidence file.')
     for name, service in services.items():
         require(not any(service.get(k) for k in ('build', 'develop', 'post_start', 'pre_stop', 'profiles', 'volumes_from', 'env_file')),
                 'Builds, hooks, profiles and indirect mounts are unsupported.')
@@ -587,6 +606,8 @@ def validate_model(model, installation, role, keychain):
         for mount in service.get('volumes', []):
             require(mount.get('type') in {'bind', 'volume'} and mount.get('source'), 'Anonymous or unsupported storage is forbidden.')
             if mount['type'] == 'bind':
+                if sender and name == 'node' and mount is bind:
+                    continue
                 require(mount.get('read_only') is True and Path(mount['source']).is_absolute(), 'Only absolute read-only bind mounts are supported.')
                 if keychain and name == 'node' and mount['target'] == '/run/secrets/worker.json':
                     require(mount['source'] == str(installation['directory'] / '.keychain-runtime/worker.json'), 'Keychain mount mismatch.')
@@ -600,6 +621,8 @@ def validate_model(model, installation, role, keychain):
     expected_entrypoint = ['node', '/app/src/inbox/' + ('worker.mjs' if role == 'worker' else 'main.mjs')]
     require(node.get('entrypoint') == expected_entrypoint, 'Role entrypoint mismatch; direct nodes cannot use this upgrader.')
     expected_command = ['/config/node.json', '/run/secrets/node.env', '/config/worker.json', '/run/secrets/worker.json'] if role == 'worker' else ['/config/inbox.json', '/run/secrets/inbox.json']
+    if sender:
+        expected_command += ['--mycelium-days', '/var/lib/oya/mycelium', '/run/secrets/mycelium-evidence.json']
     require(node.get('command') == expected_command,
             'Role command must use the supported configuration/secrets paths; custom application arguments require a separate procedure.')
     require(node.get('image') == env['OYA_NODE_IMAGE'], 'Selected service image differs from saved digest.')
@@ -739,6 +762,9 @@ def configuration_files(installation, model, keychain):
                     continue
                 if installation.get('keychain_node_key') and name == 'node' and mount['target'] == '/run/secrets/node.env':
                     continue
+                # The live journal is mutable state, not a configuration file.
+                if installation.get('sender') and name == 'node' and mount['target'] == '/var/lib/oya/mycelium':
+                    continue
                 files.add(path)
     # The saved selectors are reconstructed from raw, not a later disk read.
     fingerprints = {str(path): sha(installation['raw'] if path == installation['path'] else regular(path))
@@ -877,6 +903,14 @@ def backup_database(journal, env):
                                              'verified': 'pg_restore --list', 'completed_at': now()})
 
 
+def saved_selection(installation, env):
+    # The Keychain helper can append a runtime overlay. Remap only the operator's saved files.
+    old, new = str(installation['old_bundle']), env['OYA_BUNDLE_DIR']
+    updates = {'OYA_BUNDLE_DIR': new, 'OYA_NODE_IMAGE': env['OYA_NODE_IMAGE'],
+               'COMPOSE_FILE': ':'.join(remap(path, old, new) for path in installation['files'])}
+    return replace_exports(installation['raw'], installation['assignments'], updates)
+
+
 def apply_upgrade(installation, args, release, old_model, new_model, new_env, keychain, fingerprints, config_digest, journal):
     old_env, service = installation['env'], installation['service']
     mutation = False
@@ -933,11 +967,7 @@ def apply_upgrade(installation, args, release, old_model, new_model, new_env, ke
         if args.role == 'inbox':
             backup_database(journal, old_env)
         ensure_unchanged(fingerprints)
-        replacements = {key: new_env[key] for key in ('OYA_BUNDLE_DIR', 'OYA_NODE_IMAGE', 'COMPOSE_FILE')}
-        # Saved COMPOSE_FILE preserves only the old saved file list. The helper's
-        # ephemeral Keychain overlay stays selected in memory, not persisted.
-        replacements['COMPOSE_FILE'] = ':'.join(remap(p, str(installation['old_bundle']), release['bundle']) for p in installation['files'])
-        updated = replace_exports(installation['raw'], installation['assignments'], replacements)
+        updated = saved_selection(installation, new_env)
         journal.save('saving-environment')
         atomic(installation['path'], updated)
         fingerprints[str(installation['path'])] = sha(updated)
@@ -976,8 +1006,43 @@ def apply_upgrade(installation, args, release, old_model, new_model, new_env, ke
     print('Recovery records retained: ' + str(journal.path))
 
 
+def stage_migration(installation, role, keychain, mode, expected, model, env, journal):
+    # Staging prepares private files for review. It never selects or starts the new services.
+    candidate = {**installation, 'env': env}
+    require(validate_model(model, candidate, role, keychain) == mode, 'Execution mode changed.')
+    old, new = expected['services'], model['services']
+    extra = {'publication'} if role == 'inbox' else set()
+    require('publication' not in old and new.keys() == old.keys() | extra, 'Unexpected migration services.')
+    before, after = expected['volumes'], model['volumes']
+    added = {'publication-data'} if role == 'inbox' else set()
+    require(after.keys() == before.keys() | added and all(after[k] == v for k, v in before.items()),
+            'Existing volumes must match the saved project.')
+    for name, service in old.items():
+        require(service.get('volumes') == new[name].get('volumes'), 'Changed existing service mounts.')
+    if role == 'inbox':
+        store = after['publication-data']
+        require('publication-data' not in before and not store.get('external') and
+                store.get('name') == model['name'] + '_publication-data' and
+                new['postgres'] == old['postgres'] and
+                new['inbox'].get('environment', {}).get('OYA_HOSTED_PUBLICATION') == '1' and
+                any(m.get('source') == 'publication-data' and m['target'] == '/data/ipfs'
+                    for m in new['publication'].get('volumes', [])), 'Check the new hosted store and database.')
+    else:
+        require(new['ipfs'].get('command') == ['daemon', '--offline', '--migrate=true'] and
+                not new['ipfs'].get('ports'), 'Require offline worker Kubo without published ports.')
+    require(regular(installation['path']) == installation['raw'], 'Saved selection changed. Stage again.')
+    atomic(journal.path / 'previous.env', installation['raw'])
+    atomic(journal.path / 'candidate.env', saved_selection(installation, env))
+    sync_tree(journal.path)
+    journal.complete('staged')
+    print('Review previous.env and candidate.env in ' + str(journal.path))
+    print('Services and compose.env still use the old selection. Follow the hosted migration guide before cutover.')
+
+
 def run(args):
     installation = load_installation(args)
+    require(b'--no-env-resolution' in compose(installation['env'], 'config', '--help').split(),
+            'Upgrade Docker Compose: config must support --no-env-resolution.')
     journal = None
     if args.action != 'preview':
         journal = Journal(installation['directory'], args.role, args.release)
@@ -1027,8 +1092,9 @@ def run(args):
             new_model = render(new_env)
             expected_model = remap(old_model, str(installation['old_bundle']), release['bundle'])
             expected_model['services'][installation['service']]['image'] = release['image']
-            require(new_model == expected_model, 'New Compose model changes storage, dependencies or service settings; review and migrate separately.')
-            verify_dependency_assets(old_model, new_model, installation['service'])
+            if args.action != 'stage-migration':
+                require(new_model == expected_model, 'New Compose model changes storage, dependencies or service settings; review and migrate separately.')
+                verify_dependency_assets(old_model, new_model, installation['service'])
             selected = new_model['services'][installation['service']]
             platform = selected.get('platform')
             if not platform:
@@ -1037,6 +1103,8 @@ def run(args):
                         'Save an explicit node platform Compose override for non-amd64 Docker hosts.')
                 platform = 'linux/amd64'
             config_digest = registry_identity(release, platform)
+            if args.action == 'stage-migration':
+                return stage_migration(installation, args.role, keychain, mode, expected_model, new_model, new_env, journal)
             print('Verified plan: ' + args.role + ' -> ' + args.release + '; preserve ' + mode + ' identity, project, files and volumes; replace only ' + installation['service'] + '.')
             if args.action == 'preview':
                 print('Preview only. No pull, stop, saved-environment change or Keychain access. Public temporary verification files removed on exit.')
@@ -1047,7 +1115,7 @@ def run(args):
             pull_model['services'][installation['service']]['platform'] = platform
             apply_upgrade(installation, args, release, old_model, pull_model, new_env, keychain, fingerprints, config_digest, journal)
     except BaseException as error:
-        if journal and journal.data['stage'] not in {'failed', 'complete', 'quiesced'}:
+        if journal and journal.data['stage'] not in {'failed', 'complete', 'quiesced', 'staged'}:
             journal.save('failed-preflight', mutation_started=False, **failure_details(error, journal.data['stage']))
             # A failed read-only preflight needs no transaction recovery gate.
             journal.marker.unlink()
@@ -1059,7 +1127,7 @@ def run(args):
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('action', choices=['preview', 'apply', 'quiesce'])
+    parser.add_argument('action', choices=['preview', 'apply', 'quiesce', 'stage-migration'])
     parser.add_argument('--role', required=True, choices=['worker', 'inbox'])
     parser.add_argument('--env-file', required=True, help='Existing private compose.env; never sourced as shell code')
     parser.add_argument('--release', help='Explicit published node-vMAJOR.MINOR.PATCH (never latest)')
@@ -1071,7 +1139,7 @@ def parse_args(argv=None):
                         help='Keychain item holding the Ledger node key, when the helper manages it')
     args = parser.parse_args(argv)
     if args.action != 'quiesce' and (not args.release or re.fullmatch(TAG, args.release) is None):
-        parser.error('preview/apply requires an explicit --release node-vMAJOR.MINOR.PATCH')
+        parser.error('preview/apply/stage-migration requires an explicit --release node-vMAJOR.MINOR.PATCH')
     if args.action == 'quiesce' and (args.role != 'worker' or args.release):
         parser.error('quiesce is worker-only and takes no release')
     if args.role == 'worker' and args.workers_stopped or args.role == 'inbox' and args.inbox_ready:
