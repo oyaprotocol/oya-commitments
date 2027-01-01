@@ -49,6 +49,8 @@ function fixture(t) {
         state.calls.push(route);
         if (route === state.switchAt) state.peer = 'OtherPeer';
         if (options.redirect !== 'error' || options.method !== 'POST' || options.signal.aborted) throw new Error();
+        if (route === state.disconnectAt) state.peer = null;
+        if (route === 'id' && state.peer === null) return new Response(null, { status: 503 });
         if (route === 'id') return Response.json({ ID: state.peer });
         if (route === 'repo/stat?size-only=true') return Response.json(state.stat);
         if (route === `cat?arg=${state.cid}`) return new Response(state.bytes);
@@ -185,6 +187,48 @@ test('check the local identity and disk headroom before a download', async t => 
     delete f.stat.RepoSize;
     assert.equal((await copy(position, f.reserve)).reason, 'capacity_unknown');
     assert.ok(f.calls.every(route => ['id', 'repo/stat?size-only=true'].includes(route)));
+});
+
+test('if another Kubo reports its storage limit, the replica stops before downloading', async t => {
+    const f = fixture(t), { copy } = f.replica();
+    f.switchAt = 'repo/stat?size-only=true';
+    for (const limit of [1000000, 1001]) {
+        f.peer = localPeerId;
+        f.stat.StorageMax = limit;
+        assert.deepEqual(await copy(position, f.reserve), { status: 'retry', reason: 'identity_mismatch' });
+    }
+    assert.ok(!f.calls.includes(`cat?arg=${cid}`));
+});
+
+test('a valid download from a replacement Kubo does not consume the replica’s storage budget', async t => {
+    const f = fixture(t), { copy } = f.replica();
+    f.switchAt = `cat?arg=${cid}`;
+    assert.deepEqual(await copy(position, f.reserve), { status: 'retry', reason: 'identity_mismatch' });
+    assert.equal(f.reservations.size, 0);
+    assert.deepEqual(writes(f), []);
+});
+
+test('bad bytes from another Kubo leave the message eligible for a retry on the original peer', async t => {
+    const f = fixture(t), { copy } = f.replica();
+    f.switchAt = `cat?arg=${cid}`;
+    for (const body of [Buffer.from('wrong bytes'), Buffer.alloc(131073)]) {
+        f.peer = localPeerId;
+        f.bytes = body;
+        assert.deepEqual(await copy(position, f.reserve), { status: 'retry', reason: 'identity_mismatch' });
+    }
+    assert.equal(f.reservations.size, 0);
+    f.switchAt = null;
+    f.peer = localPeerId;
+    f.bytes = bytes;
+    assert.equal((await copy(position, f.reserve)).status, 'pinned');
+});
+
+test('if Kubo stops answering after a bad download, the replica retries instead of declaring a conflict', async t => {
+    const f = fixture(t), { copy } = f.replica();
+    f.disconnectAt = `cat?arg=${cid}`;
+    f.bytes = Buffer.from('wrong bytes');
+    assert.deepEqual(await copy(position, f.reserve), { status: 'retry', reason: 'identity_unavailable' });
+    assert.equal(f.reservations.size, 0);
 });
 
 test('require a positive reservation and an unambiguous pin lookup before writing', async t => {

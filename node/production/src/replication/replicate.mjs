@@ -43,11 +43,17 @@ export function createReplica({ evidence, localPeerId, publishers, directory }) 
             },
         });
         if (skipped) return skipped;
-        if (report.status !== 'verified') {
+        const oversize = report.stage === 'content' && report.reason === 'body_limit';
+        const conflict = report.reason === 'cid_content';
+        if (report.status === 'verified' || oversize || conflict) {
+            // A replacement Kubo's response must not end retries or commit a reservation.
+            const pause = await kubo.afterFetch(limit);
+            if (pause) return retry(pause);
+            if (oversize) return reject('oversize');
+            if (conflict) return { status: 'conflict', cid: report.cid };
+        } else {
             // An undecodable claim is not a failed download. Keep it open for RPC reconciliation.
             if (report.stage === 'event' && report.reason === 'malformed_evidence') return retry('malformed_claim');
-            if (report.stage === 'content' && report.reason === 'body_limit') return reject('oversize');
-            if (report.reason === 'cid_content') return { status: 'conflict', cid: report.cid };
             if (report.reason === 'block_missing') return retry('ledger_block_missing');
             return retry(report.reason);
         }

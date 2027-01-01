@@ -34,6 +34,7 @@ export function replicaKubo({ ipfs, requestTimeoutMs }, localPeerId, directory) 
             if (!await samePeer(signal)) return 'identity_mismatch';
             const { bavail, bsize } = await statfs(directory, { bigint: true });
             const { RepoSize, StorageMax } = evidenceJson(await read('repo/stat?size-only=true', signal));
+            if (!await samePeer(signal)) return 'identity_mismatch';
             if (!Number.isSafeInteger(RepoSize) || RepoSize < 0 || !Number.isSafeInteger(StorageMax) || StorageMax <= 0) {
                 return 'capacity_unknown';
             }
@@ -82,5 +83,11 @@ export function replicaKubo({ ipfs, requestTimeoutMs }, localPeerId, directory) 
             return 'pinned';
         } catch { return 'pin_uncertain'; }
     }
-    return { beforeFetch, check };
+
+    async function afterFetch(signal) {
+        try {
+            if (!await samePeer(signal)) return 'identity_mismatch';
+        } catch { return 'identity_unavailable'; }
+    }
+    return { beforeFetch, afterFetch, check };
 }
