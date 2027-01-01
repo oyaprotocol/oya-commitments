@@ -307,6 +307,25 @@ class Fixture(unittest.TestCase):
                     self.run_upgrade('apply', workers_stopped=role == 'inbox', inbox_ready=RELEASE if role == 'worker' else None)
                 self.assertEqual(self.mutations(), [])
 
+    def test_staged_worker_can_load_without_the_keychain_helper_until_worker_start(self):
+        self.original_render = upgrade.render
+        for node_key in (False, True):
+            with self.subTest(node_key=node_key), self.macos_keychain_user(), \
+                    patch.object(upgrade, 'render', self.migration_model):
+                self.configure('worker', keychain=True, node_key=node_key)
+                prior = set(self.private.rglob('candidate.env'))
+                self.run_upgrade('stage-migration', keychain_account='fixture', keychain_service='fixture.worker',
+                                 keychain_node_key_service='fixture.node' if node_key else None)
+                staged, = set(self.private.rglob('candidate.env')) - prior
+                _, candidate, _ = upgrade.read_exports(staged, {})
+                base = Path(candidate['OYA_BUNDLE_DIR']) / 'node/production/inbox/compose.worker.yaml'
+                self.assertEqual(candidate['COMPOSE_FILE'].split(':'), [str(base), str(self.private / 'platform.yaml')])
+                self.assertNotIn('OYA_WORKER_SECRET_FILE', candidate)
+                self.assertNotIn('OYA_NODE_SECRET_FILE', candidate)
+                self.assertTrue(any('compose.keychain-worker.yaml' in event['files'] for event in self.read_state()['events']
+                                    if event['args'][:2] == ['compose', 'config']))
+                self.assertEqual(self.mutations(), [])
+
     def test_staging_cannot_redirect_existing_storage(self):
         self.original_render = upgrade.render
 

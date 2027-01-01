@@ -879,6 +879,14 @@ def backup_database(journal, env):
                                              'verified': 'pg_restore --list', 'completed_at': now()})
 
 
+def saved_selection(installation, env):
+    # The Keychain helper can append a runtime overlay. Remap only the operator's saved files.
+    old, new = str(installation['old_bundle']), env['OYA_BUNDLE_DIR']
+    updates = {'OYA_BUNDLE_DIR': new, 'OYA_NODE_IMAGE': env['OYA_NODE_IMAGE'],
+               'COMPOSE_FILE': ':'.join(remap(path, old, new) for path in installation['files'])}
+    return replace_exports(installation['raw'], installation['assignments'], updates)
+
+
 def apply_upgrade(installation, args, release, old_model, new_model, new_env, keychain, fingerprints, config_digest, journal):
     old_env, service = installation['env'], installation['service']
     mutation = False
@@ -935,11 +943,7 @@ def apply_upgrade(installation, args, release, old_model, new_model, new_env, ke
         if args.role == 'inbox':
             backup_database(journal, old_env)
         ensure_unchanged(fingerprints)
-        replacements = {key: new_env[key] for key in ('OYA_BUNDLE_DIR', 'OYA_NODE_IMAGE', 'COMPOSE_FILE')}
-        # Saved COMPOSE_FILE preserves only the old saved file list. The helper's
-        # ephemeral Keychain overlay stays selected in memory, not persisted.
-        replacements['COMPOSE_FILE'] = ':'.join(remap(p, str(installation['old_bundle']), release['bundle']) for p in installation['files'])
-        updated = replace_exports(installation['raw'], installation['assignments'], replacements)
+        updated = saved_selection(installation, new_env)
         journal.save('saving-environment')
         atomic(installation['path'], updated)
         fingerprints[str(installation['path'])] = sha(updated)
@@ -1003,9 +1007,8 @@ def stage_migration(installation, role, keychain, mode, expected, model, env, jo
         require(new['ipfs'].get('command') == ['daemon', '--offline', '--migrate=true'] and
                 not new['ipfs'].get('ports'), 'Require offline worker Kubo without published ports.')
     require(regular(installation['path']) == installation['raw'], 'Saved selection changed. Stage again.')
-    updates = {name: env[name] for name in ('OYA_BUNDLE_DIR', 'OYA_NODE_IMAGE', 'COMPOSE_FILE')}
     atomic(journal.path / 'previous.env', installation['raw'])
-    atomic(journal.path / 'candidate.env', replace_exports(installation['raw'], installation['assignments'], updates))
+    atomic(journal.path / 'candidate.env', saved_selection(installation, env))
     sync_tree(journal.path)
     journal.complete('staged')
     print('Review previous.env and candidate.env in ' + str(journal.path))

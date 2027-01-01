@@ -12,16 +12,23 @@ Keep historical messages available when the home worker goes offline. An operato
 - [x] 2027-01-01 20:50Z: Exercised export, staged import and offline verification on two disposable Kubo versions.
 - [x] 2027-01-01 20:53Z: Staged both role selections using the 0.7.0 Compose files and the proposed stack.
 - [x] 2027-01-01 20:56Z: Bundled the helper, documented the handoff and reran the full suite with Docker enabled.
+- [x] 2027-01-01 21:11Z: Reproduced the Keychain staging failure, corrected the saved selection and checked both worker configurations with Docker Compose.
 
 ## Surprises & Discoveries
+
+Staging saved the temporary Keychain overlay. In a fresh shell Compose then required `OYA_WORKER_SECRET_FILE` even for a Kubo-only operation. The regression failed both with and without the node key managed by Keychain.
 
 The image upgrade checks the entire Compose model. The worker changes its network settings and the inbox adds a new store. The ordinary preview correctly refuses the change. `stage-migration` uses the release verifier but writes candidate files for manual cutover rather than changing the active selection. A completed job does not automatically populate that store.
 
 ## Decision Log
 
+2027-01-01, Gardener: Share `saved_selection` between staging and apply. Remap the operator’s original files in order. The Keychain helper adds its overlay only at runtime.
+
 2027-01-01, Gardener: Keep the topology change operator-reviewed. Move approved bytes, not the home identity or all local pins. Verify retained history independently of the job queue (see [Q022](../docs/gardener-dialogue.md#q022)).
 
 ## Outcomes & Retrospective
+
+After the fix, both staged worker configurations rendered with the real Compose files and no helper variables. Adding the transient overlay back reproduced the failure. The Keychain tests use a simulated worker and do not read real credentials.
 
 On the branch based on `2829d56e`, all 862 production tests passed with the Docker transfer drill enabled. A separate Compose rendering check compared the worker and HTTPS inbox with bundled PostgreSQL at release commit `254ceac6` against the new files. Both staged selections rendered the intended services and left the originals intact. These checks cover the parts separately. Rehearse a complete two-host upgrade with published artifacts and a disposable queue before a live cutover.
 
