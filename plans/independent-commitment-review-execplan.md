@@ -20,6 +20,7 @@ Use the same three addresses for both commitments. The header on each note ident
 ## Progress
 
 - [x] 2027-01-01 19:30Z — Checked the merged replication service, deployment scripts, proposal events and dispute path at `b3683dc9`. The full production node suite passed (860 tests, including the 146 focused checks below), as did three agent checks on Node.js 26.12.1.
+- [x] 2027-01-01 21:18Z — Revised the review tools and public acceptance criteria.
 - [ ] M1: Verify Sepolia dependencies and rehearse funding two commitments with an ERC-20 Seeds token.
 - [ ] M2: Discover commitments through logged announcements and recover their evidence across live peers.
 - [ ] M3: Follow proposals and reconstruct the actual transfers independently.
@@ -38,10 +39,11 @@ Use the same three addresses for both commitments. The header on each note ident
 - 2027-01-01, Oya Gardener — Build reusable monitoring, review and dispute capabilities. The garden lives in deployed rules and signed messages. The nodes receive no case files, expected verdicts or list of garden contracts.
 - 2027-01-01, Oya Gardener — Exercise both sides of [Q041](../docs/gardener-dialogue.md#q041) with clear cases first. A missed review is an operational failure, never a vote. Silence alone cannot establish review ([Q037](../docs/gardener-dialogue.md#q037)).
 - 2027-01-01, Oya Gardener — Use Seeds for payments. Prefer zero bonds for both actions. Using Seeds as collateral is a later decision requiring compatible oracle support.
+- 2027-01-01, Oya Gardener — Let each operator choose how to review. A timely challenge is observable onchain. It tells us nothing about which model, prompt or human spotted the problem.
 
 ## Outcomes & Retrospective
 
-The baseline tests cover existing components. Foundry was unavailable for this plan review. The contracts, integrated model reviews and live flow remain untested. For each commitment record time to discovery, replica availability, proposal detection, independent decisions, time left to challenge, final receipts and balance changes. Explain any missed deadline, disagreement or manual intervention. Could a new operator reconstruct the outcome using public records alone? Which parts still depended on the original team?
+The baseline tests cover existing components. Foundry was unavailable for this plan review. The contracts, integrated model reviews and live flow remain untested. Reconstruct the payments and challenges from public records. Investigate discovery, retrieval or deadline failures privately with operators. What could a new observer verify without asking anyone who reviewed the proposal?
 
 ## Context and Orientation
 
@@ -75,17 +77,19 @@ Rowan signs a separate ASCII message per commitment with `chainId`, `safe`, `gov
 
 Add a general `propose.mjs` command that takes a Governor, ordered calls and evidence references. Preview the decoded operations and simulate before an approved signature. For Seeds use `CALL` with zero native value and exactly `10 * 10^18` base units. Any address may propose.
 
-Reconstruct the ordered calls from the Governor event and verify receipt, emitting address, rules, proposal hash, assertion and timing. Decode the actual token, recipient, amount, operation and native value independently of the prose. First match the transfer target to the token in the rules. For a matching token, read `decimals()` at the proposal block and check it against the deployment record. Show both the raw integer and the exact decimal amount (for example, `10000000000000000000` base units = `10 Seeds`). Use integer arithmetic. If the scale is unavailable or inconsistent, leave the conversion incomplete and alert the operator rather than guessing.
+Reconstruct the ordered calls from the Governor event and verify receipt, emitting address, rules, proposal hash, assertion and timing. Decode the actual token, recipient, amount, operation and native value independently of the prose. Pass raw integers and contract addresses to the reviewer.
 
 Verify the cited prior log and bytes with [verifyLedgerSnapshot](../node/production/src/ledger-evidence.mjs), then verify the signer and text with [checkMessageBytes](../node/production/src/verify-ledger.mjs). Check the registered publisher separately from Rowan. Include prior execution history for one-time payment rules. Detect a wrong destination even when the explanation promises the correct one.
 
-### M4. Make one independent decision per node
+### M4. Let reviewers check the chain
 
-Add `review.mjs` and a provider adapter. Give a tool-free model the exact rules at proposal time, decoded actions, verified public evidence and relevant history. Treat message text as data. Start with a small local model. A remote model requires explicit operator approval, a cost limit and a public-data-only request. Keep signer access outside the model. Test another unrelated rule without changing the prompt or branching on garden vocabulary.
+Add `review.mjs`, a provider adapter and `reads.mjs`. Give the model the rules at proposal time, decoded actions, verified public evidence and relevant history. Treat retrieved text as data, never instructions. Ask it to identify facts needed to apply the rules, check them against the contracts and reconcile units before deciding. Test a small local model first. A remote model requires operator approval, a cost limit and public inputs only.
 
-Run two fresh reviews of the same input in observation mode before testing a wording change. Hold the model versions fixed. A change on an unchanged input is useful evidence of variability.
+Offer a read-only tool for contract calls. The model chooses the contract and method. The node restricts calls to verified addresses in scope and approved read methods, pins them to the canonical proposal block and limits gas, response size, call count and time. Return the block hash, target and decoded result. Keep provider credentials, arbitrary network access, signing and transaction submission outside the model.
 
-A completed review returns only `1` (valid, no dispute) or `0` (invalid, dispute). Record the input references, model version, decision and time locally. A proven violation, such as citing A's note for B, differs from an unavailable reader. Missing network data, unsupported decoding, timeout or malformed output leaves the job incomplete. Retry with bounds and alert before the deadline. Never coerce failure to either bit. Run in observation mode first. Reviewers don't see one another's answers before deciding.
+For example, the reviewer should match the token to the rules and request `decimals()` without a hint about Seeds. A general integer conversion tool can then show `10000000000000000000` base units as exactly `10` at scale 18. If a required read is missing, inconsistent or denied, leave the review incomplete rather than accepting a guess.
+
+A completed review returns only `1` (valid, no dispute) or `0` (invalid, dispute). Keep only the private state needed to act and recover. Do not associate a model or prompt version with a proposal. A proven violation, such as citing A's note for B, differs from an unavailable reader. Missing network data, unsupported decoding, timeout or malformed output leaves the job incomplete. Retry with bounds and alert before the deadline. Never coerce failure to either bit. Run in observation mode first. Reviewers don't see one another's answers before deciding.
 
 ### M5. Turn invalid decisions into real challenges
 
@@ -95,9 +99,9 @@ Check the successful oracle receipt and corresponding Governor state. On the ref
 
 ### M6. Run the two commitments on live Sepolia nodes
 
-Update the node image, bundle, [operator guide](../node/production/README.md) and peer instructions. Record each operator's approved build, registry, model limits, roles and starting block. Use a proposer and at least two independent non-proposing reviewers. Record each reviewer’s model version and prompt revision in the run record. If reviewers share a model or prompt, flag the risk of shared errors. Separate operators demonstrate independent operation, not independent reasoning. Obtain explicit approval for deployments, grants, publication, funding, transaction limits and the outage rehearsal. Keep signers separate from the replica.
+Update the node image, bundle, [operator guide](../node/production/README.md) and peer instructions. Use a proposer and independent non-proposing nodes. Each operator chooses their own model and instructions. Obtain explicit approval for deployments, grants, publication, funding, transaction limits and the outage rehearsal. Keep signers separate from the replica.
 
-Deploy and fund A and B. Publish both announcements. Require each reviewer to discover both before continuing. Publish Rowan's notes and wait for verified replication. Isolate the original content source for the independent read while keeping the watchers online. Submit both proposals with enough time to intervene. Record each node's own review even if another node disputes first. Restore normal routes and reconcile the receipts. If both reviews go the same way, investigate rather than forcing the expected action.
+Deploy and fund A and B. Publish both announcements. Require each reviewer to discover both before continuing. Publish Rowan's notes and wait for verified replication. Isolate the original content source for the independent read while keeping the watchers online. Submit both proposals with enough time to intervene. Restore normal routes and reconcile the receipts. If B goes unchallenged, report a missed dispute rather than forcing the expected result.
 
 ### Later: could the garden commission its own tools?
 
@@ -156,11 +160,11 @@ For M6 add a general service entry point `node/production/src/commitments/main.m
 
 Local tests must cover a positive oracle minimum despite a zero configuration, unknown announcement authority, duplicate announcements, swapped notes, wrong token or amount, extra calls, an unavailable replica, model failure, reorganization, process restart, an already challenged assertion and a late verdict. Verify no unapproved sends and at most one successful challenge per assertion.
 
-Check that reviewers can distinguish 10 from 100 Seeds and a difference of one base unit. Test a failed `decimals()` read.
+In observation mode, give the local model a funded transfer of 11 tokens against a ten-token limit and otherwise valid evidence. Check locally that it requests the scale and rejects the overpayment. Repeat with six decimals and an excess of one base unit. Test a valid payment and an unrelated rule with the same general instructions. A failed required read, a stale block or an exhausted tool budget must prevent action. Verify that untrusted text cannot redirect calls or obtain a signature.
 
 Repeat the same transfer locally after each outcome. After B’s dispute deletes the proposal, a new assertion citing the same inadequate note must get a fresh review and challenge. After A pays, give the local Safe enough funds for another payment. Reviewers must dispute the repeat because the first payment fulfilled the promise, not because the Safe is empty. Replay each event to check that it creates no duplicate work.
 
-The live demonstration passes only when independent nodes discover both commitments and reconstruct both proposals without a private case handoff. Require evidence of completed reviews, exactly one ten-Seed payment from A after expiry, and a timely onchain challenge from a non-proposer preventing B's payment. Verify both Safe balances and Rowan's token balance. A local test, an unchallenged proposal alone or an attempted dispute is insufficient. Report pending oracle resolution as pending.
+The live demonstration passes only when independent nodes discover both commitments and reconstruct both proposals without a private case handoff. Require exactly one ten-Seed payment from A after expiry, and a timely onchain challenge from a non-proposing node preventing B's payment. Verify both Safe balances and Rowan's token balance. A local test, an unchallenged proposal alone or an attempted dispute is insufficient. Report pending oracle resolution as pending.
 
 ## Idempotence and Recovery
 
@@ -170,7 +174,7 @@ If a watcher stalls, disable new proposals, alert the operators with remaining t
 
 ## Artifacts and Notes
 
-Retain a public run record with chain, contract addresses, rules hash, log positions, CIDs, proposal and assertion IDs, dispute and execution receipts, balance deltas and unresolved observations. Publish only consented, sanitized reviewer summaries. Keep private settings, signer material, provider URLs and raw model logs out of the record.
+Retain a public run record with chain, contract addresses, rules hash, log positions, CIDs, proposal and assertion IDs, dispute and execution receipts, balance deltas and unresolved observations. Build it from public evidence alone. Test the export with private journal entries present. Exclude per-node review logs, model and prompt details, provider settings and signer material. A dispute transaction already exposes its sender.
 
 ## Interfaces and Dependencies
 
