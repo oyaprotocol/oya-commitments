@@ -15,7 +15,11 @@ Keep historical messages available when the home worker goes offline. An operato
 - [x] 2027-01-01 21:11Z: Reproduced the Keychain staging failure, corrected the saved selection and checked both worker configurations with Docker Compose.
 - [x] 2027-01-01 21:23Z: Reproduced sender rejection, exercised staging and shutdown, and checked the temporary proxy routes.
 
+- [x] 2027-01-01 21:51Z: Reproduced the sender validation failure using the rendered journal mount. Added a Compose capability check and moved sender startup after intake verification.
+
 ## Surprises & Discoveries
+
+Compose 2.39.4 renders the official journal with `bind: {}`. Compose 5.6.1 preserves explicit false. The regression uses the former output and rejects explicit true, a missing directory and a symlink.
 
 Staging saved the temporary Keychain overlay. In a fresh shell Compose then required `OYA_WORKER_SECRET_FILE` even for a Kubo-only operation. The regression failed both with and without the node key managed by Keychain.
 
@@ -28,6 +32,8 @@ The image upgrade checks the entire Compose model. The worker changes its networ
 2027-01-01, Gardener: Keep the topology change operator-reviewed. Move approved bytes, not the home identity or all local pins. Verify retained history independently of the job queue (see [Q022](../docs/gardener-dialogue.md#q022)).
 
 2027-01-01, Gardener: Allow only the official sender journal as a writable bind during staging and quiesce. Keep submissions gated through proxy recreation and rehearse startup schema changes on a restored copy before switching.
+
+2027-01-01, Gardener: Check for `config --no-env-resolution` before quiescing rather than assume support by version. Reopen and verify intake before automatic signals because status polling cannot recover a rejected submission.
 
 ## Outcomes & Retrospective
 

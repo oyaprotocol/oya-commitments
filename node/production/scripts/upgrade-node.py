@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Upgrade one existing released inbox or worker, without replacing its state.
 
-Python 3.9+ standard library, Docker Compose 2.30+, Linux/macOS. Run from a trusted
+Python 3.9+ standard library, Docker Compose 2.30+ with config --no-env-resolution, Linux/macOS. Run from a trusted
 checkout or bundle. Preview downloads public verification data into a private,
 automatically removed temporary directory; it never pulls or stops containers,
 writes saved settings, or accesses Keychain. Apply retains public release assets
@@ -591,7 +591,9 @@ def validate_model(model, installation, role, keychain):
         journal = installation['directory'] / 'mycelium'
         bind = mounts.get('/var/lib/oya/mycelium', {})
         require(bind.get('type') == 'bind' and bind.get('source') == str(journal)
-                and not bind.get('read_only') and bind.get('bind', {}).get('create_host_path') is False
+                and not bind.get('read_only') and isinstance(bind.get('bind'), dict)
+                # Compose 2.39.4 renders create_host_path: false as an empty bind object.
+                and bind['bind'].get('create_host_path', False) is False
                 and not journal.is_symlink() and journal.is_dir(), 'Expected the original writable Mycelium journal directory.')
         evidence = mounts.get('/run/secrets/mycelium-evidence.json', {})
         require(evidence.get('type') == 'bind' and evidence.get('source') == str(installation['directory'] / 'mycelium-evidence.json'),
@@ -1039,6 +1041,8 @@ def stage_migration(installation, role, keychain, mode, expected, model, env, jo
 
 def run(args):
     installation = load_installation(args)
+    require(b'--no-env-resolution' in compose(installation['env'], 'config', '--help').split(),
+            'Upgrade Docker Compose: config must support --no-env-resolution.')
     journal = None
     if args.action != 'preview':
         journal = Journal(installation['directory'], args.role, args.release)

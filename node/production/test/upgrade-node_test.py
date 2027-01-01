@@ -102,6 +102,7 @@ if a[:2]==['image','inspect']:
  finish([{'Id':s['config_digest'],'RepoDigests':[s['new_image']],'Os':'linux','Architecture':s.get('image_arch','amd64'),'Config':{'Labels':s['labels']}}])
 if a[0]=='pull':finish()
 if a[:2]==['compose','config']:
+ if '--help' in a:finish(s.get('config_help', '--no-env-resolution'))
  if '--quiet' in a:finish()
  finish(model())
 if a[:2]==['compose','ps']:
@@ -315,9 +316,22 @@ class Fixture(unittest.TestCase):
                     self.run_upgrade('apply', workers_stopped=role == 'inbox', inbox_ready=RELEASE if role == 'worker' else None)
                 self.assertEqual(self.mutations(), [])
 
+    def test_incompatible_compose_stops_before_quiesce(self):
+        self.configure('worker')
+        self.state['config_help'] = 'Usage: docker compose config --format'
+        self.save_state()
+        with self.assertRaisesRegex(upgrade.UpgradeError, '--no-env-resolution'):
+            self.run_upgrade('quiesce')
+        self.assertEqual(self.mutations(), [])
+
     def test_sender_stages_and_quiesces_with_original_journal(self):
         self.configure('worker', mycelium=True)
         journal = self.private / 'mycelium'
+        # Compose v2.39.4 config --no-env-resolution --format json, worker + official overlay.
+        volumes = self.state['model']['services']['node']['volumes']
+        mount = next(v for v in volumes if v['target'] == '/var/lib/oya/mycelium')
+        mount.update({'type': 'bind', 'source': str(journal), 'target': '/var/lib/oya/mycelium', 'bind': {}})
+        self.save_state()
         self.put(journal / 'marker', 'retain')
         self.original_render = upgrade.render
         with patch.object(upgrade, 'render', self.migration_model):
@@ -330,7 +344,15 @@ class Fixture(unittest.TestCase):
         self.run_upgrade('quiesce')
         self.assertFalse(self.read_state()['containers']['node']['State']['Running'])
         self.assertEqual((journal / 'marker').read_text(), 'retain')
+        mount['bind']['create_host_path'] = True
+        self.save_state()
+        with self.assertRaisesRegex(upgrade.UpgradeError, 'journal'):
+            self.run_upgrade('stage-migration')
+        mount['bind'].clear()
+        self.save_state()
         journal.rename(self.private / 'other')
+        with self.assertRaisesRegex(upgrade.UpgradeError, 'journal'):
+            self.run_upgrade('stage-migration')
         journal.symlink_to(self.private / 'other')
         with self.assertRaisesRegex(upgrade.UpgradeError, 'journal'):
             self.run_upgrade('stage-migration')
