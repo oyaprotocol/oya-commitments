@@ -11,6 +11,7 @@ A Mycelium sender asks other nodes to publish signed messages. After a receiver 
 - [x] 2027-01-02 01:22Z. Verified remote publication, authentication, failure handling and isolation. Updated installation, upgrade and recovery guidance.
 - [x] 2027-01-02 01:32Z. Strengthened input validation and the fixture checks.
 - [x] 2027-01-02 01:33Z. Repeated the full production and Docker inbox suites successfully. The next operational check is a remote CID after both hosts receive the updated image.
+- [x] 2027-01-02 02:15Z. Reproduced the supervised session setup failure in the separate PostgreSQL suite. Passed the scoped credential to the session and verified both automatic reader configurations, custom reader recovery and unchanged approval behavior. All 84 inbox tests and 888 production tests passed.
 
 ## Surprises & Discoveries
 
@@ -18,11 +19,15 @@ The existing HTTPS proxy forwards the worker path to the inbox. The inbox alread
 
 An explicit loopback URL can still point at an offline daemon. Requiring operators to remove that setting would leave existing senders on the failing path.
 
+The supervised publisher in `src/mycelium/session.mjs` prepares its own reader outside ordinary worker startup. Missing authorization stopped it before recovery. The PostgreSQL inspection fixture also depended on an explicit loopback service to simulate damaged blocks.
+
 ## Decision Log
 
 2027-01-02, Codex. Use a separate queue-scoped read credential derived in memory on each host from the existing random worker secret. This works with Keychain startup and rotates with that secret. Only the worker's own trusted inbox receives it. Use a fixed raw block read with a size limit and deadline. Keep all verification on the worker.
 
 2027-01-02, Codex. Select the hosted reader on designated Sepolia deployments when the private evidence file omits the IPFS URL or names a bare unauthenticated HTTP loopback origin. Preserve custom HTTPS, path and authenticated readers. Support explicit opt-out for local proxies and an independent inbox enable switch. No private files are rewritten.
+
+2027-01-02, Codex. Derive the same target-scoped read authorization at supervised session setup. Keep the supervisor's spending decision separate. Exercise the real reader against only the bytes published to the test inbox and compare pending report inspection through both readers.
 
 ## Outcomes & Retrospective
 
@@ -41,6 +46,8 @@ First implement a single authenticated POST accepting one canonical raw CID. Reb
 From the repository root use Node 24 and run `npm --prefix node/production ci --ignore-scripts --no-audit --no-fund` for a clean install. Run `node --test node/production/test/hosted-evidence.test.mjs node/production/test/mycelium-worker.test.mjs` and `npm --prefix node/production test`. Expect zero failures. Run `git diff --check` and inspect the complete change.
 
 With Docker and Foundry available, run `forge build --root contracts` from the repository root to produce the Ledger artifact, then `npm --prefix node/production run test:inbox:docker`. The isolated project tests HTTPS against a real hosted Kubo after restart and garbage collection. The offline home daemon lacks the test block. The worker command must report a verified hosted read.
+
+Also run `npm --prefix node/production run test:inbox` from the repository root with Docker available. The PostgreSQL suite launches the supervised publisher and a separate read-only inspector. Expect one hosted read for each successful session, no ordinary job claims and identical recovered report evidence with either reader.
 
 ## Validation and Acceptance
 

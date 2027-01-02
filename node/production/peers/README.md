@@ -290,7 +290,9 @@ Use matching inbox and worker images. The hosted Ledger inbox automatically enab
 
 The worker selects hosted reads when `ipfsUrl` is omitted or is a bare unauthenticated HTTP loopback origin such as `http://127.0.0.1:5001`. This moves existing local proxies to hosted reads on restart without rewriting the file. To keep a custom loopback reader set `"useHostedIpfs": false` alongside its URL. HTTPS, a custom path or `ipfsAuthorization` selects a custom reader automatically. That reader must accept `POST /api/v0/cat?arg=CID`. Supply its own read credential if needed. Keep worker credentials out of custom readers. HTTP is allowed only on loopback in the worker's network namespace.
 
-Set `CID` to a known public raw message CID from a trusted Ledger record. With the saved worker project loaded, run this check in the running Mycelium container. For a Keychain-managed worker use `docker exec` with the verified worker container ID in place of `docker compose exec -T node`. Keep the usual Keychain lifecycle.
+After upgrading both hosts, choose a public raw message CID logged by another node. To test fetching from peers, first set `CID` on the inbox host and run `docker compose exec -T publication ipfs --offline block get -- "$CID" >/dev/null` in its saved project. If it succeeds, the hosted peer already has a copy. Choose another CID. Look for `block was not found locally (offline)` with the expected CID before testing retrieval. Investigate other errors separately. Never remove a block to force this test.
+
+Set the same `CID` on the worker host. With the saved worker project loaded, run this check in the running Mycelium container. For a Keychain-managed worker use `docker exec` with the verified worker container ID in place of `docker compose exec -T node`. Keep the usual Keychain lifecycle.
 
 ```sh
 docker compose exec -T node node /app/src/inbox/worker.mjs --check-mycelium-evidence \
@@ -298,7 +300,7 @@ docker compose exec -T node node /app/src/inbox/worker.mjs --check-mycelium-evid
   /run/secrets/mycelium-evidence.json "${CID:?Set a known raw message CID}"
 ```
 
-Expect exit 0, `status: verified`, the supplied CID and `reader: hosted` (or `custom` for an override). The check hashes the downloaded bytes without signing, posting a job or touching the day journal. It tests availability through the selected reader. Daily verification also checks the receipt, Ledger caller and exact signed message. Check the next UTC report for the corresponding validated transaction. A missing receipt, unreachable provider or rejected job can still prevent verification. Historical reports stay frozen.
+Expect exit 0, `status: verified`, the supplied CID and `reader: hosted` (or `custom` for an override). The check hashes the downloaded bytes without signing, posting a job or touching the day journal. It tests availability through the selected reader. Any provider may have served the block, including another replica. Daily verification also checks the receipt, Ledger caller and exact signed message. Check the next UTC report for the corresponding validated transaction. A missing receipt, unreachable provider or rejected job can still prevent verification. Historical reports stay frozen.
 
 ## Fetch the updated list
 

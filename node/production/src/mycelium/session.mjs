@@ -1,6 +1,7 @@
 // Private, one-cycle entry. Only a supervisor with independent, exclusive signer history may supply spend().
 import { randomUUID } from 'node:crypto';
 import { inboxUrl, token } from '../inbox/config.mjs';
+import { evidenceAuthorization } from '../inbox/evidence.mjs';
 import { createInboxClient } from '../inbox/http.mjs';
 import { validateInspection } from '../inbox/inspection.mjs';
 import { digest, executionIdentity, validId } from '../inbox/protocol.mjs';
@@ -16,8 +17,10 @@ export async function runReportSession({ config, worker, workerToken, directory,
     if (typeof spend !== 'function') stop();
     const bounded = AbortSignal.timeout(120000);
     signal = signal ? AbortSignal.any([signal, bounded]) : bounded;
-    const { settings } = await designatedWorkerSettings({ config, worker, signer, directory, evidenceFile });
-    const origin = inboxUrl(worker.url), target = workerTarget(worker), api = createInboxClient(origin, token(workerToken));
+    const origin = inboxUrl(worker.url), target = workerTarget(worker);
+    const { settings } = await designatedWorkerSettings({ config, worker, signer, directory, evidenceFile,
+        readerAuthorization: evidenceAuthorization(workerToken, target) });
+    const api = createInboxClient(origin, token(workerToken));
     const execution = executionIdentity(config, signer.address), { nodeAddress, chainId, ledgerContract } = execution;
     const journal = openDayJournal(directory, { sender: nodeAddress, chainId, ledgerContract }, { reportAccess: 'publish' });
     try {

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { encodeLedgerCall } from '@oyaprotocol/ethereum';
 import { processWork } from '../src/inbox/processor.mjs';
+import { evidenceAuthorization, evidencePath } from '../src/inbox/evidence.mjs';
 import { runOne } from '../src/inbox/worker.mjs';
 import { verifyLedgerSnapshot } from '../src/ledger-evidence.mjs';
 import { SEPOLIA_DEFAULTS } from '../src/defaults.mjs';
@@ -112,11 +113,17 @@ async function installation(t, harness, options) {
         const status = await closed.finally(() => clearTimeout(timeout));
         assert.ifError(handlerError);
         assert.ok(!output.includes(s.f.reporter.privateKey) && !output.includes(s.service.workerToken));
+        assert.ok(!output.includes(evidenceAuthorization(s.service.workerToken, target)));
         const seen = { signs: calls.filter(op => op === 'sign').length, claims: routes.filter(p => p.endsWith('/claim') || p.endsWith('/claim-job')).length,
             broadcasts: s.f.broadcasts.length - before, attempts: (await s.store.status(s.job)).attempts };
         t.diagnostic(JSON.stringify({ label, status, calls, traffic: s.traffic, routes, ...seen }));
         assert.deepEqual(status, ['lost', 'signature reply lost'].includes(ackFault) ? [null, 'SIGKILL'] : [exit, null], label);
         const allowed = [...readRoutes, ...['publish', 'reserve', 'checkpoint', 'complete'].map(action => '/v1/worker/report/' + action)];
+        if (active) {
+            const read = evidencePath + '/api/v0/cat?arg=' + active.cid;
+            allowed.push(read);
+            if (exit === 0) assert.equal(routes.filter(path => path === read).length, 1, label);
+        }
         assert.ok(routes.every(path => allowed.includes(path))); assert.deepEqual(seen, { signs, claims: 0, broadcasts, attempts }, label);
         if (!signs) assert.deepEqual([...s.traffic, ...routes.filter(path => !readRoutes.includes(path))], []);
         return calls;
@@ -125,6 +132,13 @@ async function installation(t, harness, options) {
 }
 
 export async function reportSessionCases(t, harness) {
+    await t.test('a supervised report verifies through the hosted inbox with only the read RPC configured', async t => {
+        const s = await installation(t, harness);
+        await json(join(s.root, 'evidence.json'), { rpcUrl: s.f.config.ipfs.url + '/rpc' });
+        s.issue();
+        assert.deepEqual(await s.launch('hosted report read', { exit: 0, signs: 1, broadcasts: 1 }), ['spend', 'sign']);
+        assert.equal((await s.report()).completed, true);
+    });
     for (const legacy of [false, true]) await t.test(`changed queue stops before approval (legacy=${legacy})`, async t => {
         const s = await installation(t, harness, { legacy });
         s.issue();
