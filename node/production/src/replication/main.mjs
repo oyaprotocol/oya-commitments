@@ -62,6 +62,7 @@ async function main(command, ...args) {
         const snapshot = { running, error: fault ? failure : null, observedAt: Date.now(), peers,
             startBlock, finalized, scanned: nextBlock === startBlock ? null : nextBlock - 1,
             scan: page.status, reason: page.reason ?? null, events, maxEvents, maxPinnedBytes, retention: store.retentionStatus() };
+        if (page.transactionBlockConflict) snapshot.transactionBlockConflict = page.transactionBlockConflict;
         const temp = `${path}.${randomUUID()}`;
         writeFileSync(temp, JSON.stringify(snapshot), { mode: 0o600, flag: 'wx' });
         renameSync(temp, path);

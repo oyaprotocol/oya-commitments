@@ -9,6 +9,7 @@ import { json } from 'node:stream/consumers';
 import { test } from 'node:test';
 import { base58btc } from 'multiformats/bases/base58';
 import { SEPOLIA_DEFAULTS } from '../src/defaults.mjs';
+import { topic } from '../src/ledger-log-positions.mjs';
 import { openReplicationStore } from '../src/replication/store.mjs';
 import directory from '../peers/testnet-directory.json' with { type: 'json' };
 
@@ -30,7 +31,7 @@ async function fixture(t) {
         f.calls.push(method);
         if (f.scan) return f.scan();
         const number = params[0] === 'finalized' ? f.head ?? '0x2' : params[0];
-        const results = { eth_chainId: '0xaa36a7', eth_getLogs: [],
+        const results = { eth_chainId: '0xaa36a7', eth_getLogs: f.logs ?? [],
             eth_getBlockByNumber: { number, hash: '0x' + '11'.repeat(32) } };
         res.end(JSON.stringify({ id, jsonrpc: '2.0', result: results[method] }));
     });
@@ -127,4 +128,24 @@ test('the replica refuses shared settings and a status link to the settings file
     symlinkSync(f.config, f.path);
     await f.run('status', 1);
     assert.deepEqual(f.calls, []);
+});
+
+test('after the replica stops, status identifies the transaction reported at two heights', async t => {
+    const f = await fixture(t);
+    await f.run('init');
+    const transactionHash = '0x' + 'ab'.repeat(32);
+    f.head = '0x6';
+    f.logs = ['0x5', '0x3'].map(blockNumber => ({
+        blockNumber, blockHash: '0x' + blockNumber.slice(2).repeat(64), transactionHash,
+        address: SEPOLIA_DEFAULTS.ledgerContract, topics: [topic], logIndex: '0x0',
+    }));
+    await f.run('once', 1);
+    const stopped = await f.run('status');
+    assert.partialDeepStrictEqual(stopped, { running: false, error: 'replica_stopped',
+        reason: 'transaction_block_conflict', events: 0, scanned: null });
+    assert.deepEqual(stopped.transactionBlockConflict, { transactionHash, firstBlock: 3, secondBlock: 5 });
+
+    f.logs = [];
+    assert.equal((await f.run('once')).scan, 'caught_up');
+    assert.equal(Object.hasOwn(await f.run('status'), 'transactionBlockConflict'), false);
 });
