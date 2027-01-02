@@ -89,7 +89,7 @@ if (await isMain(import.meta)) {
         } else if (process.argv[2] === 'verify-files' && error?.message !== usage) {
             const role = error?.retrievalFile;
             console.error(['receipt', 'content'].includes(role)
-                ? `Retrieval attestation failed. Could not read the ${role} file.`
+                ? `Retrieval attestation failed. Could not read the ${role} file. Check its path and use a regular file of at most ${role === 'receipt' ? MAX_RECEIPT_BYTES : MAX_CONTENT_BYTES} bytes.`
                 : 'Retrieval attestation failed. Check both files, the expected CID and the node address.');
             process.exitCode = 1;
         } else {
