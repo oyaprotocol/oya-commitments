@@ -268,7 +268,10 @@ networks:
                 ipfs config Routing.Type none
                 ipfs daemon >/dev/null &
                 for i in $(seq 1 50); do ipfs --api=/ip4/127.0.0.1/tcp/5001 id >/dev/null 2>&1 && break; sleep 0.2; done
-                ipfs --timeout=15s swarm connect /dns4/publication/tcp/4001/p2p/${peer} >/dev/null
+                host=/dns4/publication/tcp/4001/p2p/${peer}
+                ipfs --timeout=15s swarm peering add "$host" >/dev/null
+                ipfs swarm peering ls | grep -Fxq '${peer}'
+                ipfs --timeout=15s swarm connect "$host" >/dev/null
                 ipfs --timeout=12s block get ${cid} > /tmp/report
                 if ipfs --timeout=4s block get ${control} >/dev/null 2>/tmp/miss; then exit 1; fi
                 grep -q 'context deadline exceeded' /tmp/miss

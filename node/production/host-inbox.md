@@ -174,10 +174,11 @@ Require exit 0 and the confirmation for your CID. On failure, check the Compose 
 
 To test public access separately, run `docker compose exec -T publication ipfs id` on the host. Copy its public TCP 4001 multiaddress, including `/p2p/` and the peer ID.
 
-1. On another network, use a disposable machine with a fresh Kubo repository. Allow outbound traffic only to that IP and TCP port, plus loopback. A default reader might fetch another replica instead.
+1. On another network, use a disposable machine with a fresh Kubo repository. To match the reader in the inbox Docker test, check that `ipfs version --number` prints `0.43.2`. Allow outbound traffic only to that IP and TCP port, plus loopback. A default reader might fetch another replica instead.
 2. Run `ipfs init --empty-repo --profile=test,announce-off`, then `ipfs config Routing.Type none` and `ipfs daemon`. In another shell on that machine, check that `ipfs swarm peers` is empty.
-3. Set `HOST_ADDR` to the copied multiaddress and `OYA_MESSAGE_CID` to the job’s CID. Run `ipfs swarm connect "$HOST_ADDR"`. Check that `ipfs swarm peers` lists only the hosted peer at that address.
-4. In an empty directory, run `ipfs --timeout=12s block get "$OYA_MESSAGE_CID" > hosted.block`. Require a successful exit and compare the bytes with the original signed envelope. If the address is missing or retrieval fails, check port forwarding, firewall rules and Kubo announcements before relying on the hosted copy.
+3. Set `HOST_ADDR` to the copied multiaddress and `OYA_MESSAGE_CID` to the job’s CID. On the disposable reader, run `ipfs swarm peering add "$HOST_ADDR"` and check that `ipfs swarm peering ls` lists the hosted peer ID. The first read can time out even after a successful connection. In the tested release, Bitswap broadcasts block requests to explicitly peered nodes by default.
+4. Run `ipfs swarm connect "$HOST_ADDR"`. Check that `ipfs swarm peers` lists only the hosted peer at that address.
+5. In an empty directory, run `ipfs --timeout=12s block get "$OYA_MESSAGE_CID" > hosted.block`. Require a successful exit and compare the bytes with the original signed envelope. If the address is missing or retrieval fails, check port forwarding, firewall rules and Kubo announcements before relying on the hosted copy.
 
 ## Retention, recovery, and migration
 
