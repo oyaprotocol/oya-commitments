@@ -128,6 +128,8 @@ db.close();
 JS
 ```
 
+If SQLite reports `unable to open database file`, check who owns the mounted directory and `replica.sqlite` inside the container. For a non-root owner other than `node`, add `--user UID:GID` before the image name using that owner’s numeric IDs. Keep the private permissions intact.
+
 Require exit 0. The number of JSON lines must match `retention.counts.conflict` in the status snapshot from that stop. Match each `transactionHash` and `logIndex` to a trusted Ledger record and confirm its CID.
 
 A non-null `reservedBytes` marks the event holding the reservation. On an isolated copy of the Kubo repository, check every distinct CID, including those without a reservation. Verify a direct or recursive pin and compare the offline block’s SHA-256 with the digest in the CID.
