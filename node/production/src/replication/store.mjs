@@ -8,6 +8,13 @@ import { scanPage, ScanPause } from './scan.mjs';
 import { createReplica } from './replicate.mjs';
 import { retention, upgradeRetention, validateBudget } from './retention.mjs';
 
+class TransactionBlockConflict extends ScanPause {
+    constructor(transactionHash, firstBlock, secondBlock) {
+        super('transaction_block_conflict');
+        this.details = { transactionHash, firstBlock, secondBlock };
+    }
+}
+
 function privateFile(directory, create) {
     if (![true, false, 'new-directory'].includes(create)) throw new Error('Invalid replica creation mode');
     if (create === 'new-directory') mkdirSync(directory, { mode: 0o700 });
@@ -85,7 +92,7 @@ export function openReplicationStore(directory, settings, { create = true } = {}
             const heights = new Map();
             for (const { transactionHash, block } of positions) {
                 const seen = heights.get(transactionHash) ?? prior.get(transactionHash)?.block;
-                if (seen !== undefined && seen !== block) throw new ScanPause('transaction_block_conflict');
+                if (seen !== undefined && seen !== block) throw new TransactionBlockConflict(transactionHash, seen, block);
                 heights.set(transactionHash, block);
             }
             if (positions.length > maxEvents - count.get().total) throw new ScanPause('event_limit');
@@ -112,7 +119,9 @@ export function openReplicationStore(directory, settings, { create = true } = {}
             } catch (error) {
                 const reason = error instanceof ScanPause ? error.message :
                     error.code === 'ERR_SQLITE_ERROR' ? 'journal_error' : 'discovery_failed';
-                return { ...progress(), status: 'paused', reason };
+                const result = { ...progress(), status: 'paused', reason };
+                if (error instanceof TransactionBlockConflict) result.transactionBlockConflict = error.details;
+                return result;
             } finally { busy = false; }
         }
         return { ...work, scan, progress, pendingBatch: () => pending.all(), close: () => db.close() };

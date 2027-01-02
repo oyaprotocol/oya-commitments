@@ -229,8 +229,10 @@ test('a transaction at two heights stops the scan even when the page cannot fit'
     const conflict = { status: 'paused', reason: 'transaction_block_conflict', nextBlock: 4, events: 2 };
     for (const tx of [saved, fresh]) {
         chain.logs = () => ({ result: [entry(4, 0, 'new', fresh), entry(5, 3, 'third', tx)] });
-        assert.partialDeepStrictEqual(await restart({ maxEvents: 3 }).scan(), conflict);
-        assert.partialDeepStrictEqual(await restart().scan(), conflict);
+        const transactionBlockConflict = { transactionHash: tx, firstBlock: tx === saved ? 3 : 4, secondBlock: 5 };
+        for (const settings of [{ maxEvents: 3 }, {}]) {
+            assert.partialDeepStrictEqual(await restart(settings).scan(), { ...conflict, transactionBlockConflict });
+        }
     }
     chain.logs = () => ({ result: [entry(4, 0)] });
     assert.equal((await restart().scan()).events, 3);
