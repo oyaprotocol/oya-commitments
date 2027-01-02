@@ -309,8 +309,8 @@ test('CLI process reports usage and operational failure on stderr, never printin
     for (const [args, pattern] of [
         [['verify'], /^Usage:/],
         [['verify-files'], /^Usage:/],
-        [['verify-files', missing, file, cid, nodeAddress], /Could not read the receipt file\./],
-        [['verify-files', signed, missing, cid, nodeAddress], /Could not read the content file\./],
+        [['verify-files', missing, file, cid, nodeAddress], /Could not read the receipt file\..*regular file of at most 1024 bytes\./],
+        [['verify-files', signed, missing, cid, nodeAddress], /Could not read the content file\..*regular file of at most 1048576 bytes\./],
         [['verify-files', signed, file, cid, nodeAddress], /Check both files, the expected CID and the node address\./],
         [['create', cid, file], /^Retrieval attestation failed\./],
     ]) {
