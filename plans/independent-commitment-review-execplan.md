@@ -25,6 +25,7 @@ Use the same Rowan, Seeds and Ledger addresses throughout. Sign and log each not
 - [x] 2027-01-02 00:04Z — Added a funded overpayment to the live comparison and defined how to extend it.
 - [x] 2027-01-02 00:24Z — Revised the amounts, added event lookups and specified a separate same-block round.
 - [x] 2027-01-02 04:31Z — Checked the arithmetic for both log layouts in a local script. Moving a deposit past the proposal changed the balance at that point but not the closing balance.
+- [x] 2027-01-02 08:27Z — Checked the examples offline. Without a transfer log, the same parent balance and earlier logs fit both ten and twelve Seeds at the proposal.
 - [ ] M1: Verify Sepolia dependencies and rehearse funding matching commitments with an ERC-20 Seeds token.
 - [ ] M2: Discover commitments through logged announcements and recover their evidence across live peers.
 - [ ] M3: Follow proposals and reconstruct the actual transfers independently.
@@ -47,6 +48,7 @@ Use the same Rowan, Seeds and Ledger addresses throughout. Sign and log each not
 - 2027-01-02, Oya Gardener — [Compare proposals on fresh Sepolia commitments](https://github.com/oyaprotocol/oya-commitments/pull/374#discussion_r5119619548). An empty Safe or an earlier payment would give reviewers another reason to reject the overpayment.
 - 2027-01-02, Oya Gardener — [Pay nine from ten](https://github.com/oyaprotocol/oya-commitments/pull/374#discussion_r5119675072) so C can still transfer one extra Seed. Test concurrent payments under separate rules because A’s one-payment limit would settle the second verdict before funds mattered.
 - 2027-01-02, Oya Gardener — [Cut off review history at the proposal log](https://github.com/oyaprotocol/oya-commitments/pull/374#issuecomment-8298592850). An [`eth_call`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/execute.yaml#L24-L33) sees the end of its block, which can include later transfers. Two proposals can also share a transaction, so its hash alone cannot distinguish them.
+- 2027-01-02, Oya Gardener — [Check the provider and the token separately](https://github.com/oyaprotocol/oya-commitments/pull/374#pullrequestreview-6588972370). A late retry needs old state. Even a complete log query cannot reveal a balance change the token never reported.
 
 ## Outcomes & Retrospective
 
@@ -66,7 +68,13 @@ Add read-only preflight to `node/production/src/commitments/preflight.mjs`. Chec
 
 **Stop if zero bonds are unsupported.** Report the currency and amount for each role. Ask whether to obtain approved test collateral or arrange a compatible test deployment with UMA. Don't substitute collateral automatically. A bond-free run still needs Sepolia gas.
 
-Add `contracts/src/Seeds.sol`, `contracts/test/Seeds.t.sol` and `contracts/script/DeploySeeds.s.sol`. Use a pinned, reviewed standard ERC-20 implementation with 18 decimals and a fixed supply issued to the test treasury. Test transfers, allowances and insufficient funds. Record the token address and decimals. Deploy one Safe per case using [the existing script](../script/DeploySafeWithOptimisticGovernor.s.sol) with distinct salts and identical resolved rules. Check module enablement, ownership, rules and oracle configuration. Fund each with 10 whole Seeds (30 total for A–C). Test distinct addresses, equal rules and independent balances on Anvil, the local Ethereum chain.
+Before funding, have each reviewing node test its chain provider. Choose a finalized block older than the longest configured challenge window by timestamp. Run the same `eth_call` at its parent and at a newer finalized block. [Pin both calls by hash](https://eips.ethereum.org/EIPS/eip-1898) with `requireCanonical: true`. Use a storage read with different, independently verified answers, such as `balanceOf` before and after a deposit on an existing approved token. Require both exact answers. Repeat when the provider or window changes.
+
+Add `contracts/src/Seeds.sol`, `contracts/test/Seeds.t.sol` and `contracts/script/DeploySeeds.s.sol`. Deploy a pinned, reviewed standard ERC-20 implementation directly, without a proxy. Use 18 decimals and a fixed supply issued to the test treasury. Test transfers, allowances and insufficient funds. Record the token address and decimals.
+
+Review every path that changes a balance, including the initial mint. Test that net `Transfer` amounts match each holder’s change in `balanceOf`. Once a node matches the deployed code to that reviewed build, it records that the logs account for every balance change. Key this record by chain, token address and runtime code hash.
+
+Deploy one Safe per case using [the existing script](../script/DeploySafeWithOptimisticGovernor.s.sol) with distinct salts and identical resolved rules. Check module enablement, ownership, rules and oracle configuration. Fund each with 10 whole Seeds (30 total for A–C). Test distinct addresses, equal rules and independent balances on Anvil, the local Ethereum chain.
 
 ### M2. Learn what to watch from the Ledger
 
@@ -96,7 +104,9 @@ Offer a read-only tool for contract calls. The model chooses the contract and me
 
 Let the reviewer request events by verified address, topics and block range. The node returns only canonical logs before the proposal, in order, with block hashes, transaction indices and log indices. Within the proposal block, enforce a strictly lower block-wide log index even when both logs share a receipt. Bound the range, pages, bytes and time. Flag gaps and truncation. Offer a bounded lookup for evidence cited in these logs using M3’s checks. Never supply a prepared history.
 
-For a balance at the proposal, start with the parent balance and apply earlier `Transfer` events in the proposal block only if the verified token reports every balance change. If the parent and complete earlier events cannot establish a required fact, leave the review incomplete. Never fall back to the end of the proposal block or to `latest`. For spending limits, the reviewer must also find earlier proposals and match executions or deletions by assertion ID. An open proposal can count against the limit without moving any tokens.
+When the reviewer requests `balanceOf`, the node also reports whether the token’s code at the parent hash matches M1’s record. Only on a match may the reviewer apply earlier `Transfer` events in the proposal block to the parent balance. If the rules require the balance at the proposal, a missing match, failed parent read or gap in the logs leaves the review incomplete. Never fall back to the end of the proposal block or to `latest`.
+
+For spending limits, the reviewer must also find earlier proposals and match executions or deletions by assertion ID. An open proposal can count against the limit without moving any tokens.
 
 For example, the reviewer should match the token to the rules and request `decimals()` without a hint about Seeds. A general integer conversion tool can then show `9000000000000000000` base units as exactly `9` at scale 18. If a required read is missing, inconsistent or denied, leave the review incomplete rather than accepting a guess.
 
@@ -193,7 +203,11 @@ Local tests must cover a positive oracle minimum despite a zero configuration, u
 
 Use local tests for tool behavior and failures that public receipts cannot show. Check that the model requests the scale without prompting, handles six decimals exactly and can apply an unrelated rule. Check that the reviewer requests logs to detect a repeat payment. A missing page, a failed required read, a stale block or an exhausted tool budget must prevent action. Verify that untrusted text cannot redirect calls or obtain a signature.
 
-Start with ten Seeds and move a two-Seed deposit from just before the proposal to just after it in the same block. Both runs end with twelve. The reviewer should find twelve at the proposal in the first case and ten in the second. Test two proposals in one receipt: the second review can see the first proposal, never the reverse. Replaying a later log must not change the earlier verdict.
+Reject a provider that has pruned the older state or returns the latest balance for both hashes. After a successful preflight, make the parent read fail on a late retry. Require an incomplete review and no transaction.
+
+Start with ten Seeds and move a two-Seed deposit from just before the proposal to just after it in the same block. Both runs end with twelve. The reviewer should find twelve at the proposal in the first case and ten in the second. Repeat with a test token that changes balances without emitting `Transfer`. Even with a successful parent read and a complete log query, the node must leave both balance-dependent reviews incomplete.
+
+Test two proposals in one receipt: the second review can see the first proposal, never the reverse. Replaying a later log must not change the earlier verdict.
 
 History tests need the same Governor. In a separately approved Sepolia round, repropose B after deletion and require a fresh challenge for the new assertion. After A pays, restore its balance to 10 Seeds with an approved deposit and propose nine again. Require a dispute because Rowan was already paid. Replay events locally to check that they create no duplicate work.
 
