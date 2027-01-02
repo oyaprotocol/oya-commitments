@@ -239,6 +239,7 @@ def read_exports(path, inherited):
     """Accept printf %q-style literals, not executable shell or substitutions."""
     private(path)
     raw = regular(path)
+    require(b'\r' not in raw, 'Use LF line endings in compose.env. Bash can keep carriage returns in exported values.')
     env, assignments = dict(inherited), {}
     for number, line in enumerate(raw.decode('utf-8').splitlines(keepends=True)):
         if not line.strip() or line.lstrip().startswith('#'):

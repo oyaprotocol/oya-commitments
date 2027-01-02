@@ -637,6 +637,15 @@ class Fixture(unittest.TestCase):
                 self.run_upgrade('apply', workers_stopped=True)
         self.assertEqual(self.mutations(), [])
 
+    def test_crlf_on_one_project_export_stops_apply_before_docker(self):
+        raw = self.env_file.read_bytes().replace(b'fixture_project\n', b'fixture_project\r\n')
+        self.put(self.env_file, raw)
+        with self.assertRaisesRegex(upgrade.UpgradeError, 'LF line endings'):
+            self.run_upgrade('apply', inbox_ready=RELEASE)
+        self.assertEqual(self.read_state()['events'], [])
+        self.assertFalse((self.private / '.oya-upgrades').exists())
+        self.assertEqual(self.env_file.read_bytes(), raw)
+
     def test_path_extension_uses_inherited_path_and_preserves_saved_line(self):
         line = 'export PATH=' + shlex.quote(str(self.bin)) + ':"$PATH"\n'
         self.put(self.env_file, self.env_file.read_text() + line)

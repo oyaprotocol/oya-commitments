@@ -6,6 +6,8 @@ Use `scripts/upgrade-node.py` to select a **published, stable node release**, in
 
 The helper is for the released Compose **worker + Kubo** and **inbox + bundled PostgreSQL**, optionally with the HTTPS proxy. It requires Python 3.9+, Docker Compose 2.30+ with `--no-env-resolution` listed in `docker compose config --help` (check both hosts before downtime), a local Linux Docker engine or Docker Desktop, and access to GitHub/GHCR. Run it on each role's own host. It does not administer SSH hosts, managed databases, direct HTTP nodes, scaled workers, or schema/storage migrations. Custom application argument paths are rejected so the configuration and database being checked are the ones the runtime uses. Unsupported topology or changed dependency settings stop before application replacement; use a reviewed manual migration for those cases.
 
+Use Unix (LF) line endings in `compose.env`. When you source a CRLF file, Bash can keep a carriage return in the project name or Docker context. Check restored values against your installation record before converting the file to LF.
+
 Use this guide and the helpers from a trusted checkout or the verified bundle for the release you plan to install. Run the commands from the directory containing `node/production/`.
 
 ## Migrate to hosted publication
