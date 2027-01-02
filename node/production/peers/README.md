@@ -38,7 +38,7 @@ A connecting IP is visible to the peer. Kubo can learn other addresses for that 
 
 Use a matching build with `src/replication/main.mjs` and the reviewed registry. Keep the checkout and replica settings private. Work in the [hosted inbox project](../host-inbox.md) with its saved environment. Check that `docker compose ps -q publication` gives exactly one healthy container on the expected repository. Set `KUBO_ID` to that container ID. Compare the peer ID from `docker compose exec -T publication ipfs id -f='<id>'` against your installation record. Never use the offline home peer or expose the admin API.
 
-Set `REPLICA_SETTINGS` to the absolute path of a private JSON file outside the bundle. The image’s non-root user must own the single-link, mode-0600 file inside the container. Set `localPeerId` to the approved hosted peer ID, `peerNodes` to the selected registry addresses (or `[]`), and `startBlock` to the inclusive start of history. A later start omits older messages. Set positive integer limits `maxEvents` for journal positions and `maxPinnedBytes` for unique message bytes. Leave additional disk space for other pins, the journal and Kubo itself. In `evidence`, use `chainId` and `ledgerContract` from the bundled `src/defaults.mjs`, a trusted Sepolia `rpcUrl` supporting finalized blocks and `ipfsUrl` set to `http://127.0.0.1:5001`. Do not pass worker or signing credentials. The image’s whole directory determines eligible publishers even with no selected connections.
+Set `REPLICA_SETTINGS` to the absolute path of a private JSON file outside the bundle. The image’s non-root user must own the single-link, mode-0600 file inside the container. Set `localPeerId` to the approved hosted peer ID, `peerNodes` to the selected registry addresses (or `[]`), and `startBlock` to the inclusive start of history. A later start omits older messages. Set positive integer limits `maxEvents` for journal positions and `maxPinnedBytes` for unique message bytes. Leave additional disk space for other pins, the journal and Kubo itself. In `evidence`, use `chainId` and `ledgerContract` from the bundled `src/defaults.mjs`, a trusted Sepolia `rpcUrl` supporting finalized blocks and `ipfsUrl` set to `http://127.0.0.1:5001`. Do not pass worker or signing credentials. The whole selected directory determines eligible publishers even with no selected connections. The image supplies the default. To use a newer snapshot, [check it before setup or restart](#update-replica-routes-without-a-new-image).
 
 **First setup only:** choose an unused Docker volume name, create it with `docker volume create NAME` and record it as `REPLICA_VOLUME`. Set `ACTION=init` for this invocation only. It checks the local peer and creates a new directory and journal. Expect `{"initialized":true}`. If interrupted, preserve the volume and inspect it before proceeding. Never initialize a substitute for missing state.
 
@@ -53,6 +53,41 @@ docker run --rm --pull=never --read-only --cap-drop=ALL --security-opt=no-new-pr
   "${OYA_NODE_IMAGE:?Load the matching image}" /app/src/replication/main.mjs \
   "${ACTION:?Select the replica action}" /settings.json /home/node/replica
 ```
+
+### Update replica routes without a new image
+
+Use a release with `check-directory`. This changes the replica only. It does not grant inbox access or update Mycelium senders. Keep the current settings and directory together for rollback.
+
+1. In a trusted checkout of `oyaprotocol/oya-commitments`, fetch `main`. Set `REVIEWED_COMMIT` to the **full commit ID** of the approved change on that branch. Compare the entire file with your last approved snapshot, including identities, routes and membership. Confirm operator consent. Set `SNAPSHOT` to an unused absolute path in a private staging directory. From the repository root:
+
+   ```sh
+   (set -eC
+    umask 077
+    test "$(git rev-parse --verify "${REVIEWED_COMMIT:?}^{commit}")" = "$REVIEWED_COMMIT"
+    git merge-base --is-ancestor "$REVIEWED_COMMIT" origin/main
+    git show "$REVIEWED_COMMIT:node/production/peers/testnet-directory.json" > "${SNAPSHOT:?}"
+    shasum -a 256 "$SNAPSHOT")
+   ```
+
+2. Record the commit and digest independently of the transferred file. A checksum binds your review to those bytes, not to an author. Transfer the unchanged JSON (at most 1 MiB) to the replica host. Set `SNAPSHOT` there. In a **copy** of the private settings, set `directorySha256` to the 64 lowercase hex digits and review `peerNodes`. Set `REPLICA_SETTINGS` to the copy. Both files need the same ownership and mode as the original settings. For a source run, put `replica-directory.json` next to the settings. For Docker use these mount targets:
+
+   ```sh
+   docker run --rm --pull=never --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges:true \
+     --entrypoint=node \
+     --mount "type=bind,src=${REPLICA_SETTINGS:?},dst=/settings.json,readonly" \
+     --mount "type=bind,src=${SNAPSHOT:?},dst=/replica-directory.json,readonly" \
+     "${OYA_NODE_IMAGE:?}" /app/src/replication/main.mjs check-directory /settings.json
+   ```
+
+   Require exit 0 and compare `directorySha256`, `publishers` and `selected` with your review. If `directorySha256` is null, stop. The replica chose the image directory even if you mounted a snapshot. Check the digest in the settings copy. The offline check validates the snapshot and selection, not connectivity or journal compatibility. With a configured digest, a missing, changed or invalid file stops startup.
+
+3. Before stopping the writer, compare the full sets of `nodeAddress` values in the current and proposed directories. A replacement can leave the count unchanged. For the image default, read `/app/peers/testnet-directory.json` in the running replica container. For an external directory, use the snapshot matching the running writer’s `directorySha256`.
+
+   If the sets match, stop the writer. Back up the stopped journal and store together. Coordinate a hosted Kubo restart to discard old runtime peering. The replica only adds missing peer IDs, so `connected` can still mean the old route when an address changes. Check operator-managed `Peering.Peers`, then refresh `KUBO_ID` and verify the hosted identity. In the [replica command](#set-up-a-separate-replica), add the second `--mount` above for every writer invocation. Resume with `once` on the recorded volume. Check the exit code, fresh `observedAt`, digest, peer counts and scan progress before `run`. A failed startup may leave the previous status on disk.
+
+   Adding or removing a publisher changes which history counts. The old journal refuses that change. For an approved membership change, preserve the old pair, budget for existing pins and a new scan, and initialize a **separate** journal on a new volume from the original start block. Run only one writer. Check gaps and reservations after backfill before claiming coverage.
+
+4. To roll back, stop the writer, clear runtime peering as above and restore the prior settings, snapshot and matching journal selection. For the image default omit the digest and the extra mount. Preserve new pins and account for their space. Never initialize over a missing journal.
 
 ### Check which messages the replica has saved
 

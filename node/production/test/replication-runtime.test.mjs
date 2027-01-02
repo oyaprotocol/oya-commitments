@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -26,6 +27,12 @@ async function fixture(t) {
             if (f.recheck && f.calls.at(-2) === 'eth_getBlockByNumber') return f.recheck(res);
             return res.end(JSON.stringify({ ID: f.actual }));
         }
+        if (req.url.startsWith('/api/v0/swarm/')) {
+            f.calls.push(req.url);
+            if (req.url.includes('/peering/add?')) f.added = true;
+            const Peers = f.added ? [{ ID: f.remote, Peer: f.remote }] : [];
+            return res.end(JSON.stringify({ Peers }));
+        }
         const { id, method, params } = await json(req);
         f.calls.push(method);
         if (f.scan) return f.scan();
@@ -43,7 +50,7 @@ async function fixture(t) {
     f.write = settings => writeFileSync(config, JSON.stringify(settings), { mode: 0o600 });
     f.write(f.settings);
     f.start = command => {
-        const args = command === 'status' ? [state] : [config, state];
+        const args = command === 'status' ? [state] : command === 'check-directory' ? [config] : [config, state];
         const { promise: done, resolve } = Promise.withResolvers();
         const child = execFile(process.execPath, ['src/replication/main.mjs', command, ...args],
             { cwd: new URL('..', import.meta.url), timeout: 15000 },
@@ -105,6 +112,70 @@ for (const stall of ['scan', 'recheck']) test(`a second writer can resume only a
     assert.partialDeepStrictEqual(await f.run('status'), { running: false, error: null });
     f[stall] = null;
     assert.equal((await f.run('once')).scan, 'caught_up');
+});
+
+function selectSnapshot(f, entries) {
+    const bytes = JSON.stringify(entries);
+    const directorySha256 = createHash('sha256').update(bytes).digest('hex');
+    const file = join(f.state, '..', 'replica-directory.json');
+    writeFileSync(file, bytes, { mode: 0o600 });
+    f.write({ ...f.settings, directorySha256 });
+    return { file, directorySha256 };
+}
+
+test('a reviewed route reaches Kubo on the original journal and a rollback can resume the bundled directory', async t => {
+    const f = await fixture(t);
+    await f.run('init');
+    assert.equal((await f.run('once')).scanned, 2);
+    const entries = structuredClone(directory);
+    f.remote = id(31);
+    entries[0].kubo = { peerId: f.remote, addrs: ['/ip4/11.22.33.44/tcp/4001'] };
+    f.settings.peerNodes = [entries[0].nodeAddress];
+    const { directorySha256 } = selectSnapshot(f, entries.reverse());
+    f.calls.length = 0;
+    assert.deepEqual(await f.run('check-directory'), { directorySha256, publishers: entries.length, selected: 1 });
+    assert.deepEqual(f.calls, []);
+    f.head = '0x3';
+    const result = await f.run('once');
+    assert.equal(result.scanned, 3);
+    assert.equal(result.peers.status, 'connected');
+    assert.ok(f.calls.some(path => path.includes('/peering/add?') && decodeURIComponent(path).includes('11.22.33.44')));
+    assert.equal((await f.run('status')).directorySha256, directorySha256);
+    f.write({ ...f.settings, peerNodes: [] });
+    assert.equal((await f.run('once')).directorySha256, null);
+});
+
+test('missing, altered, oversized or unreviewable snapshots never fall back to the image or touch the journal', async t => {
+    const f = await fixture(t);
+    f.write({ ...f.settings, directorySha256: null });
+    await f.run('init', 1);
+    const { file } = selectSnapshot(f, directory);
+    writeFileSync(file, JSON.stringify(directory) + '\n');
+    await f.run('init', 1);
+    for (const bad of [[...directory, directory[0]], [{ ...directory[0], kubo: {} }], ['x'.repeat(1048576)]]) {
+        selectSnapshot(f, bad);
+        await f.run('init', 1);
+    }
+    selectSnapshot(f, directory);
+    chmodSync(file, 0o644);
+    await f.run('init', 1);
+    assert.deepEqual(f.calls, []);
+    assert.throws(() => statSync(f.state), { code: 'ENOENT' });
+});
+
+test('a publisher change cannot inherit old coverage or dial peers on the old journal', async t => {
+    const f = await fixture(t);
+    await f.run('init');
+    await f.run('once');
+    const before = readFileSync(f.path);
+    selectSnapshot(f, [...directory, { nodeAddress: '0x' + 'b'.repeat(40), url: 'https://new.example/v1/jobs' }]);
+    assert.equal((await f.run('check-directory')).publishers, directory.length + 1);
+    f.calls.length = 0;
+    await f.run('once', 1);
+    assert.deepEqual(f.calls, ['id']);
+    assert.deepEqual(readFileSync(f.path), before);
+    f.write(f.settings);
+    assert.equal((await f.run('once')).scanned, 2);
 });
 
 test('an existing empty volume blocks setup and restart so a missing journal is not replaced', async t => {

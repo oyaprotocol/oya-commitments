@@ -1,5 +1,6 @@
 // Write replica settings, serve synthetic Ledger replies and forward selected requests to local Kubo.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { json } from 'node:stream/consumers';
@@ -7,9 +8,10 @@ import { setTimeout as wait } from 'node:timers/promises';
 
 const { ledger, evidence, localPeerId, publishers, bytes, ip } = JSON.parse(process.argv[1]);
 const [{ nodeAddress, kubo }] = publishers;
-const config = { evidence, localPeerId, peerNodes: [nodeAddress], startBlock: 1, maxEvents: 1 };
+const directorySha256 = createHash('sha256').update(JSON.stringify(publishers)).digest('hex');
+const config = { evidence, localPeerId, peerNodes: [nodeAddress], startBlock: 1, maxEvents: 1, directorySha256 };
 const save = (name, data) => writeFileSync('/home/node/' + name, JSON.stringify(data), { mode: 0o600 });
-save('testnet-directory.json', publishers);
+save('replica-directory.json', publishers);
 save('small', { ...config, maxPinnedBytes: bytes - 1 });
 save('exact', { ...config, maxPinnedBytes: bytes });
 

@@ -173,7 +173,7 @@ async function run() {
             healthcheck: { interval: '1s', timeout: '3s', retries: 20,
                 test: ['CMD', 'node', '-e', "require('node:net').connect(9509, '127.0.0.1').end()"] },
             command: ['--input-type=module', '-e', server, JSON.stringify(data)] };
-        stack.services.replica = { ...base, volumes: ['settings:/app/peers:ro', 'state:/home/node'] };
+        stack.services.replica = { ...base, volumes: ['settings:/config:ro', 'state:/home/node'] };
         await configure();
         const attach = () => manage('up', '-d', '--no-deps', '--force-recreate', '--wait', '--wait-timeout', '30', 'ledger');
         async function logs() {
@@ -182,11 +182,12 @@ async function run() {
             return (await docker(['logs', service])).toString().trim().split('\n');
         }
         const cli = async (command, limit) => JSON.parse(await manage('run', '--rm', '--no-deps', '-T', 'replica',
-            'src/replication/main.mjs', command, '/app/peers/' + limit, '/home/node/replica'));
+            'src/replication/main.mjs', command, '/config/' + limit, '/home/node/replica'));
         await attach();
         stage = 'check that a message over budget waits without a pin or a reported loss';
         await cli('init', 'small');
         const small = await cli('once', 'small');
+        assert.equal(small.directorySha256, createHash('sha256').update(JSON.stringify([publisher])).digest('hex'));
         assert.partialDeepStrictEqual(small, { events: 1, scan: 'caught_up', peers: { peered: 1 },
             retention: { counts: { capacity: 1 }, missing: 0, reservedBytes: 0 } });
         await onlyPeer(b, a);
