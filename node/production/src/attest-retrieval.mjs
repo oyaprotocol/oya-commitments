@@ -48,8 +48,15 @@ export async function runRetrievalCli(args, { env = process.env, fetchImpl = fet
     if (mode === 'verify-files') {
         if (args.length !== 5) throw new Error(usage);
         const [, receiptPath, contentPath, cid, nodeAddress] = args;
-        const bytes = await readRegularFile(receiptPath, MAX_RECEIPT_BYTES);
-        const content = await readRegularFile(contentPath, MAX_CONTENT_BYTES);
+        async function readInput(role, path, limit) {
+            try { return await readRegularFile(path, limit); }
+            catch (error) {
+                error.retrievalFile = role;
+                throw error;
+            }
+        }
+        const bytes = await readInput('receipt', receiptPath, MAX_RECEIPT_BYTES);
+        const content = await readInput('content', contentPath, MAX_CONTENT_BYTES);
         const receipt = verifyRetrievalAttestation(bytes, content, { cid, nodeAddress });
         return { receiptCid: receiptBlockCid(bytes), receipt };
     }
@@ -78,6 +85,12 @@ if (await isMain(import.meta)) {
             process.exitCode = 2;
         } else if (error?.status === 'unavailable' && ['receipt', 'content'].includes(error.retrievalBlock)) {
             console.error(`Retrieval attestation failed. Could not read the ${error.retrievalBlock} block from Kubo.`);
+            process.exitCode = 1;
+        } else if (process.argv[2] === 'verify-files' && error?.message !== usage) {
+            const role = error?.retrievalFile;
+            console.error(['receipt', 'content'].includes(role)
+                ? `Retrieval attestation failed. Could not read the ${role} file. Check its path and use a regular file of at most ${role === 'receipt' ? MAX_RECEIPT_BYTES : MAX_CONTENT_BYTES} bytes.`
+                : 'Retrieval attestation failed. Check both files, the expected CID and the node address.');
             process.exitCode = 1;
         } else {
             console.error(error?.message === usage ? usage : 'Retrieval attestation failed. Check settings, CIDs and node identity.');
