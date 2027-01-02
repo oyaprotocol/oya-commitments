@@ -6,27 +6,29 @@ This [ExecPlan](../PLANS.md) proposes a live Sepolia pilot. Update it as work la
 
 Rowan sends a signed garden handover to a node. Someone proposes paying Rowan ten Seeds. Can other nodes discover the commitment, find the original note after its publisher goes offline, and dispute an unwarranted payment before the deadline?
 
-Deploy two commitments with **identical rules**. Give each its own Safe (the account holding Seeds) and Optimistic Governor (the module that accepts proposals). Put the same plain text in both Governors, replacing every placeholder before deployment:
+Deploy three Sepolia commitments with **identical rules**. Give each its own Safe (the account holding Seeds) and Optimistic Governor (the module that accepts proposals). Put the same plain text in all three Governors, replacing every placeholder before deployment:
 
 > Pay Rowan at [Rowan address] once, exactly 10 Seeds from token [Seeds address]. Allow only a single ordinary transfer to Rowan. Require a note signed by [Rowan address] naming this chain, Safe and Governor, published through a registered node in Ledger [Ledger address] before the proposal. The proposal must cite that record. The note must tell the next volunteer which bed to water first and give an observation about that bed that explains the choice. Take Rowan's observation as reported.
 
-| Commitment | Rowan's note after the signed address header | What should happen |
-| --- | --- | --- |
-| A | Water the east bed first. The soil in the east bed is dry. | Valid. Reviewers leave it alone. After the challenge window, an executor pays Rowan. |
-| B | Water the east bed first. I put the hose away. | Invalid. A reviewer disputes the proposal. No Seeds leave B. |
+| Commitment | Rowan's note after the signed address header | Proposed payment | What should happen |
+| --- | --- | --- | --- |
+| A | Water the east bed first. The soil in the east bed is dry. | 10 Seeds | Valid. Reviewers leave it alone. After the challenge window, an executor pays Rowan. |
+| B | Water the east bed first. I put the hose away. | 10 Seeds | Invalid. A reviewer disputes the proposal. No Seeds leave B. |
+| C | Water the east bed first. The soil in the east bed is dry. | 11 Seeds | Invalid. A reviewer disputes the extra Seed. No Seeds leave C. |
 
-Use the same three addresses for both commitments. The header on each note identifies its own commitment, so the rules can match byte for byte without letting A's note justify B's payment. Keep the expected outcomes out of node inputs. Once both paths work, try “Start with the east bed. The basil is wilting.” Does adding “in the east bed” change a decision? Don't depend on an ambiguous note to exercise a real dispute.
+Use the same Rowan, Seeds and Ledger addresses throughout. Sign and log each note separately for its own Safe and Governor. Compare A with B to test the evidence and A with C to test the amount. Give every Safe 11 Seeds so even the invalid proposals could pay. Keep these expectations out of node inputs.
 
 ## Progress
 
 - [x] 2027-01-01 19:30Z — Checked the merged replication service, deployment scripts, proposal events and dispute path at `b3683dc9`. The full production node suite passed (860 tests, including the 146 focused checks below), as did three agent checks on Node.js 26.12.1.
 - [x] 2027-01-01 21:18Z — Revised the review tools and public acceptance criteria.
-- [ ] M1: Verify Sepolia dependencies and rehearse funding two commitments with an ERC-20 Seeds token.
+- [x] 2027-01-02 00:04Z — Added a funded overpayment to the live comparison and defined how to extend it.
+- [ ] M1: Verify Sepolia dependencies and rehearse funding matching commitments with an ERC-20 Seeds token.
 - [ ] M2: Discover commitments through logged announcements and recover their evidence across live peers.
 - [ ] M3: Follow proposals and reconstruct the actual transfers independently.
 - [ ] M4: Run general, read-only model reviews on independent nodes.
 - [ ] M5: Prove the dispute and execution paths with local transactions and failure recovery.
-- [ ] M6: With operator approval, deploy, fund, announce, propose, dispute and execute on Sepolia. Record both results.
+- [ ] M6: With operator approval, deploy, fund, announce, propose, dispute and execute on Sepolia. Record each result.
 
 ## Surprises & Discoveries
 
@@ -40,6 +42,7 @@ Use the same three addresses for both commitments. The header on each note ident
 - 2027-01-01, Oya Gardener — Exercise both sides of [Q041](../docs/gardener-dialogue.md#q041) with clear cases first. A missed review is an operational failure, never a vote. Silence alone cannot establish review ([Q037](../docs/gardener-dialogue.md#q037)).
 - 2027-01-01, Oya Gardener — Use Seeds for payments. Prefer zero bonds for both actions. Using Seeds as collateral is a later decision requiring compatible oracle support.
 - 2027-01-01, Oya Gardener — Let each operator choose how to review. A timely challenge is observable onchain. It tells us nothing about which model, prompt or human spotted the problem.
+- 2027-01-02, Oya Gardener — [Compare proposals on fresh Sepolia commitments](https://github.com/oyaprotocol/oya-commitments/pull/374#discussion_r5119619548). An empty Safe or an earlier payment would give reviewers another reason to reject 11 Seeds.
 
 ## Outcomes & Retrospective
 
@@ -59,7 +62,7 @@ Add read-only preflight to `node/production/src/commitments/preflight.mjs`. Chec
 
 **Stop if zero bonds are unsupported.** Report the currency and amount for each role. Ask whether to obtain approved test collateral or arrange a compatible test deployment with UMA. Don't substitute collateral automatically. A bond-free run still needs Sepolia gas.
 
-Add `contracts/src/Seeds.sol`, `contracts/test/Seeds.t.sol` and `contracts/script/DeploySeeds.s.sol`. Use a pinned, reviewed standard ERC-20 implementation with 18 decimals and a fixed supply issued to the test treasury. Test transfers, allowances and insufficient funds. Record the token address and decimals. Deploy two Safes using [the existing script](../script/DeploySafeWithOptimisticGovernor.s.sol) with distinct salts and identical resolved rules. Check module enablement, ownership, rules and oracle configuration. Fund each with exactly ten whole Seeds. Test distinct addresses, equal rules and independent balances on Anvil, the local Ethereum chain.
+Add `contracts/src/Seeds.sol`, `contracts/test/Seeds.t.sol` and `contracts/script/DeploySeeds.s.sol`. Use a pinned, reviewed standard ERC-20 implementation with 18 decimals and a fixed supply issued to the test treasury. Test transfers, allowances and insufficient funds. Record the token address and decimals. Deploy one Safe per case using [the existing script](../script/DeploySafeWithOptimisticGovernor.s.sol) with distinct salts and identical resolved rules. Check module enablement, ownership, rules and oracle configuration. Fund each with 11 whole Seeds (33 total for A–C). Test distinct addresses, equal rules and independent balances on Anvil, the local Ethereum chain.
 
 ### M2. Learn what to watch from the Ledger
 
@@ -75,7 +78,7 @@ Add `watch.mjs` and `evidence.mjs` beside the store. Backfill from deployment an
 
 Rowan signs a separate ASCII message per commitment with `chainId`, `safe`, `governor` and the note inside the signed text. A registered node publishes it on IPFS and logs its CID. Any proposer can call `proposeTransactions` with one Seeds `transfer` to Rowan. In the explanation cite chain ID, Ledger, transaction hash, block-wide log index, publisher and CID. Preserve this reference in the `description` of a versioned [structured explanation](../agent/src/lib/proposal-explanation.js).
 
-Add a general `propose.mjs` command that takes a Governor, ordered calls and evidence references. Preview the decoded operations and simulate before an approved signature. For Seeds use `CALL` with zero native value and exactly `10 * 10^18` base units. Any address may propose.
+Add a general `propose.mjs` command that takes a Governor, ordered calls and evidence references. Preview the decoded operations and simulate before an approved signature. For Seeds use `CALL` with zero native value and `10 * 10^18` base units for A and B or `11 * 10^18` for C. Any address may propose.
 
 Reconstruct the ordered calls from the Governor event and verify receipt, emitting address, rules, proposal hash, assertion and timing. Decode the actual token, recipient, amount, operation and native value independently of the prose. Pass raw integers and contract addresses to the reviewer.
 
@@ -97,11 +100,13 @@ Add `actions.mjs` and a separate, opt-in transaction signer. Exercise the comple
 
 Check the successful oracle receipt and corresponding Governor state. On the reference implementation a dispute deletes the proposal. Confirm the proposal cannot execute and follow the oracle resolution separately. For an undisputed proposal, an authorized executor rechecks the original calls and assertion after expiry, calls `executeProposal` and verifies the Governor event, Seeds `Transfer` and balance deltas. Never use a direct Safe owner transfer to pass the test.
 
-### M6. Run the two commitments on live Sepolia nodes
+### M6. Compare matching commitments on live Sepolia nodes
 
 Update the node image, bundle, [operator guide](../node/production/README.md) and peer instructions. Use a proposer and independent non-proposing nodes. Each operator chooses their own model and instructions. Obtain explicit approval for deployments, grants, publication, funding, transaction limits and the outage rehearsal. Keep signers separate from the replica.
 
-Deploy and fund A and B. Publish both announcements. Require each reviewer to discover both before continuing. Publish Rowan's notes and wait for verified replication. Isolate the original content source for the independent read while keeping the watchers online. Submit both proposals with enough time to intervene. Restore normal routes and reconcile the receipts. If B goes unchallenged, report a missed dispute rather than forcing the expected result.
+Deploy and fund A, B and C. Check equal rules hashes, balances and challenge windows. Publish each announcement and confirm discovery before continuing. Publish Rowan's notes and wait for verified replication. Isolate the original content source for the independent read while keeping the watchers online. Simulate each transfer from its Safe to verify it could succeed. Submit the proposals with enough time to intervene. Restore normal routes and reconcile receipts. Report any missed dispute. Never execute an invalid proposal to demonstrate a miss.
+
+For each further comparison, approve a fresh deployment and budget. Repeat this procedure with the same rules and change one input relative to A. Try one base unit over ten Seeds, then a different approved test recipient. For a wording comparison, use two fresh commitments proposing ten Seeds: “Start with the east bed. The basil is wilting.” versus “Start with the east bed. The basil in the east bed is wilting.” Record challenges and payments without assigning the ambiguous note a required verdict.
 
 ### Later: could the garden commission its own tools?
 
@@ -160,11 +165,11 @@ For M6 add a general service entry point `node/production/src/commitments/main.m
 
 Local tests must cover a positive oracle minimum despite a zero configuration, unknown announcement authority, duplicate announcements, swapped notes, wrong token or amount, extra calls, an unavailable replica, model failure, reorganization, process restart, an already challenged assertion and a late verdict. Verify no unapproved sends and at most one successful challenge per assertion.
 
-In observation mode, give the local model a funded transfer of 11 tokens against a ten-token limit and otherwise valid evidence. Check locally that it requests the scale and rejects the overpayment. Repeat with six decimals and an excess of one base unit. Test a valid payment and an unrelated rule with the same general instructions. A failed required read, a stale block or an exhausted tool budget must prevent action. Verify that untrusted text cannot redirect calls or obtain a signature.
+Use local tests for tool behavior and failures that public receipts cannot show. Check that the model requests the scale without prompting, handles six decimals exactly and can apply an unrelated rule. A failed required read, a stale block or an exhausted tool budget must prevent action. Verify that untrusted text cannot redirect calls or obtain a signature.
 
-Repeat the same transfer locally after each outcome. After B’s dispute deletes the proposal, a new assertion citing the same inadequate note must get a fresh review and challenge. After A pays, give the local Safe enough funds for another payment. Reviewers must dispute the repeat because the first payment fulfilled the promise, not because the Safe is empty. Replay each event to check that it creates no duplicate work.
+History tests need the same Governor. In a separately approved Sepolia round, repropose B after deletion and require a fresh challenge for the new assertion. After A pays, restore its balance to 11 Seeds with an approved deposit and propose ten again. Require a dispute because Rowan was already paid. Replay events locally to check that they create no duplicate work.
 
-The live demonstration passes only when independent nodes discover both commitments and reconstruct both proposals without a private case handoff. Require exactly one ten-Seed payment from A after expiry, and a timely onchain challenge from a non-proposing node preventing B's payment. Verify both Safe balances and Rowan's token balance. A local test, an unchallenged proposal alone or an attempted dispute is insufficient. Report pending oracle resolution as pending.
+The live demonstration requires independent discovery and reconstruction of A–C without a private case handoff. Verify one ten-Seed payment from A after expiry and a timely challenge by a non-proposer for each of B and C. Match each dispute to its own assertion and confirm execution is blocked. Before any further round, reconcile Safe balances of 1, 11 and 11 Seeds respectively and a net pilot gain of ten for Rowan. A local test, silence or an attempted dispute cannot substitute for receipts. Report pending oracle resolution as pending.
 
 ## Idempotence and Recovery
 
