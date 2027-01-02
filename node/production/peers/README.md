@@ -76,7 +76,7 @@ After a clean stop (`error: null`), `scan: more` means the next page is still du
 
 With `event_limit`, check `events` against `maxEvents`. Two events for the same CID use two journal slots but share one byte reservation. If you lower `maxEvents` below `events`, the scan can still show `caught_up` until the next finalized page arrives. The scan then pauses with `event_limit` even if that page contains no events. Older repairs can still run. Allow room for existing events and the whole page before resuming.
 
-For `transaction_block_conflict`, keep the replica stopped and save the status snapshot. Use `transactionBlockConflict.transactionHash` to look up the receipt with a trusted provider. Compare its block number with `firstBlock` and `secondBlock` in the same object. Both heights can come from one scan. Reconcile the discrepancy before retrying the range.
+For `transaction_block_conflict`, keep the replica stopped and save a private copy of the status snapshot. The writer replaces the snapshot before it scans again. Use `transactionBlockConflict.transactionHash` to look up the receipt with a trusted provider. Compare its block number with `firstBlock` and `secondBlock` in the same object. Both heights can come from one scan. Reconcile the discrepancy before retrying the range.
 
 ### Read replica status during hosted Kubo maintenance
 
