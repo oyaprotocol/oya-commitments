@@ -23,6 +23,8 @@ The agent uses your private installation record and asks only for missing access
 
 For [daily Mycelium checks](peers/README.md#run-the-local-mycelium-day-check-on-a-designated-worker), include that request and permission for daily signals in the same instruction. The selected image must designate the node signer with the new target and matching inbox URL. Include the node signer among permitted senders for its self-test.
 
+For a Mycelium sender, configure the approved read RPC and use automatic hosted IPFS verification unless the operator chose a custom reader. [Verify a known remote message](peers/README.md#verify-the-mycelium-reader) after setup or upgrade. Record the reader type and result in the private handoff.
+
 ## Quick start
 
 Your computer runs a **worker** that checks signed messages from senders you approve. It uses Kubo to publish each message to IPFS, a file-sharing network. You can retrieve the message using its content identifier (CID).

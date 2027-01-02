@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { SEPOLIA_DEFAULTS } from '../src/defaults.mjs';
+import { evidenceAuthorization, evidencePath } from '../src/inbox/evidence.mjs';
 import { validateJob } from '../src/inbox/protocol.mjs';
 import { fixture } from './runtime-fixture.mjs';
 
@@ -36,9 +37,12 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 export async function runMyceliumDays({ directory, roster, signer, settings, signal }) {
     if (Object.keys(signer).sort().join() !== 'address,signMessage' ||
-        settings.rpcAuthorization !== 'fixture-reader' || settings.ipfsAuthorization !== undefined ||
+        settings.rpcAuthorization !== 'fixture-reader' ||
         settings.chainId !== 11155111 || settings.ledgerContract.toLowerCase() !== '${SEPOLIA_DEFAULTS.ledgerContract.toLowerCase()}') throw Error();
     const { nodeAddress, url } = roster[0];
+    if (settings.ipfsUrl !== new URL(url).origin + '${evidencePath}') throw Error();
+    const proof = await fetch(settings.ipfsUrl + '/fixture', { headers: { authorization: settings.ipfsAuthorization } });
+    if (!proof.ok) throw Error();
     const api = createInboxClient(new URL(url).origin);
     await api('/v1/jobs', await signJob(signer, nodeAddress.toLowerCase(), 'Self signal'), signal);
     if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
@@ -62,6 +66,10 @@ async function setup(t) {
         try {
             events.push(req.url);
             if (req.url === '/fixture/drain') { drain.resolve(); await release.promise; res.end(); return; }
+            if (req.url === evidencePath + '/fixture') {
+                assert.equal(req.headers.authorization, evidenceAuthorization(token, 'worker'));
+                res.end(); return;
+            }
             const chunks = []; for await (const chunk of req) chunks.push(chunk);
             const body = Buffer.concat(chunks).toString();
             let result;
@@ -107,7 +115,8 @@ async function setup(t) {
         let output = ''; for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk; });
         t.after(async () => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); await stopped; });
         return { child, stopped, output: () => output, noLeaks() {
-            for (const secret of [token, f.wallet.privateKey, 'fixture-reader', 'fixture-writer', 'secret-marker']) assert.ok(!output.includes(secret));
+            for (const secret of [token, evidenceAuthorization(token, 'worker'), f.wallet.privateKey,
+                'fixture-reader', 'fixture-writer', 'secret-marker']) assert.ok(!output.includes(secret));
         } };
     }
     return { f, dir, days, journal, evidence, events, results, drain, release, health, args, node, worker, entry, registry, enabled, start };

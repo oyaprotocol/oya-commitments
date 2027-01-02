@@ -191,15 +191,23 @@ Each input file is limited to 65,536 bytes and each response to 131,072 decoded 
 
 ## Worker endpoints
 
-All `/v1/worker/*` endpoints require `Authorization: Bearer TOKEN` and return HTTP 200 on success. Claim takes `{target, execution}` matching the target's persisted identity and returns `{work, leaseMs}`, where `work` is null when unavailable. A work object includes the signed envelope, request ID, random lease UUID, deadline, and `{cid, transaction}` checkpoint. The worker verifies signatures/allowlist again. Ledger transaction checkpoints contain `rawTransaction` and `transactionHash`; raw bytes are visible only to the authenticated worker/database, not public job status.
+Queue and report endpoints under `/v1/worker/*` require `Authorization: Bearer TOKEN` and return HTTP 200 on success. [Evidence reads](#mycelium-evidence-reads) use a separate credential and binary response. Claim takes `{target, execution}` matching the target's persisted identity and returns `{work, leaseMs}`, where `work` is null when unavailable. A work object includes the signed envelope, request ID, random lease UUID, deadline, and `{cid, transaction}` checkpoint. The worker verifies signatures and the allowlist again. Ledger transaction checkpoints contain `rawTransaction` and `transactionHash`. Only the authenticated worker and database can access raw transaction bytes.
 
-Worker request bodies must be JSON objects (not null, arrays, or scalars); claim also requires an `execution` object. Invalid shapes return HTTP 400 `invalid_worker_request`, after worker authentication and before store access. Object-shaped execution identities that differ from the configured identity still return 409 `execution_identity_mismatch`; unexpected store failures remain 503 `inbox_unavailable`.
+Queue and report request bodies must be JSON objects. Claim also requires an `execution` object. Invalid shapes return HTTP 400 `invalid_worker_request` after worker authentication and before store access. Object-shaped execution identities that differ from the configured identity return 409 `execution_identity_mismatch`. Unexpected store failures return 503 `inbox_unavailable`.
 
 Source workers send new and resumed unsigned CIDs to `/v1/worker/retain` with the checkpoint body. This requires the hosted store. If the route is missing, upgrade the host before retrying. Signed transactions still use the original checkpoint route.
 
 The worker requires HTTP 200 with just `{"saved":true}` from both routes. It waits for `/retain` before signing or completing an IPFS-only job and for `/checkpoint` before broadcasting a newly signed transaction. Any other reply triggers a retry request.
 
 Renew takes `{requestId, lease}`. Checkpoint takes `{requestId, lease, checkpoint}` where checkpoint contains only `cid` or only `transaction`. Completion takes `{requestId, lease, result}`. Retry takes `{requestId, lease}` and lets the database decide whether to retry, fail after ten pre-transaction attempts, or keep a transaction awaiting reconciliation. Stale/expired leases return 409. Worker tokens are privileged: a holder can read queued messages and report execution results. This is operator-controlled infrastructure, not proof of work by an untrusted executor.
+
+### Mycelium evidence reads
+
+`POST /v1/worker/evidence/api/v0/cat?arg=CID` accepts an empty body and one canonical lowercase base32 raw CIDv1 with a SHA-256 digest. Both hosts derive a queue-specific bearer credential from the existing worker secret in memory. Rotating that secret on both hosts rotates read access. The worker token is rejected on this route and the read credential cannot claim jobs or write reports.
+
+The inbox constructs a fixed online Kubo block read without forwarding headers or extra parameters. Success returns HTTP 200 with up to 128 KiB of CID-verified bytes. Two reads can run concurrently with an eight-second deadline each. Bad credentials return 401, invalid CIDs or bodies 400, disabled routes 404, and busy or unavailable reads 503. Keep the credential private. It can retrieve any supported raw CID and consume bandwidth. Kubo may fetch and cache blocks from peers. The endpoint never requests pins.
+
+See [host configuration](host-inbox.md#hosted-publication-store-source-builds) and [worker verification](peers/README.md#verify-the-mycelium-reader).
 
 ### Mycelium report writes
 
