@@ -68,7 +68,7 @@ docker run --rm --pull=never --read-only --cap-drop=ALL --security-opt=no-new-pr
 
 `spaceRetryDue` is the earliest retry for low or unknown space, in Unix milliseconds. An immediate `once` can leave both counts unchanged. Let `run` retry or use `once` when due. Check a newer snapshot for the resulting pins and any remaining waits.
 
-A positive `counts.conflict` needs investigation, not a larger allowance. The replica keeps the reservation and stops retrying that CID. Two conflicting events can represent one reserved copy. Stop the writer and preserve the journal and repository together before checking the local bytes against the logged CID.
+A positive `counts.conflict` needs investigation, not a larger allowance. The replica stops retrying the affected CIDs and keeps any existing reservations. [Identify the messages in conflict](#identify-the-messages-in-conflict) before checking the local copies.
 
 Read `error` separately from the scan’s `reason`. A stopped writer can report both `reason: event_limit` and `error: check_local_kubo`. `run` stops if the between-round identity check gets no reply or a different peer ID. Check that the hosted peer is reachable and still has the approved identity **before** changing limits or restarting. Raising the limit alone cannot fix a failed peer check. For `error: replica_stopped`, inspect the scan result and journal storage. Keep the writer stopped on `hash_conflict` until a trusted provider confirms the saved history.
 
@@ -109,6 +109,33 @@ Stop the replica and all other writers to the hosted repository, then stop `publ
 For a cleanly stopped replica with a saved status, use the read-only status command above with `--entrypoint=sha256sum` instead of `--entrypoint=node`. Replace everything after the image name with `/home/node/replica/replica.sqlite /home/node/replica/replica-status.json`. Require exit zero and two matching checksums on the restored copy. Status alone reads only the second file.
 
 On an isolated copy of the hosted repository, compare the peer ID and complete pin list with the same record. Verify the pinned bytes offline. A matching peer can lack a recent pin even at the same scan position. If anything differs or you cannot rule out later work, keep both stores stopped. Preserve the originals and reconcile their histories. Checksums from the backup alone cannot establish that it is current. Do not run `init` or `once` to test a restore.
+
+### Identify the messages in conflict
+
+`retention.counts.conflict` counts events. Several can share a CID, and `retention.oldest` can show an unrelated retry. [Stop the writers and back up both stores together](#check-a-restored-replica-before-resuming). After a clean stop, set `REPLICA_COPY` to the absolute path of the copied directory containing `replica.sqlite`. Use the matching node image and keep the copy and output private.
+
+```sh
+docker run --rm -i --pull=never --network=none --read-only --cap-drop=ALL \
+  --security-opt=no-new-privileges:true --log-driver=none --entrypoint=node \
+  --mount "type=bind,src=${REPLICA_COPY:?Set the backup directory},dst=/history,readonly" \
+  "${OYA_NODE_IMAGE:?Load the matching image}" --input-type=module <<'JS'
+import { DatabaseSync } from 'node:sqlite';
+const db = new DatabaseSync('/history/replica.sqlite', { readOnly: true });
+const rows = db.prepare(`SELECT block, logIndex, transactionHash, cid, charged AS reservedBytes
+    FROM events WHERE state = 'conflict' ORDER BY block, logIndex`);
+for (const row of rows.iterate()) console.log(JSON.stringify(row));
+db.close();
+JS
+```
+
+If SQLite reports `unable to open database file`, check who owns the mounted directory and `replica.sqlite` inside the container. Keep the private permissions intact.
+
+- If either became root-owned during copying, make a fresh backup from the same clean stop. Preserve the original non-root owner.
+- If both have the same non-root owner other than `node`, add `--user UID:GID` before the image name using that owner’s numeric IDs.
+
+Require exit 0. The number of JSON lines must match `retention.counts.conflict` in the status snapshot from that stop. Match each `transactionHash` and `logIndex` to a trusted Ledger record and confirm its CID.
+
+A non-null `reservedBytes` marks the event holding the reservation. On an isolated copy of the Kubo repository, check every distinct CID, including those without a reservation. Verify a direct or recursive pin and compare the offline block’s SHA-256 with the digest in the CID.
 
 ### Replace the hosted container on its original volume
 
