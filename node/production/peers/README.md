@@ -128,7 +128,10 @@ db.close();
 JS
 ```
 
-If SQLite reports `unable to open database file`, check who owns the mounted directory and `replica.sqlite` inside the container. For a non-root owner other than `node`, add `--user UID:GID` before the image name using that owner’s numeric IDs. Keep the private permissions intact.
+If SQLite reports `unable to open database file`, check who owns the mounted directory and `replica.sqlite` inside the container. Keep the private permissions intact.
+
+- If either became root-owned during copying, make a fresh backup from the same clean stop. Preserve the original non-root owner.
+- If both have the same non-root owner other than `node`, add `--user UID:GID` before the image name using that owner’s numeric IDs.
 
 Require exit 0. The number of JSON lines must match `retention.counts.conflict` in the status snapshot from that stop. Match each `transactionHash` and `logIndex` to a trusted Ledger record and confirm its CID.
 
