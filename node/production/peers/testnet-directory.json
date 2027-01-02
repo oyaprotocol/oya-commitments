@@ -10,7 +10,11 @@
   },
   {
     "nodeAddress": "0xCc1406665517EbB0410d6bc48CcCA640062f3f82",
-    "url": "https://oya-gardener-inbox.duckdns.org/v1/jobs"
+    "url": "https://oya-gardener-inbox.duckdns.org/v1/jobs",
+    "kubo": {
+      "peerId": "12D3KooWNZcqptQqjXQT5XzC9QbC5E4kYiogVSBchMDBCv8AsQ33",
+      "addrs": ["/ip4/172.236.232.66/tcp/4001", "/ip4/172.236.232.66/udp/4001/quic-v1"]
+    }
   },
   {
     "nodeAddress": "0x0d6f117601d65C86935F2B9bD8648d16Afe289Ff",
