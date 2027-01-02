@@ -83,6 +83,8 @@ A target's execution identity is immutable in the database. Ordinary upgrades pr
 
 ### Hosted publication store (source builds)
 
+The hosted inbox enables [read-only Mycelium evidence](inbox-api.md#mycelium-evidence-reads) automatically when its Sepolia Ledger address is a designated sender in the bundled registry. Set `"myceliumEvidence": false` in `inbox.json` to disable it or `true` to enable it explicitly on a hosted Ledger inbox. The existing HTTPS proxy forwards this route. Keep the Kubo RPC private. Readers can cause outbound IPFS fetches for public CIDs. Monitor bandwidth and repository space. Read access is independent of sender grants and report writes.
+
 The inbox Compose stack starts a public Kubo peer with its own identity and a new `publication-data` volume. Allow TCP and UDP 4001 for swarm traffic. Never expose the admin API (5001) or gateway (8080). Keep unrelated containers off the publication networks. The cloud operator can see the worker’s source IP. The matching worker runs Kubo offline. Put the public peer on a separate network to keep the home address out of swarm traffic.
 
 When the worker checkpoints a new signed message CID over authenticated HTTPS, the inbox verifies the leased job again. It reproduces the signed envelope from PostgreSQL, checks the CID before sending bytes to Kubo, then checks the recursive pin and reads back the bytes. This happens before Ledger submission, so a reverted transaction can still leave a public message. Queue metadata, signed transactions and unrelated local blocks are not copied. A resumed unsigned job repeats this check before signing or reporting success. Signed recovery uses the original transaction even if the store is down.

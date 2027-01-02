@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { digest } from '../src/inbox/protocol.mjs';
+import { evidenceAuthorization, evidencePath } from '../src/inbox/evidence.mjs';
 import { openReportSlot, readReportSlot } from '../src/mycelium/report-slot.mjs';
 import { killWriter, setupReportWriter } from './report-writer-postgres.mjs';
 
@@ -66,7 +67,8 @@ export function reportInspectionCase(t, harness, legacy = false) {
         const calls = [], inbox = [], url = await meter(t, f, hash, cid, calls), settings = { rpcUrl: url + '/rpc', ipfsUrl: url };
         const badToken = randomBytes(32).toString('base64url');
         service.server.prependListener('request', (req, res) => {
-            const path = /^\/v1\/(worker\/(claim|report|inspect|checkpoint|complete|retry|renew)|jobs|status)$/.test(req.url) ? req.url : 'other';
+            const path = req.url === evidencePath + '/api/v0/cat?arg=' + cid ? 'hosted-read' :
+                /^\/v1\/(worker\/(claim|report|inspect|checkpoint|complete|retry|renew)|jobs|status)$/.test(req.url) ? req.url : 'other';
             const call = { op: `${req.method} ${path}` }; inbox.push(call); res.once('finish', () => { call.status = res.statusCode; });
         });
         // An ordinary health listener on this port would collide with the live inbox.
@@ -74,7 +76,8 @@ export function reportInspectionCase(t, harness, legacy = false) {
             allowedSigners: [nodeAddress], rpcUrl: url + '/unused-writer-rpc', ipfsUrl: url + '/unused-writer-ipfs' };
         await json(join(home, 'node.json'), nodeConfig);
         await json(join(home, 'worker.json'), { target, url: service.url }); await json(join(home, 'worker-secrets.json'), { workerToken: service.workerToken });
-        await json(join(home, 'evidence.json'), settings); await json(join(reader, 'evidence.json'), { chainId, ledgerContract, ...settings });
+        await json(join(home, 'evidence.json'), { rpcUrl: settings.rpcUrl });
+        await json(join(reader, 'evidence.json'), { chainId, ledgerContract, ...settings });
         const rows = async () => digest((await store.pool.query('SELECT to_jsonb(r) FROM oya_mycelium_reports r WHERE target=$1 ORDER BY reservation_id', [target])).rows);
         const run = async (label, cwd, script, args, restrictFiles = true) => {
             inbox.length = calls.length = 0; const before = await rows(), local = cwd === home ? await readFile(db) : null;
@@ -84,7 +87,8 @@ export function reportInspectionCase(t, harness, legacy = false) {
                 cwd, env: { HOME: cwd, TMPDIR: cwd }, timeout: 12000, killSignal: 'SIGKILL', maxBuffer: 65536 }), code: 0 }; }
             catch (e) { if (!Number.isInteger(e.code) || e.signal) throw new Error('Fixture command did not exit normally: ' + label); result = e; }
             const output = result.stdout + result.stderr;
-            for (const secret of [service.workerToken, badToken, reporter.privateKey, original.transaction.rawTransaction]) assert.ok(!output.includes(secret), 'credential or signed bytes in output');
+            for (const secret of [service.workerToken, evidenceAuthorization(service.workerToken, target), badToken,
+                reporter.privateKey, original.transaction.rawTransaction]) assert.ok(!output.includes(secret), 'credential or signed bytes in output');
             const queue = await store.inspect(), claims = inbox.filter(c => c.op === 'POST /v1/worker/claim').length;
             const failure = result.stderr.includes(minedFailure) ? minedFailure : result.stderr.match(/Cannot (?:match the signed report checkpoints|verify the exact frozen report content|verify the original direct Ledger receipt, event and block)\./)?.[0];
             t.diagnostic(JSON.stringify({ label, exit: result.code, failure: failure ?? result.stderr.match(/ERR_[A-Z_]+|EACCES|ENOENT|Cannot inspect the Mycelium report|evidence JSON|Usage: worker/)?.[0], inbox: counts(inbox.map(c => `${c.op} ${c.status}`)), claims,
@@ -94,9 +98,11 @@ export function reportInspectionCase(t, harness, legacy = false) {
             assert.ok(calls.every(c => [...readMethods, 'cat'].includes(c.op) && (c.status === 200 || c.status === 404)));
             return result;
         };
+        const inspect = (label, requested, restrictFiles) => run(label, home, 'inbox/worker.mjs',
+            ['--check-mycelium-report', 'node.json', 'worker.json', 'worker-secrets.json', directory,
+                join(home, 'evidence.json'), nodeAddress, requested], restrictFiles);
         const check = async (label, stage, { inboxCompleted = false, failedInBlock = false, restrictFiles = true, requested = day } = {}) => {
-            const r = await run(label, home, 'inbox/worker.mjs', ['--check-mycelium-report', 'node.json', 'worker.json',
-                'worker-secrets.json', directory, join(home, 'evidence.json'), nodeAddress, requested], restrictFiles);
+            const r = await inspect(label, requested, restrictFiles);
             assert.deepEqual(inbox, label === 'interrupted SQLite' ? [] : [{ op: 'POST /v1/worker/report', status: label === 'bad token' ? 401 : 200 }]);
             const steps = [...readMethods, 'cat'];
             assert.deepEqual(calls.map(c => c.op), stage ? steps.slice(0, steps.indexOf(stage) + 1) : []);
@@ -110,7 +116,14 @@ export function reportInspectionCase(t, harness, legacy = false) {
             if (failedInBlock) return;
             assert.match(r.stderr, !stage ? /Cannot match the signed report checkpoints/ : stage === 'cat' ? /Cannot verify the exact frozen report content/ : /Cannot verify the original direct Ledger receipt/);
         };
+        const hosted = await inspect('pending through hosted inbox', day);
+        assert.equal(hosted.code, 0);
+        assert.deepEqual(inbox, [{ op: 'POST /v1/worker/report', status: 200 }, { op: 'POST hosted-read', status: 200 }]);
+        assert.deepEqual(calls.map(c => c.op), readMethods);
+        // Repeat through the metered custom reader for the missing and damaged content cases.
+        await json(join(home, 'evidence.json'), { ...settings, useHostedIpfs: false });
         const position = await check('pending', 'cat');
+        assert.deepEqual(JSON.parse(hosted.stdout), position);
         await json(join(reader, 'position.json'), { transactionHash: position.transactionHash, logIndex: position.logIndex, nodeAddress });
         const failed = { ...receipt, status: '0x0', logs: [] };
         f.receipts.set(hash, failed);

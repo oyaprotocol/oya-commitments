@@ -20,7 +20,7 @@ async function listen(t, server) {
     return `http://127.0.0.1:${server.address().port}`;
 }
 
-export async function services(t, { chainId = 31337, ledgerContract: ledger = '0x' + '11'.repeat(20) } = {}) {
+export async function services(t, { chainId = 31337, ledgerContract: ledger = '0x' + '11'.repeat(20), remote = false } = {}) {
     const reporter = Wallet.createRandom();
     const bytes = new Map(), receipts = new Map(), blocks = new Map(), broadcasts = [];
     blocks.set('pending', { baseFeePerGas: '0x1', gasLimit: '0x1c9c380' });
@@ -82,7 +82,7 @@ export async function services(t, { chainId = 31337, ledgerContract: ledger = '0
     }
     const nodes = [], jobs = new Map(), submissions = [], polls = [];
     const targets = {};
-    for (const role of ['correct', 'ipfs', 'wrong']) {
+    for (const role of remote ? ['correct', 'remote', 'wrong'] : ['correct', 'ipfs', 'wrong']) {
         const wallet = role === 'correct' ? reporter : Wallet.createRandom();
         targets[role] = wallet.address.toLowerCase();
         const target = role === 'ipfs' ? targets[role] : `local-${role}`;

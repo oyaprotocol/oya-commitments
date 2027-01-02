@@ -13,6 +13,7 @@ import { encodeLedgerCall } from '@oyaprotocol/ethereum';
 import { InboxStore } from '../src/inbox/store.mjs';
 import { validateInspection } from '../src/inbox/inspection.mjs';
 import { createInboxServer, createInboxClient } from '../src/inbox/http.mjs';
+import { createEvidenceReader } from '../src/inbox/evidence.mjs';
 import { parseInboxConfig } from '../src/inbox/config.mjs';
 import { signJob, executionIdentity } from '../src/inbox/protocol.mjs';
 import { runOne } from '../src/inbox/worker.mjs';
@@ -65,8 +66,18 @@ test('PostgreSQL inbox persists offline work and fences competing workers and tr
     };
     const serve = async store => {
         const workerToken = randomBytes(32).toString('base64url');
-        const server = createInboxServer({ config: store.config, workerToken, store,
-            publish: async ({ content }) => Buffer.from(content, 'base64') });
+        // The hosted reader can only see blocks actually published to this fixture inbox.
+        const published = new Map();
+        const readEvidence = createEvidenceReader(workerToken, store.config.target, async url => {
+            const bytes = published.get(new URL(url).searchParams.get('arg'));
+            return bytes ? new Response(bytes) : new Response(null, { status: 404 });
+        });
+        const server = createInboxServer({ config: store.config, workerToken, store, readEvidence,
+            publish: async ({ cid, content }) => {
+                const bytes = Buffer.from(content, 'base64');
+                published.set(cid, bytes);
+                return bytes;
+            } });
         servers.push(server);
         await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
         const url = `http://127.0.0.1:${server.address().port}`;

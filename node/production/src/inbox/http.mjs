@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { InboxError, reject, validateJob } from './protocol.mjs';
+import { evidencePath } from './evidence.mjs';
 import { openReportSlot, readReportSlot } from '../mycelium/report-slot.mjs';
 
 const publishPath = '/v1/worker/report/publish';
@@ -29,7 +30,7 @@ export async function readBody(request, limit = 65536) {
         catch { reject(400, 'invalid_json'); }
     } finally { clearTimeout(timeout); }
 }
-export function createInboxServer({ config, workerToken, store, publish, log = () => {} }) {
+export function createInboxServer({ config, workerToken, store, publish, readEvidence, log = () => {} }) {
     const credential = Buffer.from(`Bearer ${workerToken}`);
     let active = 0;
     let inspecting = false;
@@ -46,6 +47,11 @@ export function createInboxServer({ config, workerToken, store, publish, log = (
                 return;
             }
             if (request.method !== 'POST') reject(405, 'post_required');
+            if (request.url.startsWith(evidencePath + '/')) {
+                if (!readEvidence) reject(404, 'not_found');
+                await readEvidence(request, response);
+                return;
+            }
             const worker = request.url.startsWith('/v1/worker/');
             if (worker) {
                 const supplied = Buffer.from(request.headers.authorization ?? '');

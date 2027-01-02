@@ -8,6 +8,8 @@ The helper is for the released Compose **worker + Kubo** and **inbox + bundled P
 
 Use this guide and the helpers from a trusted checkout or the verified bundle for the release you plan to install. Run the commands from the directory containing `node/production/`.
 
+For a designated Mycelium sender, upgrade the hosted inbox first. Check the [reader selection](peers/README.md#verify-the-mycelium-reader) before worker startup. A bare unauthenticated HTTP loopback reader switches to hosted reads automatically. To preserve that specific reader, set `"useHostedIpfs": false` in the private evidence file before restarting. Preserve the journal. After startup, verify a known remote CID through the worker and inspect the next daily report.
+
 ## Migrate to hosted publication
 
 Use this procedure **instead of ordinary apply** when moving the 0.7.0 worker and bundled PostgreSQL inbox to the first bundle with `publication`. The inbox will serve public content from a new Kubo identity. The worker keeps its original store offline. Confirm the operator approves serving historical content from the hosted network. Keep signing keys on the worker. Arrange a maintenance window, stop other operators and automation from changing the installation and record each completed step privately. Stop on any unexpected result.

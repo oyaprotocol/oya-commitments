@@ -166,7 +166,7 @@ Use the **existing inbox worker** from [Run locally](../run-locally.md), with th
 While enabled, the worker attempts at most one ordinary signed signal per listed node per UTC day, including its own inbox. Obtain approval for the signals and the receivers' normal gas expenditure. To accept a sender, grant only that address on both inbox and worker. The overlay adds no grants. The check writes a **local report**, not a report transaction.
 
 1. Source the installation's saved `compose.env`. Keep its project, image pin, platform, private files and existing overlays. On **first** setup only, create `$OYA_LOCAL_DIR/mycelium` with `mkdir -m 700`. This persistent journal must be owned by the non-root container UID. On restart, use the same directory.
-2. In a private editor create `$OYA_LOCAL_DIR/mycelium-evidence.json` (worker-owned, mode 0600). For example, `{"rpcUrl":"https://rpc.example.invalid","ipfsUrl":"https://kubo-reader.example.invalid"}`. Replace both placeholders with trusted read endpoints: Sepolia JSON-RPC and a Kubo API that permits `POST /api/v0/cat`. Optional `rpcAuthorization` and `ipfsAuthorization` are separate read credentials; worker credentials are not copied. Use HTTPS or HTTP **loopback inside the worker's network namespace**. The worker's ordinary `http://ipfs:5001` writer URL is not an evidence reader. Do not expose Kubo's administration API to enable this check.
+2. Create `$OYA_LOCAL_DIR/mycelium-evidence.json` in a private editor (worker-owned, mode 0600). Start with `{"rpcUrl":"https://rpc.example.invalid"}` and replace the placeholder with the trusted Sepolia read endpoint. Set `rpcAuthorization` only if that reader requires it. The worker selects its own hosted inbox for IPFS automatically. Keep the worker token out of this file.
 3. With the existing worker's Compose environment loaded, select the additional file and recreate **only `node`**, using its normal stop/start procedure. For a file-backed worker:
 
    ```sh
@@ -175,7 +175,9 @@ While enabled, the worker attempts at most one ordinary signed signal per listed
    docker compose up -d --no-deps --force-recreate node
    ```
 
-   For a Keychain-backed worker use its documented helper for stop/start with the same selection. Retain the selected files for future starts. Do not launch a second Compose project. Configuration, signer and evidence files stay read-only in the container; only the journal bind is writable by the worker.
+   For a Keychain-backed worker use its documented helper for stop/start with the same selection. Retain the selected files for future starts. Do not launch a second Compose project. Configuration, signer and evidence files stay read-only in the container. Only the journal bind is writable by the worker.
+
+4. [Check a known message](#verify-the-mycelium-reader) through the selected reader, preferably one published by another node.
 
 `GET /healthz` continues to describe the ordinary worker. The optional `mycelium` field is `running` while the day loop is active; `interrupted` means the check stopped but the worker can still process jobs. Use the Node 24 worker image or Node 24 for source-based journal recovery. Inspect `$OYA_LOCAL_DIR/mycelium/reports/YYYY-MM-DD.json` for the frozen UTC day's verified hashes and unconfirmed nodes. After an interruption, stop cleanly and resume with the same identity and complete journal. Recovery uses the original requests and one-hour cutoff. Do not resubmit, delete partial files, restore a stale backup, or start another observer against a different journal. If journal ownership or history is uncertain, leave the check disabled and reconcile first.
 
@@ -281,6 +283,24 @@ Run as the worker’s host user. In the same shell as `check_report`, change to 
 ```
 
 `reports/YYYY-MM-DD.json` confirms only that the day was frozen. The last step prints the verified publication only when its day matches `DAY`. Even a failed restore can change the copy. Keep it private: it contains signed jobs. Never replace the original with it, start a writer from it or treat it as permission to retry.
+
+## Verify the Mycelium reader
+
+Use matching inbox and worker images. The hosted Ledger inbox automatically enables the [authenticated reader](../inbox-api.md#mycelium-evidence-reads) for a designated Sepolia sender. The worker uses that inbox's HTTPS origin and derives a scoped credential in memory. Keep the home Kubo offline. The hosted peer must have the requested block or be able to fetch it. [Direct peering](#optional-kubo-routes-for-replication) helps reach other publishers.
+
+The worker selects hosted reads when `ipfsUrl` is omitted or is a bare unauthenticated HTTP loopback origin such as `http://127.0.0.1:5001`. This moves existing local proxies to hosted reads on restart without rewriting the file. To keep a custom loopback reader set `"useHostedIpfs": false` alongside its URL. HTTPS, a custom path or `ipfsAuthorization` selects a custom reader automatically. That reader must accept `POST /api/v0/cat?arg=CID`. Supply its own read credential if needed. Keep worker credentials out of custom readers. HTTP is allowed only on loopback in the worker's network namespace.
+
+After upgrading both hosts, choose a public raw message CID logged by another node. To test fetching from peers, first set `CID` on the inbox host and run `docker compose exec -T publication ipfs --offline block get -- "$CID" >/dev/null` in its saved project. If it succeeds, the hosted peer already has a copy. Choose another CID. Look for `block was not found locally (offline)` with the expected CID before testing retrieval. Investigate other errors separately. Never remove a block to force this test.
+
+Set the same `CID` on the worker host. With the saved worker project loaded, run this check in the running Mycelium container. For a Keychain-managed worker use `docker exec` with the verified worker container ID in place of `docker compose exec -T node`. Keep the usual Keychain lifecycle.
+
+```sh
+docker compose exec -T node node /app/src/inbox/worker.mjs --check-mycelium-evidence \
+  /config/node.json /config/worker.json /run/secrets/worker.json \
+  /run/secrets/mycelium-evidence.json "${CID:?Set a known raw message CID}"
+```
+
+Expect exit 0, `status: verified`, the supplied CID and `reader: hosted` (or `custom` for an override). The check hashes the downloaded bytes without signing, posting a job or touching the day journal. It tests availability through the selected reader. Any provider may have served the block, including another replica. Daily verification also checks the receipt, Ledger caller and exact signed message. Check the next UTC report for the corresponding validated transaction. A missing receipt, unreachable provider or rejected job can still prevent verification. Historical reports stay frozen.
 
 ## Fetch the updated list
 

@@ -15,6 +15,7 @@ import { SEPOLIA_DEFAULTS } from '../src/defaults.mjs';
 import { receiptBlockCid } from '../src/retrieval-attestation.mjs';
 import { rawCidDigest } from '../src/ledger-evidence.mjs';
 import { createInboxClient } from '../src/inbox/http.mjs';
+import { evidenceAuthorization } from '../src/inbox/evidence.mjs';
 import { signJob } from '../src/inbox/protocol.mjs';
 import { createFixtureRedactor } from './inbox-docker-diagnostics.mjs';
 
@@ -201,9 +202,11 @@ networks:
         const expectedLedger = defaults ? SEPOLIA_DEFAULTS.ledgerContract : ledgerContract;
         progress(`${scenario}: configure and start inbox with worker offline`);
         const target = `test-${scenario}`;
+        secrets.push(evidenceAuthorization(workerToken, target));
         const execution = defaults ? { nodeAddress: nodeWallet.address } : mode === 'ipfs' ? { mode }
             : { mode, chainId: 31337, ledgerContract, nodeAddress: nodeWallet.address };
-        await write('inbox.json', JSON.stringify({ target, host: '0.0.0.0', allowedSigners: [agent.address], execution, myceliumReportWrites: scenario === 'ledger', databaseTls: false }));
+        await write('inbox.json', JSON.stringify({ target, host: '0.0.0.0', allowedSigners: [agent.address], execution,
+            myceliumEvidence: scenario === 'ledger', myceliumReportWrites: scenario === 'ledger', databaseTls: false }));
         await write('node.json', JSON.stringify({ host: '0.0.0.0', allowedSigners: [agent.address], ipfsUrl: 'http://ipfs:5001',
             ...(defaults ? { rpcUrl: 'http://sepolia:8545' } : { mode,
                 ...(mode === 'ledger' ? { chainId: 31337, ledgerContract, rpcUrl: 'http://anvil:8545' } : {}) }) }));
@@ -251,6 +254,14 @@ networks:
             await compose(['up', '-d', '--wait', 'publication']);
             await compose(['exec', '-T', 'publication', 'ipfs', 'repo', 'gc']);
             assert.equal(await compose(['exec', '-T', 'publication', 'ipfs', 'pin', 'ls', '--type=recursive', cid]), `${cid} recursive`);
+            progress('verify hosted-only bytes through the authenticated HTTPS evidence reader');
+            const miss = await fetch(`${ipfsUrl}/api/v0/block/stat?arg=${cid}&offline=true`, { method: 'POST' });
+            assert.equal(miss.ok, false);
+            await write('evidence.json', JSON.stringify({ rpcUrl: 'https://rpc.example.invalid' }));
+            const read = await compose(['run', '--rm', '--no-deps', '-T', '-v', `${directory}/evidence.json:/evidence.json:ro`,
+                'node', '--check-mycelium-evidence', '/config/node.json', '/config/worker.json',
+                '/run/secrets/worker.json', '/evidence.json', cid]);
+            assert.deepEqual(JSON.parse(read), { status: 'verified', reader: 'hosted', cid });
             const unrelated = Buffer.from(randomUUID());
             const form = new FormData();
             form.append('file', new Blob([unrelated]), 'home-only');

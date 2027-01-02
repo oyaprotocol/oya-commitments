@@ -10,6 +10,7 @@ import { workerTarget } from '../public-settings.mjs';
 import { observeMycelium } from '../mycelium/runtime-error.mjs';
 import { workerHealthy } from '../health.mjs';
 import { createInboxClient, json } from './http.mjs';
+import { evidenceAuthorization } from './evidence.mjs';
 import { processWork } from './processor.mjs';
 import { parsePeers, loadPeers, publicationSigners } from '../peers/config.mjs';
 
@@ -106,14 +107,18 @@ export function createWorkerHealthServer({ config, signer, target, state, signal
 
 async function main() {
     const args = process.argv.slice(2);
-    if (args[0] === '--check-mycelium-report') {
-        if (args.length !== 8) throw new WorkerSetupError('Usage: worker --check-mycelium-report NODE_JSON WORKER_JSON WORKER_SECRETS_JSON JOURNAL_DIRECTORY EVIDENCE_JSON SENDER DAY');
-        const { checkMyceliumReport, MyceliumSetupError } = await import('../mycelium/worker.mjs');
+    const evidenceCheck = args[0] === '--check-mycelium-evidence';
+    if (evidenceCheck || args[0] === '--check-mycelium-report') {
+        if (evidenceCheck && args.length !== 6) throw new WorkerSetupError('Usage: worker --check-mycelium-evidence NODE_JSON WORKER_JSON WORKER_SECRETS_JSON EVIDENCE_JSON CID');
+        if (!evidenceCheck && args.length !== 8) throw new WorkerSetupError('Usage: worker --check-mycelium-report NODE_JSON WORKER_JSON WORKER_SECRETS_JSON JOURNAL_DIRECTORY EVIDENCE_JSON SENDER DAY');
+        const { checkMyceliumReport, checkMyceliumEvidence, MyceliumSetupError } = await import('../mycelium/worker.mjs');
+        const inspect = evidenceCheck ? checkMyceliumEvidence : checkMyceliumReport;
         const controller = new AbortController(), stop = () => controller.abort();
         process.on('SIGINT', stop);
         process.on('SIGTERM', stop);
-        try { console.log(JSON.stringify(await checkMyceliumReport(args.slice(1), controller.signal))); }
+        try { console.log(JSON.stringify(await inspect(args.slice(1), controller.signal))); }
         catch (error) {
+            if (evidenceCheck) throw new WorkerSetupError('Mycelium evidence read failed. Check the reader, credential and expected raw CID.');
             throw new WorkerSetupError(error instanceof MyceliumSetupError ? error.message : 'Cannot inspect the Mycelium report. Check the public identity, configuration and worker credential.');
         } finally {
             process.off('SIGINT', stop);
@@ -133,7 +138,8 @@ async function main() {
     const target = workerTarget(worker);
     const peers = await loadPeers({ peers: parsePeers(worker.peers) }, workerFile);
     const allowedSigners = publicationSigners(input.allowedSigners, peers);
-    const api = createInboxClient(inboxUrl(worker.url), token((await readJson(workerSecretsFile)).workerToken));
+    const workerToken = token((await readJson(workerSecretsFile)).workerToken);
+    const api = createInboxClient(inboxUrl(worker.url), workerToken);
     const pollIntervalMs = positive(worker.pollIntervalMs, 5000, 60000);
     if (pollIntervalMs < 1000) throw new Error('Polling interval must be at least one second.');
     const signer = config.mode === 'ledger' ? createLocalSigner(secrets.OYA_NODE_PRIVATE_KEY) : undefined;
@@ -143,7 +149,8 @@ async function main() {
     let runDays;
     if (extra.length) {
         const { prepareMyceliumWorker, MyceliumSetupError } = await import('../mycelium/worker.mjs');
-        try { runDays = await prepareMyceliumWorker({ config, worker, signer, directory: extra[1], evidenceFile: extra[2] }); }
+        try { runDays = await prepareMyceliumWorker({ config, worker, signer, directory: extra[1], evidenceFile: extra[2],
+            readerAuthorization: evidenceAuthorization(workerToken, target) }); }
         catch (error) {
             throw new WorkerSetupError(error instanceof MyceliumSetupError ? error.message : 'Cannot load the Mycelium day check. Check the worker image and opt-in settings.');
         }

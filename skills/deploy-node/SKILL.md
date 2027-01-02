@@ -13,6 +13,8 @@ Use the operator's existing choices and authorization. Determine the execution m
 
 For full public testnet participation, recommend [receiving Mycelium checks](../../node/production/peers/README.md#identify-mycelium-senders). Show the operator the designated addresses from the selected release. Explain that they can submit ordinary publication jobs and spend the receiver’s gas in Ledger mode. Add only explicitly approved addresses to `allowedSigners` in both `inbox.json` and the worker’s `node.json`. Preserve existing grants. Receiving checks does not require registry-wide authorization or daily sending.
 
+For a designated Mycelium sender, use the matching hosted inbox reader by default. Keep a chosen custom reader and its separate credentials. Review [reader selection and verification](../../node/production/peers/README.md#verify-the-mycelium-reader) before upgrading. Verify a known public remote CID from the worker after setup or upgrade and record the selected reader and result privately. Do not expose the Kubo API or send a new signal for this check.
+
 ## Protect and preserve state
 
 - Keep an installation journal outside Git, with private directory permissions, resource IDs, completed stages, and credential references. Record created paid resources immediately. Inspect existing resources after an interrupted request before creating duplicates.
